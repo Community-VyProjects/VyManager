@@ -6,8 +6,8 @@ own* GitHub account, via the OAuth Device Authorization flow.
 Security / privacy design (see also redaction.py):
   - The GitHub user token NEVER reaches the browser. It is held only in
     backend memory, wrapped in ``_SecureStr`` so it cannot be logged or
-    JSON-serialised, with a short TTL, and is wiped immediately after the issue
-    is created (wipe-after-submit).
+    JSON-serialised, with a short TTL, and is wiped as the issue is sent
+    (single use).
   - Only a PUBLIC OAuth ``client_id`` is shipped; no client secret and no
     redirect URL are required (that is the whole point of the device flow), so
     a single configuration works for every self-hosted deployment.
@@ -20,12 +20,12 @@ Security / privacy design (see also redaction.py):
     by the same code path, so what the user reviews is exactly what is sent.
   - Per-user and global rate limits guard against issue spam.
 
-Endpoints (all require an authenticated session via the auth middleware):
+Endpoints (all require a browser login; an API token is refused):
   GET  /bug-report/status              — feature enabled? user connected?
   POST /bug-report/github/device/start — begin device authorization
   POST /bug-report/github/device/poll  — poll for authorization completion
   POST /bug-report/preview             — assembled + redacted markdown preview
-  POST /bug-report/submit              — create the issue, then wipe the token
+  POST /bug-report/submit              — wipe the token and create the issue with it
 """
 
 import logging
@@ -36,18 +36,21 @@ from collections import deque
 from typing import Deque, Dict, Optional
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from middleware.session import _SecureStr
-from fastapi_permissions import reject_read_only_token
+from fastapi_permissions import require_browser_login
 from .redaction import redact
 
 logger = logging.getLogger(__name__)
 
 # Mounted under /vyos so it is reached via the frontend's existing
 # /api/vyos/[...path] proxy (the app's generic backend-proxy namespace).
-router = APIRouter(prefix="/vyos/bug-report", tags=["bug-report"])
+# The GitHub connection is kept per user and made in their browser, so no route here is
+# for an API token: it would act on the connection of its owner.
+router = APIRouter(
+    prefix="/vyos/bug-report", tags=["bug-report"], dependencies=[Depends(require_browser_login)])
 
 # ============================================================================
 # Configuration (operator-supplied, never from the request)
@@ -113,13 +116,6 @@ def _get_user_id(request: Request) -> str:
     return user["id"]
 
 
-def _require_writable_user(request: Request) -> str:
-    """The signed-in user's id; 403 for a read-only API token."""
-    user_id = _get_user_id(request)
-    reject_read_only_token(request)
-    return user_id
-
-
 def _store_token(user_id: str, token: str) -> None:
     _tokens[user_id] = {"token": _SecureStr(token), "expires": _now() + TOKEN_TTL_SECONDS}
 
@@ -166,6 +162,16 @@ def _ensure_enabled() -> None:
             status_code=503,
             detail="Bug reporting is not configured on this server.",
         )
+
+
+async def _post_to_github(url: str, **sent) -> httpx.Response:
+    """GitHub's answer; 502 when it cannot be reached."""
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            return await client.post(url, **sent)
+    except httpx.HTTPError as exc:
+        logger.warning("GitHub could not be reached: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Could not reach GitHub. Please try again later.")
 
 
 # ============================================================================
@@ -292,14 +298,13 @@ async def status(request: Request) -> StatusResponse:
 @router.post("/github/device/start", response_model=DeviceStartResponse)
 async def device_start(request: Request) -> DeviceStartResponse:
     _ensure_enabled()
-    user_id = _require_writable_user(request)
+    user_id = _get_user_id(request)
 
-    async with httpx.AsyncClient(timeout=15) as client:
-        resp = await client.post(
-            GITHUB_DEVICE_CODE_URL,
-            headers={"Accept": "application/json"},
-            data={"client_id": GITHUB_CLIENT_ID, "scope": GITHUB_SCOPE},
-        )
+    resp = await _post_to_github(
+        GITHUB_DEVICE_CODE_URL,
+        headers={"Accept": "application/json"},
+        data={"client_id": GITHUB_CLIENT_ID, "scope": GITHUB_SCOPE},
+    )
     if resp.status_code != 200:
         logger.warning("GitHub device-code request failed: %s", resp.status_code)
         raise HTTPException(status_code=502, detail="Could not start GitHub authorization.")
@@ -329,7 +334,7 @@ async def device_start(request: Request) -> DeviceStartResponse:
 @router.post("/github/device/poll", response_model=DevicePollResponse)
 async def device_poll(request: Request) -> DevicePollResponse:
     _ensure_enabled()
-    user_id = _require_writable_user(request)
+    user_id = _get_user_id(request)
 
     pending = _pending_device.get(user_id)
     if not pending:
@@ -338,16 +343,15 @@ async def device_poll(request: Request) -> DevicePollResponse:
         _pending_device.pop(user_id, None)
         return DevicePollResponse(status="expired")
 
-    async with httpx.AsyncClient(timeout=15) as client:
-        resp = await client.post(
-            GITHUB_TOKEN_URL,
-            headers={"Accept": "application/json"},
-            data={
-                "client_id": GITHUB_CLIENT_ID,
-                "device_code": pending["device_code"].value,
-                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-            },
-        )
+    resp = await _post_to_github(
+        GITHUB_TOKEN_URL,
+        headers={"Accept": "application/json"},
+        data={
+            "client_id": GITHUB_CLIENT_ID,
+            "device_code": pending["device_code"].value,
+            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+        },
+    )
     data = resp.json() if resp.status_code == 200 else {}
 
     access_token = data.get("access_token")
@@ -372,7 +376,7 @@ async def device_poll(request: Request) -> DevicePollResponse:
 @router.post("/preview", response_model=PreviewResponse)
 async def preview(request: Request, body: ReportRequest) -> PreviewResponse:
     _ensure_enabled()
-    _require_writable_user(request)
+    _get_user_id(request)
     title, md = _build_issue(body)
     return PreviewResponse(title=title, body=md)
 
@@ -380,7 +384,7 @@ async def preview(request: Request, body: ReportRequest) -> PreviewResponse:
 @router.post("/submit", response_model=SubmitResponse)
 async def submit(request: Request, body: ReportRequest) -> SubmitResponse:
     _ensure_enabled()
-    user_id = _require_writable_user(request)
+    user_id = _get_user_id(request)
 
     token = _get_token(user_id)
     if not token:
@@ -395,21 +399,18 @@ async def submit(request: Request, body: ReportRequest) -> SubmitResponse:
         labels.append(cat)
 
     owner, repo = GITHUB_REPO.split("/", 1)
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            resp = await client.post(
-                f"{GITHUB_API_URL}/repos/{owner}/{repo}/issues",
-                headers={
-                    "Accept": "application/vnd.github+json",
-                    "Authorization": f"token {token}",
-                    "X-GitHub-Api-Version": GITHUB_API_VERSION,
-                },
-                json={"title": title, "body": md, "labels": labels},
-            )
-    finally:
-        # Wipe-after-submit: the token is single-use from our side regardless of
-        # whether the GitHub call succeeded or raised.
-        _wipe_token(user_id)
+    # Single use, whatever GitHub answers. Wiped before the request, so that a second
+    # report sent while this one is on its way does not use it too.
+    _wipe_token(user_id)
+    resp = await _post_to_github(
+        f"{GITHUB_API_URL}/repos/{owner}/{repo}/issues",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"token {token}",
+            "X-GitHub-Api-Version": GITHUB_API_VERSION,
+        },
+        json={"title": title, "body": md, "labels": labels},
+    )
 
     if resp.status_code == 201:
         _record_submit(user_id)
