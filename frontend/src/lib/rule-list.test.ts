@@ -90,7 +90,6 @@ test("a reorder hands out the list's own numbers again, or numbers the list from
     { old_number: "30", new_number: "30" },
   ]);
   assert.deepEqual(changedMoves(moves), moves.slice(0, 2));
-  assert.equal(changedMoves(moves).length, reorderMoveCount(ordered.map((rule) => rule.rule_number)));
   assert.deepEqual(renumberMoves(ordered).map((move) => move.new_number), ["100", "101", "102"]);
 });
 

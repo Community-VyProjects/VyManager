@@ -9,7 +9,7 @@ import logging
 from typing import Any, Dict, List, Literal, Optional, cast
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import resolve_batch_method
@@ -80,6 +80,7 @@ class FirewallBatchRequest(BaseModel):
 
 class ReorderFirewallRequest(BaseModel):
     """New numbers for rules of one chain; rules left out keep theirs."""
+    model_config = ConfigDict(extra="forbid")
     chain: str = Field(..., description="Base chain name (see capabilities) or custom chain name")
     is_custom_chain: bool = Field(False, description="Whether this is a custom chain")
     rules: RuleMovesField = Field(..., description="Current and new rule numbers")

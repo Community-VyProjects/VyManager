@@ -13,8 +13,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { SourceNATRule, DestinationNATRule, NATRuleTranslation, StaticNATRule } from "@/lib/api/nat";
-import type { ListNATType } from "@/lib/api/nat";
+import type { DestinationNATRule, ListNATType, NATRuleTranslation, SourceNATRule, StaticNATRule } from "@/lib/api/nat";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { natGroupMembers } from "./nat-groups";
 import { cn } from "@/lib/utils";

@@ -1,4 +1,4 @@
-"""NAT routes: batch arg binding, HTTP 400s, failed commits, typed reorder.
+"""NAT routes: batch arg binding, HTTP 400s, failed commits, reorder.
 
 The handlers run end to end with a stub service, so the queued paths, the
 400 paths, and the event-loop thread are checked.
@@ -547,7 +547,6 @@ def test_batch_redirect_node_ops(client, service):
 @pytest.mark.parametrize("body", [
     {"nat_type": "nat66", "rules": [{"old_number": 1, "new_number": None}]},
     {"rules": [{"old_number": 1, "new_number": None}]},
-    {"nat_type": "source", "rules": [{"old_number": 1, "new_number": None}], "extra": True},
 ])
 def test_reorder_rejects_a_bad_envelope(client, service, body):
     resp = client.post("/vyos/nat/reorder", json=body)

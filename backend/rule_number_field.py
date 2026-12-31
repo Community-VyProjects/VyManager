@@ -50,7 +50,13 @@ def _rule_move(label: str, low: int, high: int) -> Type[RuleMove]:
     """``RuleMove`` inside the bounds; one model per bounds, so the schema publishes it once."""
     number = rule_number_field(label, {"min": low, "max": high})
     number_or_delete: Any = Optional[number]
-    return create_model("RuleMove", __base__=RuleMove, old_number=(number, ...), new_number=(number_or_delete, ...))
+    return create_model(
+        "RuleMove",
+        __base__=RuleMove,
+        __doc__=RuleMove.__doc__,
+        old_number=(number, ...),
+        new_number=(number_or_delete, ...),
+    )
 
 
 def _one_place_each(moves: List[RuleMove]) -> List[RuleMove]:

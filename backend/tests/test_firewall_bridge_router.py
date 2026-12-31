@@ -297,17 +297,32 @@ def test_reorder_moves_the_stored_leaves(monkeypatch, version):
 
 
 def test_reorder_keeps_every_leaf_of_a_full_rule():
-    """Each leaf 1.5 has, read back from the set paths, is the stored rule."""
+    """A tree rebuilt from the set paths parses like the stored rule."""
+    base = ["firewall", "bridge", "forward", "filter", "rule", "20"]
     builder = BridgeFirewallBatchBuilder(version=V15).restore_rule("forward", "20", FULL_RULE)
-    base, *leaves = [op["path"] for op in builder.get_operations()]
-    assert base == ["firewall", "bridge", "forward", "filter", "rule", "20"]
-
-    def paths(node, at=()):
-        if isinstance(node, dict) and node:
-            return [path for key, child in node.items() for path in paths(child, (*at, key))]
-        return [at] if node == {} else [(*at, value) for value in (node if isinstance(node, list) else [node])]
-
-    assert [tuple(path[len(base):]) for path in leaves] == paths(FULL_RULE)
+    paths = [op["path"] for op in builder.get_operations()]
+    assert paths[0] == base
+    assert all(path[:len(base)] == base for path in paths)
+    leaves = [path[len(base):] for path in paths[1:]]
+    # Flags are the only paths that end in a node; every other path ends in a value.
+    flags = [leaf for leaf in leaves if leaf[-1] in ("disable", "log", "last-used") or leaf[0] in ("fragment", "ipsec")
+             or leaf[:2] == ["tcp", "flags"]]
+    rebuilt = {}
+    for leaf in leaves:
+        *parents, last = leaf
+        if leaf in flags:
+            parents, last = leaf, None
+        node = rebuilt
+        for name in parents[:-1]:
+            node = node.setdefault(name, {})
+        if last is None:
+            node[parents[-1]] = {}
+        elif parents[-1] in node:
+            stored = node[parents[-1]]
+            node[parents[-1]] = [*(stored if isinstance(stored, list) else [stored]), last]
+        else:
+            node[parents[-1]] = last
+    assert rebuilt == FULL_RULE
 
 
 def test_reorder_in_a_chain_the_device_lacks_is_400(monkeypatch):

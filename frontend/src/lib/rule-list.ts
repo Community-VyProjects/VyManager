@@ -14,8 +14,7 @@ export function sortedRuleNumbers(numbers: readonly string[]): string[] {
 
 /** How many rules a pending reorder renumbers: those not already at their sorted slot. */
 export function reorderMoveCount(order: readonly string[]): number {
-  const slots = sortedRuleNumbers(order);
-  return order.filter((number, i) => number !== slots[i]).length;
+  return changedMoves(reorderMoves(order.map((rule_number) => ({ rule_number })))).length;
 }
 
 /** Whether a new rule may not have this number: another rule has it, be it in another padding. */

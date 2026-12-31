@@ -34,7 +34,7 @@ Zone-based firewall management. The page combines:
 - A **policy matrix** — a source × destination grid where each cell is colored by that zone pair's default action and shows its rule count. Clicking a cell filters the rule table to that pair.
 - A **rule table** for the selected pair (or all pairs grouped by zone pair), with an IPv4/IPv6 toggle. Rules are edited in a side panel supporting address, group, GeoIP country, MAC and port matching. Under the hood each zone pair is a custom chain in the IPv4/IPv6 firewall; VyManager resolves the mapping for you.
 
-Reordering works when a single zone pair is selected and renumbers rules as 10, 20, 30… Separators are available in the focused view.
+Reordering works when a single zone pair is selected and hands the chain's existing rule numbers out again in the new order. Separators are available in the focused view.
 
 ## Global options
 

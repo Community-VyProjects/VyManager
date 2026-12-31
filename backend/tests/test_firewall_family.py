@@ -318,20 +318,6 @@ def test_reorder_deletes_a_rule_and_shifts_the_rest(firewall):
     ]]
 
 
-def test_reorder_without_a_move_commits_nothing(firewall):
-    client = firewall.client(tree={"forward": {"filter": {"rule": RULES}}})
-    resp = _reorder(client, [(10, 10), (20, 20)])
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["success"] is True
-    assert firewall.executed == []
-
-
-@pytest.mark.parametrize("moves", [[(10, 20), (30, 20)], [(10, 20), (10, 30)], []])
-def test_reorder_refuses_repeated_numbers_and_an_empty_list(firewall, moves):
-    assert _reorder(firewall.client(), moves).status_code == 422
-    assert firewall.executed == []
-
-
 # ========================================================================
 # Failures
 # ========================================================================

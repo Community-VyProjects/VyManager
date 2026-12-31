@@ -7,12 +7,12 @@ import { answeredRun, caughtMessage } from "@/lib/api-error";
 import {
   firewallSeparatorsService,
   type FirewallSeparator,
-  type RuleRenumber,
   type SeparatorFamily,
   type SeparatorUpsert,
 } from "@/lib/api/firewall-separators";
 import { SeparatorList } from "@/lib/firewall-separator-list";
 import { isRefused } from "@/lib/refused-reads";
+import type { RuleMove } from "@/lib/rule-list";
 
 /** Separators of the instance, with the writes the policies and zones pages share. */
 export function useFirewallSeparators(onError: (message: string) => void) {
@@ -45,7 +45,7 @@ export function useFirewallSeparators(onError: (message: string) => void) {
   };
 
   /** Keeps each bar above its rule after a renumber; a failure is returned, since the rules are already saved. */
-  const renumber = async (family: SeparatorFamily, chain: string, moves: RuleRenumber[]): Promise<string | null> => {
+  const renumber = async (family: SeparatorFamily, chain: string, moves: RuleMove[]): Promise<string | null> => {
     try {
       await list.write(() => firewallSeparatorsService.applyRenumber(family, chain, moves));
       return null;

@@ -245,6 +245,26 @@ describe("service", () => {
     });
   });
 
+  it("sends a reorder as the numbers that change, and nothing when none does", async () => {
+    const { apiClient } = await import("./client");
+    const original = apiClient.post;
+    const posted: unknown[] = [];
+    apiClient.post = (async (path: string, body: unknown) => {
+      posted.push({ path, body });
+      return { success: true };
+    }) as typeof apiClient.post;
+    const moves = [{ old_number: "20", new_number: "10" }, { old_number: "30", new_number: "30" }];
+    try {
+      await nat66Service.reorderRules("destination", moves);
+      await nat66Service.reorderRules("destination", moves.slice(1));
+    } finally {
+      apiClient.post = original;
+    }
+    assert.deepEqual(posted, [
+      { path: "/vyos/nat66/reorder", body: { rule_type: "destination", rules: moves.slice(0, 1) } },
+    ]);
+  });
+
   it("throws a rejected batch or reorder's device error where the dialogs' caughtMessage reads it", async () => {
     const { apiClient } = await import("./client");
     const original = apiClient.post;

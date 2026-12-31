@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from rule_number_field import RuleMove
 from tests.backend_routes import backend_routes
 
 
@@ -271,6 +272,14 @@ def test_a_list_of_moves_that_is_none_is_a_422(monkeypatch, name, rules):
     assert executed == []
 
 
+@pytest.mark.parametrize("name", MOVES)
+def test_a_reorder_with_an_unknown_field_is_a_422(monkeypatch, name):
+    client, executed = _client(monkeypatch, FEATURES[name], ["10"])
+    body = {**FEATURES[name].reorder, "rules": [{"old_number": "10", "new_number": "30"}], "extra": True}
+    assert client.post(_reorder_url(FEATURES[name]), json=body).status_code == 422
+    assert executed == []
+
+
 def test_a_nat64_pool_keeps_its_stored_number(monkeypatch):
     feature = FEATURES["nat64"]
     config = {"nat64": {"source": {"rule": {"010": {"translation": {"pool": {"3": {}, "02": {"address": "192.0.2.1"}}}}}}}}
@@ -338,11 +347,15 @@ def test_the_schema_publishes_the_bounds():
 def test_the_schema_publishes_one_move():
     from app import app
 
-    schemas = app.openapi()["components"]["schemas"]
+    schema = app.openapi()
+    schemas = schema["components"]["schemas"]
     assert [name for name in schemas if "RuleMove" in name] == ["RuleMove"]
     assert schemas["RuleMove"]["required"] == ["old_number", "new_number"]
-    for name in ("ReorderNATRequest", "ReorderNAT64Request", "ReorderNAT66Request", "ReorderRequest"):
-        assert [key for key in schemas if key.endswith(name)], name
+    assert schemas["RuleMove"]["description"] == RuleMove.__doc__
+    for url in {_reorder_url(FEATURES[name]) for name in MOVES}:
+        body = schema["paths"][url]["post"]["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+        rules = schemas[body.rsplit("/", 1)[1]]["properties"]["rules"]
+        assert rules["items"] == {"$ref": "#/components/schemas/RuleMove"}, url
 
 
 def test_a_number_padded_past_what_int_reads_names_a_rule(monkeypatch):

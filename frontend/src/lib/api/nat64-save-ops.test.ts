@@ -238,7 +238,7 @@ describe("nat64Service", () => {
     ]);
   });
 
-  it("deletes one rule and renumbers the rest from 100 in one reorder of numbers only", async () => {
+  it("deletes one rule and renumbers the rest from 100 in one reorder, and sends no unchanged move", async () => {
     const { apiClient } = await import("./client");
     const original = apiClient.post;
     const posted: unknown[] = [];
@@ -253,6 +253,8 @@ describe("nat64Service", () => {
     }) as typeof apiClient.post;
     try {
       await service.deleteAndCompactRules("100");
+      await service.deleteAndCompactRules("105");
+      await service.reorderRules([{ old_number: "101", new_number: "101" }]);
     } finally {
       apiClient.post = original;
     }
@@ -265,7 +267,7 @@ describe("nat64Service", () => {
           { old_number: "105", new_number: "101" },
         ],
       },
-    }]);
+    }, { path: "/vyos/nat64/reorder", body: { rules: [{ old_number: "105", new_number: null }] } }]);
   });
 
   it("throws the device error of a rejected commit as an ApiError", async () => {
