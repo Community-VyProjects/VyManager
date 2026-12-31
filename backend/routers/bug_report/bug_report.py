@@ -82,9 +82,17 @@ _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 TOKEN_TTL_SECONDS = 600          # connected token is usable for 10 min, then expires
 DEVICE_TTL_SECONDS = 900         # device authorization window
 MAX_BODY_CHARS = 60000           # GitHub hard limit is 65536; stay under it
+MAX_TITLE_CHARS = 256            # GitHub hard limit; redaction can lengthen a title
 RATE_LIMIT_PER_USER = 5          # issues per user per window
 RATE_LIMIT_WINDOW = 3600         # seconds
 RATE_LIMIT_GLOBAL = 50           # issues across all users per window
+
+
+GITHUB_UNREACHABLE = "Could not reach GitHub. Please try again later."
+# The request may have arrived, and the token is gone.
+REPORT_UNANSWERED = (
+    "GitHub did not confirm the report. It may have been posted: check there before you connect and send it again."
+)
 
 
 def feature_enabled() -> bool:
@@ -95,7 +103,7 @@ def feature_enabled() -> bool:
 # In-memory state (never persisted to disk/DB)
 # ============================================================================
 
-# user_id -> {"device_code": _SecureStr, "interval": int, "expires": float}
+# user_id -> {"device_code": _SecureStr, "interval": int, "next_poll": float, "expires": float}
 _pending_device: Dict[str, dict] = {}
 # user_id -> {"token": _SecureStr, "expires": float}
 _tokens: Dict[str, dict] = {}
@@ -164,14 +172,29 @@ def _ensure_enabled() -> None:
         )
 
 
-async def _post_to_github(url: str, **sent) -> httpx.Response:
-    """GitHub's answer; 502 when it cannot be reached."""
+def _drop_pending(user_id: str, pending: dict) -> None:
+    """Forget this authorization, but not one the user started meanwhile."""
+    if _pending_device.get(user_id) is pending:
+        del _pending_device[user_id]
+
+
+async def _post_to_github(url: str, *, unanswered: str = GITHUB_UNREACHABLE, **sent) -> httpx.Response:
+    """GitHub's answer; 502 with the text ``unanswered`` when there is none."""
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             return await client.post(url, **sent)
     except httpx.HTTPError as exc:
-        logger.warning("GitHub could not be reached: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="Could not reach GitHub. Please try again later.")
+        logger.warning("GitHub did not answer: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail=unanswered)
+
+
+def _json_object(resp: httpx.Response) -> dict:
+    """The object GitHub answered with; empty for anything else, such as the page of a proxy."""
+    try:
+        data = resp.json()
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 # ============================================================================
@@ -195,7 +218,7 @@ class DeviceStartResponse(BaseModel):
 
 
 class DevicePollResponse(BaseModel):
-    status: str  # "pending" | "connected" | "expired" | "denied" | "error"
+    status: str  # "pending" | "connected" | "expired" | "denied"
 
 
 class Diagnostics(BaseModel):
@@ -271,7 +294,7 @@ def _build_issue(req: ReportRequest) -> tuple[str, str]:
     body = "\n".join(parts)
 
     # The privacy boundary: redact the FINAL assembled text, server-side.
-    title = redact(title)
+    title = redact(title)[:MAX_TITLE_CHARS]
     body = redact(body)
 
     if len(body) > MAX_BODY_CHARS:
@@ -309,7 +332,7 @@ async def device_start(request: Request) -> DeviceStartResponse:
         logger.warning("GitHub device-code request failed: %s", resp.status_code)
         raise HTTPException(status_code=502, detail="Could not start GitHub authorization.")
 
-    data = resp.json()
+    data = _json_object(resp)
     device_code = data.get("device_code")
     user_code = data.get("user_code")
     verification_uri = data.get("verification_uri")
@@ -320,6 +343,7 @@ async def device_start(request: Request) -> DeviceStartResponse:
     _pending_device[user_id] = {
         "device_code": _SecureStr(device_code),
         "interval": interval,
+        "next_poll": 0.0,
         "expires": _now() + min(int(data.get("expires_in", DEVICE_TTL_SECONDS)), DEVICE_TTL_SECONDS),
     }
 
@@ -340,8 +364,10 @@ async def device_poll(request: Request) -> DevicePollResponse:
     if not pending:
         return DevicePollResponse(status="expired")
     if pending["expires"] < _now():
-        _pending_device.pop(user_id, None)
+        _drop_pending(user_id, pending)
         return DevicePollResponse(status="expired")
+    if _now() < pending["next_poll"]:
+        return DevicePollResponse(status="pending")
 
     resp = await _post_to_github(
         GITHUB_TOKEN_URL,
@@ -352,25 +378,30 @@ async def device_poll(request: Request) -> DevicePollResponse:
             "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
         },
     )
-    data = resp.json() if resp.status_code == 200 else {}
+    data = _json_object(resp) if resp.status_code == 200 else {}
 
     access_token = data.get("access_token")
     if access_token:
         _store_token(user_id, access_token)
-        _pending_device.pop(user_id, None)
+        _drop_pending(user_id, pending)
         return DevicePollResponse(status="connected")
 
     error = data.get("error")
-    if error == "authorization_pending" or error == "slow_down":
+    if error == "slow_down":
+        # GitHub wants 5 more seconds between polls from now on. The dialog keeps its pace;
+        # the polls that come too early are answered above.
+        pending["interval"] += 5
+        pending["next_poll"] = _now() + pending["interval"]
+    if error in (None, "authorization_pending", "slow_down"):
         return DevicePollResponse(status="pending")
-    if error == "expired_token":
-        _pending_device.pop(user_id, None)
-        return DevicePollResponse(status="expired")
-    if error == "access_denied":
-        _pending_device.pop(user_id, None)
-        return DevicePollResponse(status="denied")
 
-    return DevicePollResponse(status="pending")
+    _drop_pending(user_id, pending)
+    if error == "access_denied":
+        return DevicePollResponse(status="denied")
+    if error != "expired_token":
+        # Any other error is final too: this code will never connect.
+        logger.warning("GitHub ended the authorization: %s", error)
+    return DevicePollResponse(status="expired")
 
 
 @router.post("/preview", response_model=PreviewResponse)
@@ -404,6 +435,7 @@ async def submit(request: Request, body: ReportRequest) -> SubmitResponse:
     _wipe_token(user_id)
     resp = await _post_to_github(
         f"{GITHUB_API_URL}/repos/{owner}/{repo}/issues",
+        unanswered=REPORT_UNANSWERED,
         headers={
             "Accept": "application/vnd.github+json",
             "Authorization": f"token {token}",
@@ -414,7 +446,9 @@ async def submit(request: Request, body: ReportRequest) -> SubmitResponse:
 
     if resp.status_code == 201:
         _record_submit(user_id)
-        data = resp.json()
+        data = _json_object(resp)
+        if not data.get("html_url") or not data.get("number"):
+            raise HTTPException(status_code=502, detail=REPORT_UNANSWERED)
         return SubmitResponse(url=data["html_url"], number=data["number"])
 
     if resp.status_code in (401, 403):

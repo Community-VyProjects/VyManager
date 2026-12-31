@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from routers.bug_report import bug_report
@@ -56,7 +57,8 @@ def connected(monkeypatch):
     monkeypatch.setattr(bug_report, "GITHUB_REPO", "owner/repo")
     bug_report._store_token(OWNER, "gho_owner")
     bug_report._pending_device[OWNER] = {
-        "device_code": bug_report._SecureStr("code-of-the-owner"), "interval": 5, "expires": bug_report._now() + 900,
+        "device_code": bug_report._SecureStr("code-of-the-owner"), "interval": 5, "next_poll": 0.0,
+        "expires": bug_report._now() + 900,
     }
 
 
@@ -76,7 +78,8 @@ def _client(**state):
 
 def test_the_routes_here_are_all_the_router_has():
     assert {(method, path) for method, path, _ in ROUTES} == {
-        (method, route.path) for route in bug_report.router.routes for method in route.methods}
+        (method, route.path) for route in bug_report.router.routes
+        if isinstance(route, APIRoute) for method in route.methods or ()}
 
 
 @pytest.mark.parametrize("scopes", [[], ["read"]], ids=["write", "read-only"])
@@ -119,12 +122,73 @@ def test_one_connection_posts_one_issue(connected, github):
     assert during == [None]
 
 
-@pytest.mark.parametrize("path, body", [
-    ("/vyos/bug-report/github/device/start", None),
-    ("/vyos/bug-report/github/device/poll", None),
-    ("/vyos/bug-report/submit", REPORT),
-])
-def test_a_github_that_cannot_be_reached_is_said(connected, github, path, body):
-    github.failure = httpx.ConnectError("no route to host")
+UNREACHABLE = "Could not reach GitHub. Please try again later."
+
+
+@pytest.mark.parametrize("path, body, detail", [
+    ("/vyos/bug-report/github/device/start", None, UNREACHABLE),
+    ("/vyos/bug-report/github/device/poll", None, UNREACHABLE),
+    ("/vyos/bug-report/submit", REPORT, bug_report.REPORT_UNANSWERED),
+], ids=["start", "poll", "submit"])
+def test_a_github_that_does_not_answer_is_said(connected, github, path, body, detail):
+    """A report may have been posted all the same, so its text does not just say to try again."""
+    github.failure = httpx.ReadTimeout("no answer")
     answer = _client().post(path, json=body)
-    assert (answer.status_code, answer.json()) == (502, {"detail": "Could not reach GitHub. Please try again later."})
+    assert (answer.status_code, answer.json()) == (502, {"detail": detail})
+
+
+@pytest.mark.parametrize("path, body, status, expected", [
+    ("/vyos/bug-report/github/device/start", None, 200, (502, {"detail": "Unexpected response from GitHub."})),
+    ("/vyos/bug-report/github/device/poll", None, 200, (200, {"status": "pending"})),
+    ("/vyos/bug-report/submit", REPORT, 201, (502, {"detail": bug_report.REPORT_UNANSWERED})),
+], ids=["start", "poll", "submit"])
+@pytest.mark.parametrize("page", ["<html>proxy</html>", "[]"])
+def test_an_answer_that_is_not_githubs(connected, github, path, body, status, expected, page):
+    github.answer = httpx.Response(status, text=page)
+    answer = _client().post(path, json=body)
+    assert (answer.status_code, answer.json()) == expected
+
+
+@pytest.mark.parametrize("error, said", [
+    ("authorization_pending", "pending"),
+    ("slow_down", "pending"),
+    ("expired_token", "expired"),
+    ("access_denied", "denied"),
+    ("incorrect_device_code", "expired"),
+    ("device_flow_disabled", "expired"),
+])
+def test_a_code_is_kept_only_while_it_can_still_connect(connected, github, error, said):
+    github.answer = httpx.Response(200, json={"error": error})
+    assert _client().post("/vyos/bug-report/github/device/poll").json() == {"status": said}
+    assert (OWNER in bug_report._pending_device) is (said == "pending")
+
+
+@pytest.mark.parametrize("answer", [
+    {"error": "expired_token"}, {"error": "access_denied"}, {"access_token": "gho_new"},
+], ids=lambda answer: next(iter(answer.values())))
+def test_a_late_answer_leaves_the_code_started_meanwhile(connected, github, answer):
+    newer = {**bug_report._pending_device[OWNER]}
+    github.meanwhile = lambda: bug_report._pending_device.update({OWNER: newer})
+    github.answer = httpx.Response(200, json=answer)
+    _client().post("/vyos/bug-report/github/device/poll")
+    assert bug_report._pending_device[OWNER] is newer
+
+
+def test_github_is_asked_less_often_once_it_says_so(connected, github, monkeypatch):
+    now = bug_report._now()
+    monkeypatch.setattr(bug_report, "_now", lambda: now)
+    browser = _client()
+    github.answer = httpx.Response(200, json={"error": "slow_down"})
+    asked = []
+    for _ in range(6):
+        assert browser.post("/vyos/bug-report/github/device/poll").json() == {"status": "pending"}
+        asked.append(len(github.sent))
+        now += 5
+    assert asked == [1, 1, 2, 2, 2, 3]
+
+
+def test_a_title_lengthened_by_redaction_still_fits_github():
+    title, _ = bug_report._build_issue(bug_report.ReportRequest.model_validate(
+        {**REPORT, "title": " ".join(["8.8.8.8"] * 25)}))
+    assert "8.8.8.8" not in title
+    assert len(title) == bug_report.MAX_TITLE_CHARS
