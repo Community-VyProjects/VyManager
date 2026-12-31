@@ -39,7 +39,7 @@ const caps = (vrf: boolean): LocalRouteCapabilitiesResponse => ({
 });
 
 const rule = (patch: Partial<LocalRouteRule> = {}): LocalRouteRule => ({
-  rule_number: 10,
+  rule_number: "10",
   source_addresses: [],
   destination_addresses: [],
   inbound_interface: null,
@@ -170,7 +170,7 @@ describe("local route save check", () => {
     const base = original
       ? ruleFormFrom(original)
       : { ...emptyRuleForm("20"), protocol: "tcp", target: "tableName" as const, table: "main" };
-    return localRouteRuleProblem(type, original, { ...base, ...patch }, caps(true), [10]);
+    return localRouteRuleProblem(type, original, { ...base, ...patch }, caps(true), ["10", "030"]);
   };
 
   it("passes a complete rule", () => {
@@ -186,6 +186,7 @@ describe("local route save check", () => {
       [{ rule_number: " " }, "ruleNumberRequired", "rule_number"],
       [{ rule_number: "32766" }, "ruleNumberRange", "rule_number"],
       [{ rule_number: "010" }, "ruleNumberTaken", "rule_number"],
+      [{ rule_number: "30" }, "ruleNumberTaken", "rule_number"],
       [{ source_addresses: ["10.0.0.1/8"] }, "sourceInvalid", "source_addresses"],
       [{ source_addresses: ["2001:db8::1"] }, "sourceInvalid", "source_addresses"],
       [{ source_port: "0" }, "sourcePortRange", "source_port"],
@@ -250,7 +251,7 @@ describe("local route form", () => {
 
   it("starts a new rule on a free number of the served range", () => {
     assert.equal(startingRuleForm([], caps(false)).rule_number, "100");
-    assert.equal(startingRuleForm([10, 32765], caps(false)).rule_number, "1");
+    assert.equal(startingRuleForm(["10", "32765"], caps(false)).rule_number, "1");
   });
 
   it("offers a VRF only where the device has one, and keeps a stored table name", () => {
@@ -285,16 +286,16 @@ describe("local route client", () => {
 
   it("commits a save and a delete on the named rule of the family", async () => {
     const { service, sent } = stub();
-    await service.saveRule("ipv6", 10, full, { ...ruleFormFrom(full), fwmark: "" });
-    await service.deleteRule("ipv4", 20);
+    await service.saveRule("ipv6", "10", full, { ...ruleFormFrom(full), fwmark: "" });
+    await service.deleteRule("ipv4", "20");
     assert.deepEqual(sent, [
-      { rule_type: "ipv6", rule_number: 10, operations: [{ op: "delete_local_route6_rule_fwmark" }] },
-      { rule_type: "ipv4", rule_number: 20, operations: [{ op: "delete_local_route_rule" }] },
+      { rule_type: "ipv6", rule_number: "10", operations: [{ op: "delete_local_route6_rule_fwmark" }] },
+      { rule_type: "ipv4", rule_number: "20", operations: [{ op: "delete_local_route_rule" }] },
     ]);
   });
 
   it("posts nothing for an untouched rule", async () => {
     // A POST would reach fetch and fail here.
-    assert.deepEqual(await localRouteService.saveRule("ipv4", 10, full, ruleFormFrom(full)), { success: true });
+    assert.deepEqual(await localRouteService.saveRule("ipv4", "10", full, ruleFormFrom(full)), { success: true });
   });
 });

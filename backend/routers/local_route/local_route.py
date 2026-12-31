@@ -9,22 +9,26 @@ import logging
 from typing import Any, Dict, List, Literal, Optional, cast
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import call_item_batch_op, resolve_batch_method
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
+from rule_number_field import rule_number_field, rule_order_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.local_route import LocalRouteBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.local_route.local_route import RANGES, LocalRouteMapper
+from vyos_mappers.rule_tree import reorder_moves
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/local-route", tags=["local-route"])
 
 RuleType = Literal["ipv4", "ipv6"]
+RuleNumberField = rule_number_field("rule number", RANGES["rule"])
+RuleOrderField = rule_order_field("rule number", RANGES["rule"])
 
 
 # ============================================================================
@@ -35,7 +39,7 @@ RuleType = Literal["ipv4", "ipv6"]
 class LocalRouteRule(BaseModel):
     """A local route rule (IPv4 or IPv6)."""
 
-    rule_number: int = Field(..., description="Rule number")
+    rule_number: str = Field(..., description="Rule number, as the router stores it")
     source_addresses: List[str] = Field([], description="Source addresses and prefixes")
     destination_addresses: List[str] = Field([], description="Destination addresses and prefixes")
     inbound_interface: Optional[str] = Field(None, description="Inbound interface name")
@@ -75,7 +79,7 @@ class LocalRouteBatchOperation(BaseModel):
 class LocalRouteBatchRequest(BaseModel):
     """Model for batch configuration."""
 
-    rule_number: int = Field(..., ge=RANGES["rule"]["min"], le=RANGES["rule"]["max"], description="Rule number")
+    rule_number: RuleNumberField = Field(..., description="Rule number")
     rule_type: RuleType = Field(..., description="Rule type: 'ipv4' or 'ipv6'")
     operations: List[LocalRouteBatchOperation]
 
@@ -84,14 +88,7 @@ class LocalRouteReorderRequest(BaseModel):
     """New order of a family's rules; each listed number takes the next sorted slot."""
 
     rule_type: RuleType = Field(..., description="Rule type: 'ipv4' or 'ipv6'")
-    rule_numbers: List[int] = Field(..., min_length=1, description="Every rule number, in the new order")
-
-    @field_validator("rule_numbers")
-    @classmethod
-    def no_duplicates(cls, value: List[int]) -> List[int]:
-        if len(set(value)) != len(value):
-            raise ValueError("rule_numbers must not repeat")
-        return value
+    rule_numbers: RuleOrderField = Field(..., min_length=1, description="Every rule number, in the new order")
 
 
 class VyOSResponse(BaseModel):
@@ -240,13 +237,10 @@ async def local_route_reorder_rules(http_request: Request, body: LocalRouteReord
 
         full_config = await run_in_threadpool(service.get_full_config, refresh=True)
         trees = mapper.rule_trees(full_config or {}, body.rule_type)
-        if set(trees) != set(body.rule_numbers):
-            raise HTTPException(status_code=400, detail="rule_numbers must list every rule of the family")
-
-        targets = sorted(body.rule_numbers)
-        moves = [(old, new) for old, new in zip(body.rule_numbers, targets) if old != new]
-        if not moves:
-            return VyOSResponse(success=True, data={"message": "Rules reordered"})
+        try:
+            moves = reorder_moves(trees, body.rule_numbers)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
         delete_rule = (
             builder.delete_local_route_rule if body.rule_type == "ipv4" else builder.delete_local_route6_rule
@@ -255,6 +249,8 @@ async def local_route_reorder_rules(http_request: Request, body: LocalRouteReord
             delete_rule(old)
         for old, new in moves:
             builder.restore_rule(body.rule_type, new, trees[old])
+        if builder.is_empty():
+            return VyOSResponse(success=True, data={"message": "Rules reordered"})
 
         response = await run_in_threadpool(service.execute_batch, builder)
         ok = response.status == 200 and not response.error

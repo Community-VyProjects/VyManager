@@ -7,7 +7,9 @@ dict unchanged. A flag is read by key membership, a value leaf as its string
 """
 
 import copy
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from vyos_mappers.rule_tree import numbered_trees
 
 
 def _dict(value: Any) -> Dict[str, Any]:
@@ -144,7 +146,7 @@ def _parse_rule(number: str, raw: Any) -> Dict[str, Any]:
     rule = _dict(raw)
     on_match = _dict(rule.get("on-match"))
     return {
-        "rule_number": int(number),
+        "rule_number": number,
         "description": _str(rule.get("description")),
         # The lab verify requires an action, so a committed rule has one.
         "action": _str(rule.get("action")) or "permit",
@@ -159,13 +161,11 @@ def _parse_rule(number: str, raw: Any) -> Dict[str, Any]:
 
 def _parse_route_map(name: str, raw: Any) -> Dict[str, Any]:
     route_map = _dict(raw)
-    rules = [
-        _parse_rule(str(number), tree)
-        for number, tree in _dict(route_map.get("rule")).items()
-        if str(number).isascii() and str(number).isdigit()
-    ]
-    rules.sort(key=lambda item: item["rule_number"])
-    return {"name": name, "description": _str(route_map.get("description")), "rules": rules}
+    return {
+        "name": name,
+        "description": _str(route_map.get("description")),
+        "rules": [_parse_rule(number, tree) for number, tree in numbered_trees(route_map.get("rule")).items()],
+    }
 
 
 def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
@@ -175,13 +175,12 @@ def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
     return {"route_maps": parsed, "total": len(parsed)}
 
 
-def rule_trees(full_config: Dict[str, Any], name: str) -> Optional[Dict[int, Any]]:
-    """Raw rule subtrees of one route-map keyed by number, or None when it is absent."""
+def rule_trees(full_config: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+    """Raw rule subtrees of one route-map keyed by stored number, or None when it is absent."""
     route_maps = _dict(_dict(_dict(full_config).get("policy")).get("route-map"))
     if name not in route_maps:
         return None
-    rules = _dict(_dict(route_maps[name]).get("rule"))
-    return {int(number): tree for number, tree in rules.items() if str(number).isascii() and str(number).isdigit()}
+    return numbered_trees(_dict(route_maps[name]).get("rule"))
 
 
 def rule_targets(tree: Any) -> Dict[str, int]:
@@ -195,6 +194,23 @@ def rule_targets(tree: Any) -> Dict[str, int]:
     if goto_rule is not None:
         targets["on_match_goto"] = goto_rule
     return targets
+
+
+def moved_targets(rules: Iterable[str], moves: Sequence[Tuple[str, str]]) -> Dict[int, int]:
+    """Old number -> new number of each target that the ``(old, new)`` moves of ``rules`` take along.
+
+    A target holds a rule's number, not its spelling, so with ``010`` beside
+    ``10`` it means either: it stays while one of them stays, and follows the
+    unpadded one when both move.
+    """
+    moving = dict(moves)
+    staying = {int(rule) for rule in rules if rule not in moving}
+    targets: Dict[int, int] = {}
+    for old, new in moves:
+        number = int(old)
+        if number not in staying and (number not in targets or old == str(number)):
+            targets[number] = int(new)
+    return {number: new for number, new in targets.items() if new != number}
 
 
 def retarget_rule_tree(tree: Any, renumber: Dict[int, int]) -> Any:

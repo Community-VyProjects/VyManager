@@ -16,10 +16,11 @@ const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
   .filter((path) => path.endsWith(".tsx"));
 const read = (path: string) => readFileSync(new URL(path, SRC), "utf8");
 
+const COLUMNS = "components/column-toggle/ColumnToggleButton.tsx";
 /** Drag contexts that sort something other than rules, saved as it is dropped. */
 const NOT_RULES: Record<string, string> = {
   "app/page.tsx": "the dashboard's cards",
-  "components/column-toggle/ColumnToggleButton.tsx": "a table's columns",
+  [COLUMNS]: "a table's columns",
 };
 
 /**
@@ -42,7 +43,7 @@ const DROPS_NOTHING_TO_SAVE: Record<string, RegExp> = {
 
 /** The count each screen hands the banner: what its save renumbers. */
 const COUNT: Record<string, RegExp> = {
-  "app/firewall/bridge/page.tsx": /const renumbered = reorderedRules\n\s*\? reorderedRules\.filter\(\(rule, index\) => rule\.rule_number !== REORDER_BASE \+ index\)\.length\n\s*: 0;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
+  "app/firewall/bridge/page.tsx": /const renumbered = reorderedRules\n\s*\? reorderedRules\.filter\(\(rule, index\) => rule\.rule_number !== reorderedNumber\(index\)\)\.length\n\s*: 0;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
   "app/firewall/policies/page.tsx": /const renumbered = moves\.filter\(\(entry\) => entry\.old_number !== entry\.new_number\)\.length;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
   "app/firewall/zones/page.tsx": /const renumbered = reorderedMoves\.filter\(\(move\) => move\.old_number !== move\.new_number\)\.length;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
   "app/network/nat/page.tsx": /\bcount=\{reorderMoveCount\(pendingOrder\.map\(\(rule\) => rule\.rule_number\)\)\}\n/,
@@ -239,7 +240,7 @@ describe("the rule reorder banner", () => {
   });
 
   it("can be reached from the keyboard, with translated drag texts, on every screen", () => {
-    for (const path of hosts) {
+    for (const path of [...hosts, COLUMNS]) {
       const host = read(path);
       const count = (pattern: RegExp) => host.match(pattern)?.length ?? 0;
       const contexts = count(/<DndContext\b/g);
@@ -254,8 +255,14 @@ describe("the rule reorder banner", () => {
     const conntrack = read("components/system/settings/ConntrackPanel.tsx");
     assert.match(conntrack, /const dragTexts = ruleDragAccessibility\(tc, ruleName\);/);
     assert.match(conntrack, /over: over && familyOfKey\(over\.id\) === familyOfKey\(active\.id\) \? over : null,/);
+    // The popover would close on Escape before the drag is cancelled, and on a click outside while
+    // the move goes on: it stays open while a column is moved.
+    const columns = read(COLUMNS);
+    assert.match(columns, /<Popover open=\{open\} onOpenChange=\{\(next\) => \{ if \(!dragging\) setOpen\(next\); \}\}>/);
+    assert.match(columns, /const handleDragEnd = \(event: DragEndEvent\) => \{\n\s*setDragging\(false\);/);
+    assert.match(columns, /onDragStart=\{\(\) => setDragging\(true\)\}\n\s*onDragCancel=\{\(\) => setDragging\(false\)\}/);
     // Every sortable row names its role from the catalog.
-    const rows = files.filter((path) => /\buseSortable\(/.test(read(path)) && !Object.keys(NOT_RULES).some((exempt) => path === exempt));
+    const rows = files.filter((path) => /\buseSortable\(/.test(read(path)) && path !== "app/page.tsx");
     assert.ok(rows.length >= hosts.length - 2, String(rows.length));
     for (const path of rows) {
       const row = read(path);

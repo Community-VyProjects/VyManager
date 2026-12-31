@@ -479,7 +479,7 @@ def _expected_full(tcp_flags, tcp_flags_not):
             f"{prefix}_group_port": group["port-group"],
         })
     return {
-        "rule_number": 10, "action": "jump", "description": "full", "disabled": True, "log": True,
+        "rule_number": "10", "action": "jump", "description": "full", "disabled": True, "log": True,
         **side,
         "vlan_id": "10", "vlan_priority": "3", "vlan_ethernet_type": "ipv4",
         "inbound_interface": "eth1", "inbound_interface_group": "IN-G",
@@ -553,7 +553,7 @@ def test_full_tree_parses_into_the_response_model(version, tcp_flags, tcp_flags_
     assert chain.rules[0].model_dump() == _expected_full(tcp_flags, tcp_flags_not)
     assert set(_expected_full(tcp_flags, tcp_flags_not)) == set(BridgeRule.model_fields)
     single = chain.rules[1].model_dump()
-    assert single["rule_number"] == 20
+    assert single["rule_number"] == "20"
     for field, value in (
         ("connection_mark", ["1"]), ("state", ["new"]), ("dscp", ["10"]), ("dscp_exclude", ["20"]),
         ("packet_length", ["100"]), ("packet_length_exclude", ["300"]), ("queue_options", ["bypass"]),

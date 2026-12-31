@@ -90,6 +90,13 @@ describe("localized config walker", () => {
   });
 });
 
+it("the config walker names a rule by its stored number", () => {
+  const data = { source_rules: [{ rule_number: "010", description: "web", disable: true }] };
+  const hits = walkConfig(data, { sourceId: "nat", feature: "Network", hrefBase: "/network/nat" });
+  const rule = hits.find((hit) => hit.title === "010");
+  assert.equal(rule?.id, "cfg-nat-source_rules-010");
+});
+
 describe("searchIndex messages", () => {
   it("keys labels by navTitleKey(English label)", () => {
     for (const [key, value] of Object.entries(enSearchIndex.labels)) {

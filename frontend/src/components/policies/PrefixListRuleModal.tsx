@@ -48,7 +48,7 @@ export function PrefixListRuleModal({
   const [form, setForm] = useState<PrefixListRuleForm>(() =>
     existing ? ruleFormFrom(existing) : startingRuleForm(prefixList.rules, capabilities),
   );
-  const ruleNumber = lockedIdentity(existing, (r) => String(r.rule_number), form.rule_number);
+  const ruleNumber = lockedIdentity(existing, (r) => r.rule_number, form.rule_number);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -59,8 +59,8 @@ export function PrefixListRuleModal({
       return;
     }
     // The write target is the stored rule number on edit, never the form.
-    const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
-    const target = write.kind === "update" ? Number(write.name) : Number(normalizeRuleForm(form).rule_number);
+    const write = modalWriteKind(existing ? { name: existing.rule_number } : null);
+    const target = write.kind === "update" ? write.name : normalizeRuleForm(form).rule_number;
     setSaving(true);
     setError(null);
     try {

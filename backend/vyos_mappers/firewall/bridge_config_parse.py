@@ -7,6 +7,8 @@ several as a list, so both shapes are normalized here.
 
 from typing import Any, Dict, List
 
+from vyos_mappers.rule_tree import numbered_trees
+
 
 # Parsed field suffix -> group leaf under ``source group`` / ``destination group``.
 _GROUP_FIELDS = (
@@ -47,7 +49,7 @@ def _side(prefix: str, node: dict) -> Dict[str, Any]:
     return row
 
 
-def parse_rule(mapper, rule_number: int, rule_config: dict) -> Dict[str, Any]:
+def parse_rule(mapper, rule_number: str, rule_config: dict) -> Dict[str, Any]:
     """Parse one bridge rule into the router model's field names."""
     flag_names = mapper.tcp_flag_names()
 
@@ -142,11 +144,11 @@ def parse_rule(mapper, rule_number: int, rule_config: dict) -> Dict[str, Any]:
 
 def parse_chain(mapper, chain_name: str, chain_data: dict) -> Dict[str, Any]:
     """Parse one chain, including its rules, into plain dicts."""
-    rules = []
-    for rule_num, rule_config in _dict(chain_data.get("rule")).items():
-        if isinstance(rule_config, dict):
-            rules.append(parse_rule(mapper, int(rule_num), rule_config))
-    rules.sort(key=lambda row: row["rule_number"])
+    rules = [
+        parse_rule(mapper, rule_number, rule_config)
+        for rule_number, rule_config in numbered_trees(chain_data.get("rule")).items()
+        if isinstance(rule_config, dict)
+    ]
     return {
         "name": chain_name,
         "default_action": chain_data.get("default-action"),

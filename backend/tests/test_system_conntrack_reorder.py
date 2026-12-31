@@ -96,7 +96,7 @@ def test_custom_timeout_rules_keep_the_numbering_scheme(monkeypatch):
 def test_a_zero_padded_rule_is_deleted_and_recreated_under_its_stored_number(monkeypatch):
     service = ReorderService()
     service.config["system"]["conntrack"]["ignore"]["ipv6"] = {"rule": {"010": {"description": "ten"}, "20": {}}}
-    response = _reorder(system_client(monkeypatch, service), "ignore", "ipv6", [20, 10])
+    response = _reorder(system_client(monkeypatch, service), "ignore", "ipv6", ["20", "010"])
     assert response.status_code == 200, response.text
     root = ["system", "conntrack", "ignore", "ipv6", "rule"]
     assert service.batches == [
@@ -123,7 +123,7 @@ def test_an_unchanged_order_commits_nothing(monkeypatch):
     [
         ("ignore", "ipv4", [10, 20]),
         ("ignore", "ipv4", [10, 20, 30, 40]),
-        ("ignore", "ipv4", [10, 10, 20]),
+        ("ignore", "ipv4", ["010", "20", "30"]),
         ("ignore", "ipv6", [10]),
         ("timeout", "ipv4", [1]),
     ],
@@ -132,12 +132,12 @@ def test_an_order_that_is_not_the_configured_numbers_is_a_400(monkeypatch, table
     service = ReorderService()
     response = _reorder(system_client(monkeypatch, service), table, family, order)
     assert response.status_code == 400
-    assert response.json()["detail"] == "order must list every configured rule number exactly once"
+    assert response.json()["detail"] == "The new order must list every configured rule number exactly once"
     assert service.batches == []
 
 
-@pytest.mark.parametrize("body", [{"table": "custom", "family": "ipv4", "order": [10]}, {"table": "ignore", "family": "ip", "order": [10]}])
-def test_an_unknown_table_or_family_is_a_422(monkeypatch, body):
+@pytest.mark.parametrize("body", [{"table": "custom", "family": "ipv4", "order": [10]}, {"table": "ignore", "family": "ip", "order": [10]}, {"table": "ignore", "family": "ipv4", "order": [10, 10, 20]}])
+def test_an_unknown_table_or_family_or_a_repeated_number_is_a_422(monkeypatch, body):
     service = ReorderService()
     response = system_client(monkeypatch, service).post("/vyos/system/conntrack/reorder", json=body)
     assert response.status_code == 422

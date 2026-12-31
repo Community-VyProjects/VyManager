@@ -4,9 +4,10 @@ Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
 the tree.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from ..local_addresses import local_addresses
+from ..rule_tree import numbered_trees
 
 if TYPE_CHECKING:
     from .load_balancing import LoadBalancingMapper
@@ -19,10 +20,6 @@ def _to_list(val: Any) -> List[str]:
     if isinstance(val, str):
         return [val]
     return list(val) if isinstance(val, (list, dict)) else []
-
-
-def _sorted_ids(tag_cfg: Dict[str, Any]) -> List[Tuple[str, Any]]:
-    return sorted(tag_cfg.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0)
 
 
 def _parse_logging(log_cfg: Dict[str, Any]) -> Dict[str, Dict[str, Optional[str]]]:
@@ -103,7 +100,7 @@ def _parse_backends(backends_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "tunnel": timeout_cfg.get("tunnel"),
             },
             "servers": _parse_backend_servers(cfg.get("server", {}) or {}),
-            "rules": _parse_rules(cfg.get("rule", {}) or {}, is_service=False),
+            "rules": _parse_rules(cfg, is_service=False),
         })
     return result
 
@@ -127,9 +124,9 @@ def _parse_backend_servers(servers_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     return result
 
 
-def _parse_rules(rules_cfg: Dict[str, Any], is_service: bool) -> List[Dict[str, Any]]:
+def _parse_rules(section: Dict[str, Any], is_service: bool) -> List[Dict[str, Any]]:
     result = []
-    for rule_id, cfg in _sorted_ids(rules_cfg):
+    for rule_id, cfg in numbered_trees(section.get("rule")).items():
         if not isinstance(cfg, dict):
             cfg = {}
 
@@ -203,7 +200,7 @@ def _parse_services(services_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
             "timeout": {
                 "client": timeout_cfg.get("client"),
             },
-            "rules": _parse_rules(cfg.get("rule", {}) or {}, is_service=True),
+            "rules": _parse_rules(cfg, is_service=True),
         })
     return result
 
@@ -221,7 +218,7 @@ def _parse_wan(wan: Dict[str, Any], configured: bool) -> Dict[str, Any]:
             "inbound": "inbound" in sticky,
         },
         "interface_health": _parse_interface_health(wan.get("interface-health", {}) or {}),
-        "rules": _parse_wan_rules(wan.get("rule", {}) or {}),
+        "rules": _parse_wan_rules(wan),
     }
 
 
@@ -231,7 +228,7 @@ def _parse_interface_health(ih_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not isinstance(cfg, dict):
             cfg = {}
         tests = []
-        for test_id, test_cfg in _sorted_ids(cfg.get("test") or {}):
+        for test_id, test_cfg in numbered_trees(cfg.get("test")).items():
             if not isinstance(test_cfg, dict):
                 test_cfg = {}
             tests.append({
@@ -273,9 +270,9 @@ def _parse_endpoint(end_cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def _parse_wan_rules(rules_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _parse_wan_rules(wan: Dict[str, Any]) -> List[Dict[str, Any]]:
     result = []
-    for rule_id, cfg in _sorted_ids(rules_cfg):
+    for rule_id, cfg in numbered_trees(wan.get("rule")).items():
         if not isinstance(cfg, dict):
             cfg = {}
 

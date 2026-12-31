@@ -89,7 +89,7 @@ def test_config_returns_the_mapper_parse(client):
     data = resp.json()
     assert data["total_ipv4"] == 1 and data["total_ipv6"] == 1
     rules = data["ipv4_lists"][0]["rules"]
-    assert rules[0] == {"rule_number": 10, "action": "permit", "description": "a", "prefix": "10.0.0.0/8", "ge": 16, "le": 24}
+    assert rules[0] == {"rule_number": "10", "action": "permit", "description": "a", "prefix": "10.0.0.0/8", "ge": 16, "le": 24}
     assert data["ipv6_lists"][0]["list_type"] == "ipv6"
 
 
@@ -217,8 +217,8 @@ def test_bad_name_is_400(client):
     [
         {"list_type": "ipv5", "name": "PL", "operations": []},
         {"list_type": "ipv4", "name": " ", "operations": []},
-        {"list_type": "ipv4", "name": "PL", "rule_number": 0, "operations": []},
-        {"list_type": "ipv4", "name": "PL", "rule_number": 65536, "operations": []},
+        {"list_type": "ipv4", "name": "PL", "rule_number": "0", "operations": []},
+        {"list_type": "ipv4", "name": "PL", "rule_number": "65536", "operations": []},
     ],
 )
 def test_bad_request_model_is_422(client, body):
@@ -311,7 +311,7 @@ def test_reorder_rejects_a_partial_list(client, numbers):
     test_client, executed = client
     resp = _reorder(test_client, numbers)
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "rule_numbers must list every rule of the list"
+    assert resp.json()["detail"] == "The new order must list every configured rule number exactly once"
     assert executed == []
 
 

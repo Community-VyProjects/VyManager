@@ -6,6 +6,7 @@ do not re-check the node: the builder already called ``require_node``.
 
 from typing import List
 
+from ...rule_tree import RuleNumber
 from ...vrf_names import VRF_NAME_CHARACTERS_V1_5
 from ..local_route import LocalRouteMapper
 
@@ -17,14 +18,14 @@ class LocalRouteMapperV1_5(LocalRouteMapper):
         """Character class of the lab ``vrf-name`` validator."""
         return VRF_NAME_CHARACTERS_V1_5
 
-    def get_local_route_rule_set_vrf(self, rule_number: int, vrf: str) -> List[str]:
+    def get_local_route_rule_set_vrf(self, rule_number: RuleNumber, vrf: str) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "set", "vrf", vrf]
 
-    def get_local_route_rule_set_vrf_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_set_vrf_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "set", "vrf"]
 
-    def get_local_route6_rule_set_vrf(self, rule_number: int, vrf: str) -> List[str]:
+    def get_local_route6_rule_set_vrf(self, rule_number: RuleNumber, vrf: str) -> List[str]:
         return ["policy", "local-route6", "rule", str(rule_number), "set", "vrf", vrf]
 
-    def get_local_route6_rule_set_vrf_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_set_vrf_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route6", "rule", str(rule_number), "set", "vrf"]

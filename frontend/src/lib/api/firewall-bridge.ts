@@ -22,7 +22,7 @@ import {
 // ============================================================================
 
 export interface BridgeRule {
-  rule_number: number;
+  rule_number: string;
   action?: string | null;
   description?: string | null;
   disabled: boolean;
@@ -258,8 +258,8 @@ export interface BridgeBatchOperation {
 }
 
 export interface BridgeReorderItem {
-  old_number: number;
-  new_number: number;
+  old_number: string;
+  new_number: string;
   rule_data: BridgeRule;
 }
 
@@ -286,7 +286,7 @@ class BridgeFirewallService {
    */
   async batchConfigure(
     chain: string,
-    ruleNumber: number | null,
+    ruleNumber: string | null,
     operations: BridgeBatchOperation[],
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
@@ -308,7 +308,7 @@ class BridgeFirewallService {
   /** `excluded`: rule paths the chain lacks (`excludedRuleNodes`); those fields are never sent. */
   async createRule(
     chain: string,
-    ruleNumber: number,
+    ruleNumber: string,
     draft: BridgeRuleDraft,
     excluded: readonly string[] = [],
   ): Promise<VyOSResponse> {
@@ -324,7 +324,7 @@ class BridgeFirewallService {
     return this.batchConfigure(chain, current.rule_number, buildRuleUpdateOps(current, draft, excluded));
   }
 
-  async deleteRule(chain: string, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(chain: string, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure(chain, ruleNumber, buildRuleDeleteOps());
   }
 

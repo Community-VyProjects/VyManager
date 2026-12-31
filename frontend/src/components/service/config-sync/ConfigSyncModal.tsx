@@ -16,7 +16,6 @@ import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
@@ -49,6 +48,7 @@ interface Props {
 export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSuccess }: Props) {
   const t = useTranslations("configSync");
   const tc = useTranslations("common");
+  const tw = useTranslations("wireguard");
   const rangeLabels = {
     portRange: tc("port"),
     timeoutRange: t("modal.timeout"),
@@ -109,7 +109,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSu
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{config.configured ? t("modal.editTitle") : t("modal.configureTitle")}</DialogTitle>
           <DialogDescription>{t("modal.description")}</DialogDescription>
@@ -118,161 +118,165 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSu
         <Tabs
           value={activeTab}
           onValueChange={(v) => setActiveTab(v as "connection" | "sections")}
-          className="flex-1 flex flex-col min-h-0"
+          className="min-w-0"
         >
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="connection">{t("content.connection")}</TabsTrigger>
             <TabsTrigger value="sections">{t("content.syncSections")}</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="connection" className="flex-1 overflow-auto mt-4 space-y-5">
-            {/* Sync Mode */}
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">{t("modal.syncMode")}</Label>
-              <RadioGroup value={draft.mode} onValueChange={(v) => update({ mode: v })} className="flex gap-6">
-                {capabilities.features.mode.values.map((value) => (
-                  <div key={value} className="flex items-center space-x-2">
-                    <RadioGroupItem value={value} id={`mode-${value}`} />
-                    <Label htmlFor={`mode-${value}`} className="font-normal cursor-pointer">
-                      {modeLabels[value] ?? value}
-                    </Label>
+          <fieldset disabled={saving} className="min-w-0">
+            <TabsContent value="connection" className="mt-4 space-y-5">
+              {/* Sync Mode */}
+              <div className="space-y-2">
+                <p className="text-sm font-medium" id="sync-mode">{t("modal.syncMode")}</p>
+                <RadioGroup
+                  aria-labelledby="sync-mode"
+                  value={draft.mode}
+                  onValueChange={(v) => update({ mode: v })}
+                  className="flex gap-6"
+                >
+                  {capabilities.features.mode.values.map((value) => (
+                    <div key={value} className="flex items-center space-x-2">
+                      <RadioGroupItem value={value} id={`mode-${value}`} />
+                      <Label htmlFor={`mode-${value}`} className="font-normal cursor-pointer">
+                        {modeLabels[value] ?? value}
+                      </Label>
+                    </div>
+                  ))}
+                </RadioGroup>
+              </div>
+
+              <Separator />
+
+              {/* Secondary Router */}
+              <div className="space-y-4">
+                <p className="text-sm font-medium">{t("modal.secondaryRouter")}</p>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5 col-span-2">
+                    <Label htmlFor="address" className="text-xs text-muted-foreground">{t("content.address")}</Label>
+                    <Input
+                      id="address"
+                      value={draft.address}
+                      onChange={(e) => update({ address: e.target.value })}
+                      placeholder="192.168.1.2"
+                    />
                   </div>
-                ))}
-              </RadioGroup>
-            </div>
 
-            <Separator />
+                  <div className="space-y-1.5 col-span-2">
+                    <Label htmlFor="apiKey" className="text-xs text-muted-foreground">{t("content.apiKey")}</Label>
+                    <div className="relative">
+                      <SecretInput
+                        id="apiKey"
+                        type={showKey ? "text" : "password"}
+                        value={draft.key}
+                        onChange={(e) => update({ key: e.target.value })}
+                        placeholder={keyStored ? t("modal.apiKeyKeep") : t("modal.apiKeyPlaceholder")}
+                        className="pr-10"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={showKey ? tw("keyVisibility.hide") : tw("keyVisibility.show")}
+                        className="absolute right-0 top-0 h-full w-10"
+                        onClick={() => setShowKey((v) => !v)}
+                      >
+                        {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </Button>
+                    </div>
+                  </div>
 
-            {/* Secondary Router */}
-            <div className="space-y-4">
-              <Label className="text-sm font-medium">{t("modal.secondaryRouter")}</Label>
+                  <NumberField
+                    id="port"
+                    label={tc("port")}
+                    value={draft.port}
+                    onChange={(port) => update({ port })}
+                    range={capabilities.ranges.port}
+                    placeholder={tc("defaultPlaceholder", {
+                      value: String(capabilities.features.secondary.port.default),
+                    })}
+                    className="space-y-1.5"
+                    labelClassName="text-xs text-muted-foreground"
+                  />
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5 col-span-2">
-                  <Label htmlFor="address" className="text-xs text-muted-foreground">{t("content.address")}</Label>
-                  <Input
-                    id="address"
-                    value={draft.address}
-                    onChange={(e) => update({ address: e.target.value })}
-                    placeholder="192.168.1.2"
+                  <NumberField
+                    id="timeout"
+                    label={t("modal.timeout")}
+                    value={draft.timeout}
+                    onChange={(timeout) => update({ timeout })}
+                    range={capabilities.ranges.timeout}
+                    placeholder={tc("defaultPlaceholder", {
+                      value: String(capabilities.features.secondary.timeout.default),
+                    })}
+                    className="space-y-1.5"
+                    labelClassName="text-xs text-muted-foreground"
                   />
                 </div>
-
-                <div className="space-y-1.5 col-span-2">
-                  <Label htmlFor="apiKey" className="text-xs text-muted-foreground">{t("content.apiKey")}</Label>
-                  <div className="relative">
-                    <SecretInput
-                      id="apiKey"
-                      type={showKey ? "text" : "password"}
-                      value={draft.key}
-                      onChange={(e) => update({ key: e.target.value })}
-                      placeholder={keyStored ? t("modal.apiKeyKeep") : t("modal.apiKeyPlaceholder")}
-                      className="pr-10"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="absolute right-0 top-0 h-full w-10"
-                      onClick={() => setShowKey((v) => !v)}
-                    >
-                      {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </Button>
-                  </div>
-                </div>
-
-                <NumberField
-                  id="port"
-                  label={tc("port")}
-                  value={draft.port}
-                  onChange={(port) => update({ port })}
-                  range={capabilities.ranges.port}
-                  placeholder={tc("defaultPlaceholder", {
-                    value: String(capabilities.features.secondary.port.default),
-                  })}
-                  className="space-y-1.5"
-                  labelClassName="text-xs text-muted-foreground"
-                />
-
-                <NumberField
-                  id="timeout"
-                  label={t("modal.timeout")}
-                  value={draft.timeout}
-                  onChange={(timeout) => update({ timeout })}
-                  range={capabilities.ranges.timeout}
-                  placeholder={tc("defaultPlaceholder", {
-                    value: String(capabilities.features.secondary.timeout.default),
-                  })}
-                  className="space-y-1.5"
-                  labelClassName="text-xs text-muted-foreground"
-                />
               </div>
-            </div>
-          </TabsContent>
+            </TabsContent>
 
-          <TabsContent value="sections" className="flex-1 min-h-0 mt-4">
-            <ScrollArea className="h-[420px] pr-3">
-              <div className="space-y-5">
-                {/* Sections without children */}
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                    {t("modal.simpleSections")}
+            <TabsContent value="sections" className="mt-4 space-y-5">
+              {/* Sections without children */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                  {t("modal.simpleSections")}
+                </p>
+                <div className="grid grid-cols-4 gap-2">
+                  {wholeSections.map((name) => (
+                    <div key={name} className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`sec-${name}`}
+                        checked={name in draft.sections}
+                        onCheckedChange={(v) => toggleWhole(name, !!v)}
+                      />
+                      <Label htmlFor={`sec-${name}`} className="font-normal cursor-pointer text-sm font-mono">
+                        {name}
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Sections with children: "all", or narrowed to the ticked children */}
+              {groupSections.map((name) => (
+                <div key={name} role="group" aria-labelledby={`sec-group-${name}`} className="space-y-2">
+                  <Separator className="mb-5" />
+                  <p id={`sec-group-${name}`} className="text-xs font-semibold text-muted-foreground uppercase tracking-wide font-mono">
+                    {name}
                   </p>
                   <div className="grid grid-cols-4 gap-2">
-                    {wholeSections.map((name) => (
-                      <div key={name} className="flex items-center space-x-2">
+                    <div className="flex items-center space-x-2 col-span-4">
+                      <Checkbox
+                        id={`sec-${name}`}
+                        checked={draft.sections[name]?.length === 0}
+                        onCheckedChange={(v) => toggleWhole(name, !!v)}
+                      />
+                      <Label htmlFor={`sec-${name}`} className="font-normal cursor-pointer text-sm">
+                        {t("content.all")}
+                      </Label>
+                    </div>
+                    {tree[name].map((child) => (
+                      <div key={child} className="flex items-center space-x-2">
                         <Checkbox
-                          id={`sec-${name}`}
-                          checked={name in draft.sections}
-                          onCheckedChange={(v) => toggleWhole(name, !!v)}
+                          id={`sec-${name}-${child}`}
+                          checked={draft.sections[name]?.includes(child) ?? false}
+                          onCheckedChange={(v) => toggleChild(name, child, !!v)}
                         />
-                        <Label htmlFor={`sec-${name}`} className="font-normal cursor-pointer text-sm font-mono">
-                          {name}
+                        <Label
+                          htmlFor={`sec-${name}-${child}`}
+                          className="font-normal cursor-pointer text-sm font-mono"
+                        >
+                          {child}
                         </Label>
                       </div>
                     ))}
                   </div>
                 </div>
-
-                {/* Sections with children: "all", or narrowed to the ticked children */}
-                {groupSections.map((name) => (
-                  <div key={name} className="space-y-2">
-                    <Separator className="mb-5" />
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide font-mono">
-                      {name}
-                    </p>
-                    <div className="grid grid-cols-4 gap-2">
-                      <div className="flex items-center space-x-2 col-span-4">
-                        <Checkbox
-                          id={`sec-${name}`}
-                          checked={draft.sections[name]?.length === 0}
-                          onCheckedChange={(v) => toggleWhole(name, !!v)}
-                        />
-                        <Label htmlFor={`sec-${name}`} className="font-normal cursor-pointer text-sm">
-                          {t("content.all")}
-                        </Label>
-                      </div>
-                      {tree[name].map((child) => (
-                        <div key={child} className="flex items-center space-x-2">
-                          <Checkbox
-                            id={`sec-${name}-${child}`}
-                            checked={draft.sections[name]?.includes(child) ?? false}
-                            onCheckedChange={(v) => toggleChild(name, child, !!v)}
-                          />
-                          <Label
-                            htmlFor={`sec-${name}-${child}`}
-                            className="font-normal cursor-pointer text-sm font-mono"
-                          >
-                            {child}
-                          </Label>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </ScrollArea>
-          </TabsContent>
+              ))}
+            </TabsContent>
+          </fieldset>
         </Tabs>
 
         <FormErrorLine message={error} />

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 import ts from "typescript";
+import { bare, classes, nameOf, parse, sourcesUnder, tags, type Tag } from "../../lib/test-source";
 
 // A screen of side panels beside a content column is laid out by SplitPage and nothing else, so
 // no content column can grow past the window or shrink to nothing: what does not fit scrolls.
@@ -18,56 +17,6 @@ const TABS = "src/components/ui/tabs.tsx";
 const SCROLL_AREA = "src/components/ui/scroll-area.tsx";
 const TABLE = "src/components/ui/table.tsx";
 const PARTS = ["SplitPage", "SplitPageSide", "SplitPageContent"];
-
-function sourcesUnder(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    // Forward slashes on every system: the paths are compared with the ones written here.
-    const path = join(dir, entry.name).replaceAll("\\", "/");
-    if (entry.isDirectory()) return sourcesUnder(path);
-    return entry.name.endsWith(".tsx") ? [path] : [];
-  });
-}
-
-function parse(path: string, text = readFileSync(path, "utf8")): ts.SourceFile {
-  return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-}
-
-type Tag = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
-
-function tags(node: ts.Node): Tag[] {
-  const found: Tag[] = [];
-  const walk = (child: ts.Node) => {
-    if (ts.isJsxOpeningElement(child) || ts.isJsxSelfClosingElement(child)) found.push(child);
-    ts.forEachChild(child, walk);
-  };
-  walk(node);
-  return found;
-}
-
-const nameOf = (tag: Tag) => tag.tagName.getText();
-
-/** Every class name written anywhere in a tag's className: plain, inside cn(...), in a template. */
-function classes(tag: Tag): string[] {
-  const attribute = tag.attributes.properties.find(
-    (property): property is ts.JsxAttribute => ts.isJsxAttribute(property) && property.name.getText() === "className",
-  );
-  if (!attribute?.initializer) return [];
-  const words: string[] = [];
-  const walk = (node: ts.Node) => {
-    if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
-      words.push(...node.text.split(/\s+/).filter((word) => word && !forChildren(word)));
-    }
-    ts.forEachChild(node, walk);
-  };
-  walk(attribute.initializer);
-  return words;
-}
-
-/** A class name without its variants and its important mark: `md:hover:w-80!` is `w-80`. */
-const bare = (word: string) => word.slice(word.lastIndexOf(":") + 1).replace(/^!|!$/g, "");
-
-/** A class that styles the element's children (`[&>button]:h-8`, `*:w-full`), not the element. */
-const forChildren = (word: string) => /^(\[&|\*{1,2}:)/.test(word) || /:(\[&|\*{1,2}:)/.test(word);
 
 /** The nearest element around a tag: the one it is a child of, or the one it is passed to as a prop. */
 function parentTag(tag: Tag): Tag | null {
@@ -210,9 +159,9 @@ function splitPageProblems(path: string, text?: string): string[] {
     }
     // A list in a side panel scrolls inside it. Radix sizes the list to its root, so the root's
     // height has to come from its place and not from the entries: a height of its own; or
-    // `h-full` in a box that is bounded; or a `max-h-*` cap in a flex column; or a share of a flex
-    // column (`flex-1 min-h-0`) with every box up to the panel bounded as well. Otherwise the list
-    // grows with its entries, past the bottom of the window.
+    // `h-full` in a box that is bounded; or a share of a flex column (`flex-1 min-h-0`) with every
+    // box up to the panel bounded as well. Otherwise the list grows with its entries, past the
+    // bottom of the window.
     const around = ancestors(tag);
     const panel = around.findIndex((other) => nameOf(other) === "SplitPageSide");
     if (name === "ScrollArea" && panel >= 0) {
@@ -226,7 +175,6 @@ function splitPageProblems(path: string, text?: string): string[] {
       if (ownHeight(words)) loose = undefined;
       else if (words.includes("h-full")) loose = column ? tag : ownHeight(boxWords) ? undefined : between.find((other) => !bounded(other));
       else if (!column) loose = tag;
-      else if (words.some((word) => /^max-h-(\d|\[)/.test(word))) loose = undefined;
       else loose = [tag, ...between].find((other) => !bounded(other));
       if (loose) problems.push(`${at(loose)}: a list in a side panel takes its height from its entries here, so a long list cannot scroll`);
     }
@@ -338,11 +286,11 @@ describe("the shared side-panel layout", () => {
     // A list in a side panel, in every box around it.
     one(fine.replace(">a</SplitPageSide>", `><div className="p-6 flex flex-col"><ScrollArea className="flex-1 min-h-0">a</ScrollArea></div></SplitPageSide>`), /cannot scroll/);
     one(fine.replace(">a</SplitPageSide>", `><ScrollArea className="px-3">a</ScrollArea></SplitPageSide>`), /cannot scroll/);
-    assert.deepEqual(report(fine.replace(">a</SplitPageSide>", `><div className="flex-1 overflow-hidden"><ScrollArea className="h-full">a</ScrollArea></div><div className="h-64"><ScrollArea className="h-full">c</ScrollArea></div><ScrollArea className="h-40">b</ScrollArea><ScrollArea className="max-h-64">d</ScrollArea></SplitPageSide>`)), []);
-    // A share of a column needs a column around it; `h-full` needs a box with a height; a cap needs a column.
+    assert.deepEqual(report(fine.replace(">a</SplitPageSide>", `><div className="flex-1 overflow-hidden"><ScrollArea className="h-full">a</ScrollArea></div><div className="h-64"><ScrollArea className="h-full">c</ScrollArea></div><ScrollArea className="h-40">b</ScrollArea></SplitPageSide>`)), []);
+    // A share of a column needs a column around it; `h-full` needs a box with a height; a cap is no height.
     one(fine.replace(">a</SplitPageSide>", `><div className="p-6 min-h-0 flex-1"><ScrollArea className="flex-1 min-h-0">a</ScrollArea></div></SplitPageSide>`), /cannot scroll/);
     one(fine.replace(">a</SplitPageSide>", `><div className="p-2">x</div><ScrollArea className="h-full">a</ScrollArea></SplitPageSide>`), /cannot scroll/);
-    one(fine.replace(">a</SplitPageSide>", `><Collapsible><CollapsibleContent><ScrollArea className="max-h-64">a</ScrollArea></CollapsibleContent></Collapsible></SplitPageSide>`), /cannot scroll/);
+    one(fine.replace(">a</SplitPageSide>", `><ScrollArea className="max-h-64">a</ScrollArea></SplitPageSide>`), /cannot scroll/);
     // A panel or the column hidden at some width.
     one(fine.replace(`"w-80 bg-card"`, `"hidden md:flex w-80 bg-card"`), /SplitPageSide is given hidden/);
     one(fine.replace(`"w-80 bg-card"`, `"w-80 max-md:hidden"`), /SplitPageSide is given hidden/);

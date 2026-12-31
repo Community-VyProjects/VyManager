@@ -6,6 +6,7 @@ import type {
   AccessListType,
 } from "./access-list";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
+import { isRuleNumberTaken } from "../rule-list";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix } from "../validators/ip-address";
@@ -87,7 +88,7 @@ function choiceOf(any: boolean, host: string | null, network: string | null): En
 /** The editable form of a loaded rule. The text of every loaded leaf is kept for a choice switch. */
 export function ruleFormFrom(rule: AccessListRule): AccessListRuleForm {
   return {
-    rule_number: String(rule.rule_number),
+    rule_number: rule.rule_number,
     action: text(rule.action),
     description: text(rule.description),
     source: choiceOf(rule.source_any, rule.source_host, rule.source_network),
@@ -407,8 +408,9 @@ export function accessListRuleProblem(
     if (!f.rule_number) return saveIssue("ruleNumberRequired");
     const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
     if (outside) return outside;
-    const rule = Number(f.rule_number);
-    if (existingRules.some((r) => r.rule_number === rule)) return saveIssue("ruleNumberTaken", { rule });
+    if (isRuleNumberTaken(f.rule_number, existingRules.map((r) => r.rule_number))) {
+      return saveIssue("ruleNumberTaken", { rule: f.rule_number });
+    }
   }
   // Lab verify: a rule needs an action and a source.
   if (!f.action) return saveIssue("actionRequired");

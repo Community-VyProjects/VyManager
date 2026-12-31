@@ -17,10 +17,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Textarea } from "@/components/ui/textarea";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { FIRST_RULE } from "@/lib/rule-list";
 import { natService } from "@/lib/api/nat";
 import type { NATRanges, StaticNATRule } from "@/lib/api/nat";
 import {
-  NAT_FIRST_RULE,
   staticRuleFields,
   staticRuleProblem,
   type StaticRuleFields,
@@ -33,7 +33,7 @@ interface StaticNATModalProps {
   onOpenChange: (open: boolean) => void;
   existing?: StaticNATRule | null;
   /** The number a new rule gets; null when none is free. */
-  ruleNumber: number | null;
+  ruleNumber: string | null;
   /** Numeric bounds, from capabilities. */
   ranges: NATRanges;
   onSuccess: () => void;
@@ -56,7 +56,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, range
     event.preventDefault();
     const target = original ? original.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ranges.rule_number.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
     const issue = staticRuleProblem(original, fields);
@@ -88,7 +88,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, range
       <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
-            {original ? t("staticModal.editTitle", { number: String(original.rule_number) }) : t("staticModal.createTitle")}
+            {original ? t("staticModal.editTitle", { number: original.rule_number }) : t("staticModal.createTitle")}
           </DialogTitle>
           <DialogDescription>
             {isEdit ? t("staticModal.editDescription") : t("staticModal.createDescription")}

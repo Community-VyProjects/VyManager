@@ -45,7 +45,6 @@ import {
   type ReorderNATType,
 } from "@/lib/api/nat-reorder";
 import { cgnatRanges } from "@/lib/api/cgnat-save-ops";
-import { NAT_FIRST_RULE, nextNATRuleNumber } from "@/lib/api/nat-save-ops";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
@@ -59,7 +58,7 @@ import { DestinationNATModal } from "@/components/network/DestinationNATModal";
 import { StaticNATModal } from "@/components/network/StaticNATModal";
 import { NATRuleRow, natTranslationText } from "@/components/network/NATRuleRow";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
-import { reorderMoveCount } from "@/lib/rule-list";
+import { FIRST_RULE, firstFreeRuleNumber, reorderMoveCount, sortedRuleNumbers } from "@/lib/rule-list";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
@@ -78,7 +77,7 @@ type RuleModal =
 /** The rule a page confirm deletes. */
 interface ConfirmSubject {
   type: ListNATType;
-  number: number;
+  number: string;
 }
 
 function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGroups: boolean }) {
@@ -100,7 +99,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
 
   // Drag and drop: an unsaved order belongs to the list it was dragged in.
   const [reorder, setReorder] = useState<{ type: ListNATType; rules: ReorderableNATRule[] } | null>(null);
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [savingReorder, setSavingReorder] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
 
@@ -198,7 +197,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const pendingOrder = reorder ? reorder.rules : null;
   const currentRules = listType === null ? [] : pendingOrder ?? rulesOf(listType);
   const ruleRange = capabilities?.ranges.rule_number;
-  const nextRuleNumber = listType === null || !ruleRange ? null : nextNATRuleNumber(rulesOf(listType), ruleRange);
+  const nextRuleNumber = listType === null || !ruleRange ? null : firstFreeRuleNumber(rulesOf(listType), ruleRange);
   // While an order is unsaved, a save elsewhere would reload and drop it.
   const writeBusy = loading || pendingOrder !== null || savingReorder;
   // The pickers of the other lists are off while an order is unsaved (the list is pinned above) or saving.
@@ -209,7 +208,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
 
   // Drag and drop handlers
   const handleDragStart = (event: DragStartEvent) => {
-    setActiveId(event.active.id as number);
+    setActiveId(String(event.active.id));
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -241,10 +240,8 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     setReorderError(null);
     try {
       // The sorted numbers of the list on screen are the new sequence.
-      const sortedRuleNumbers = rulesOf(reorder.type)
-        .map((r) => r.rule_number)
-        .sort((a, b) => a - b);
-      await natService.reorderRules(reorder.type, buildNatReorderItems(reorder.rules, sortedRuleNumbers));
+      const numbers = sortedRuleNumbers(rulesOf(reorder.type).map((r) => r.rule_number));
+      await natService.reorderRules(reorder.type, buildNatReorderItems(reorder.rules, numbers));
     } catch (err) {
       setReorderError(caughtMessage(err, t("page.failedToSaveReorder")));
       return;
@@ -338,7 +335,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
       t("deleteModal.noFacts")
     );
     return {
-      title: t("deleteModal.title", { type: typeLabel(subject.type), number: String(subject.number) }),
+      title: t("deleteModal.title", { type: typeLabel(subject.type), number: subject.number }),
       description,
       confirmLabel: tc("delete"),
       failedMessage: t("deleteModal.failed"),
@@ -362,7 +359,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     if (selectedType === "source") {
       const sRule = rule as SourceNATRule;
       return (
-        sRule.rule_number.toString().includes(query) ||
+        sRule.rule_number.includes(query) ||
         sRule.description?.toLowerCase().includes(query) ||
         sRule.protocol?.toLowerCase().includes(query) ||
         sRule.source?.address?.toLowerCase().includes(query) ||
@@ -373,7 +370,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     } else if (selectedType === "destination") {
       const dRule = rule as DestinationNATRule;
       return (
-        dRule.rule_number.toString().includes(query) ||
+        dRule.rule_number.includes(query) ||
         dRule.description?.toLowerCase().includes(query) ||
         dRule.protocol?.toLowerCase().includes(query) ||
         dRule.destination?.address?.toLowerCase().includes(query) ||
@@ -384,7 +381,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     } else {
       const stRule = rule as StaticNATRule;
       return (
-        stRule.rule_number.toString().includes(query) ||
+        stRule.rule_number.includes(query) ||
         stRule.description?.toLowerCase().includes(query) ||
         stRule.destination?.address?.toLowerCase().includes(query) ||
         stRule.translation?.address?.toLowerCase().includes(query)
@@ -707,7 +704,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
               {selectedType !== "static" && <FormErrorLine message={groupsError} />}
               {hasWrite && ruleRange && nextRuleNumber === null && (
                 <FormErrorLine
-                  message={t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ruleRange.max })}
+                  message={t("problems.ruleNumbersExhausted", { min: FIRST_RULE, max: ruleRange.max })}
                 />
               )}
             </div>
@@ -1032,7 +1029,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           open={ruleModalOpen}
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
-          ruleNumber={nextNATRuleNumber(rulesOf("source"), capabilities.ranges.rule_number)}
+          ruleNumber={firstFreeRuleNumber(rulesOf("source"), capabilities.ranges.rule_number)}
           capabilities={capabilities}
           groups={groupsConfig}
           onSuccess={() => void reload()}
@@ -1045,7 +1042,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           open={ruleModalOpen}
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
-          ruleNumber={nextNATRuleNumber(rulesOf("destination"), capabilities.ranges.rule_number)}
+          ruleNumber={firstFreeRuleNumber(rulesOf("destination"), capabilities.ranges.rule_number)}
           capabilities={capabilities}
           groups={groupsConfig}
           onSuccess={() => void reload()}
@@ -1058,7 +1055,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           open={ruleModalOpen}
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
-          ruleNumber={nextNATRuleNumber(rulesOf("static"), capabilities.ranges.rule_number)}
+          ruleNumber={firstFreeRuleNumber(rulesOf("static"), capabilities.ranges.rule_number)}
           ranges={capabilities.ranges}
           onSuccess={() => void reload()}
         />

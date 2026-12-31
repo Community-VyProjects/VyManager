@@ -76,7 +76,7 @@ const RANGES = {
 
 function rule(fields: Partial<BridgeRule> = {}): BridgeRule {
   return {
-    rule_number: 10,
+    rule_number: "10",
     disabled: false,
     log: false,
     tcp_flags: [],
@@ -237,7 +237,7 @@ describe("rule create", () => {
       { op: "set_rule_set_ttl", value: "32" },
       { op: "set_rule_set_tcp_mss", value: "1400" },
     ]);
-    assert.equal(bridgeRuleProblem(draft(FULL), RANGES, { ruleNumber: 100 }), null);
+    assert.equal(bridgeRuleProblem(draft(FULL), RANGES, { ruleNumber: "100" }), null);
   });
 
   it("creates a 1.4 rule with only the leaves both labs have", () => {
@@ -743,7 +743,7 @@ describe("bridgeRuleProblem", () => {
     assert.equal(key({ time_stoptime: "24:00" }), "timeFormat");
     assert.equal(key({ description: "é".repeat(128) }), "descriptionTooLong");
     assert.equal(key({ description: "e".repeat(255) }), null);
-    assert.equal(bridgeRuleProblem(ok({}), RANGES, { ruleNumber: 1000000 })?.field, "rule_number");
+    assert.equal(bridgeRuleProblem(ok({}), RANGES, { ruleNumber: "1000000" })?.field, "rule_number");
     assert.equal(rangedValueValid("queue", "65535", RANGES.queue), true);
     assert.equal(rangedValueValid("queue", "１", RANGES.queue), false);
   });
@@ -753,7 +753,7 @@ describe("bridgeRuleProblem", () => {
       ...RANGES, vlan_id: { min: 5, max: 6 }, rule_number: { min: 1, max: 9 }, limit_rate_count: { min: 1, max: 2 },
     };
     assert.deepEqual(bridgeRuleProblem(ok({ vlan_id: "7" }), served)?.params, { value: "7", min: 5, max: 6 });
-    assert.deepEqual(bridgeRuleProblem(ok({}), served, { ruleNumber: 10 })?.params, { max: 9 });
+    assert.deepEqual(bridgeRuleProblem(ok({}), served, { ruleNumber: "10" })?.params, { max: 9 });
     assert.equal(bridgeRuleProblem(ok({ limit_rate: "3/day" }), served)?.problem, "limitRateFormat");
   });
 
@@ -1002,14 +1002,14 @@ describe("chain exclusions", () => {
 
   it("the service passes the chain's exclusions to the emit", async () => {
     const posted = await capture(() =>
-      bridgeFirewallService.createRule("prerouting", 100, draft({ action: "accept", set_connection_mark: "5" }), PREROUTING),
+      bridgeFirewallService.createRule("prerouting", "100", draft({ action: "accept", set_connection_mark: "5" }), PREROUTING),
     );
     assert.deepEqual(posted, [
       {
         path: "/vyos/firewall/bridge/batch",
         body: {
           chain: "prerouting",
-          rule_number: 100,
+          rule_number: "100",
           operations: [{ op: "set_rule" }, { op: "set_rule_action", value: "accept" }],
         },
       },
@@ -1037,12 +1037,12 @@ async function capture(run: () => Promise<unknown>, reply: unknown = { success: 
 
 describe("service", () => {
   it("sends rule ops with the rule number and chain ops without one", async () => {
-    const loaded = rule({ rule_number: 7, action: "accept", source_mac: "aa" });
+    const loaded = rule({ rule_number: "7", action: "accept", source_mac: "aa" });
     const posted = await capture(async () => {
-      await bridgeFirewallService.createRule("forward", 100, draft({ action: "drop", source_group_mac: " M " }));
+      await bridgeFirewallService.createRule("forward", "100", draft({ action: "drop", source_group_mac: " M " }));
       await bridgeFirewallService.updateRule("LAN-IN", loaded, { ...ruleDraftFrom(loaded), source_mac: " " });
       await bridgeFirewallService.updateRule("LAN-IN", loaded, ruleDraftFrom(loaded));
-      await bridgeFirewallService.deleteRule("forward", 7);
+      await bridgeFirewallService.deleteRule("forward", "7");
       await bridgeFirewallService.createChain("WAN", { ...chainDraftFrom(null), description: "w" });
       await bridgeFirewallService.updateChain("WAN", null, { ...chainDraftFrom(null), default_log: true });
       await bridgeFirewallService.deleteChain("WAN");
@@ -1052,7 +1052,7 @@ describe("service", () => {
         path: "/vyos/firewall/bridge/batch",
         body: {
           chain: "forward",
-          rule_number: 100,
+          rule_number: "100",
           operations: [
             { op: "set_rule" },
             { op: "set_rule_action", value: "drop" },
@@ -1062,9 +1062,9 @@ describe("service", () => {
       },
       {
         path: "/vyos/firewall/bridge/batch",
-        body: { chain: "LAN-IN", rule_number: 7, operations: [{ op: "delete_rule_source" }] },
+        body: { chain: "LAN-IN", rule_number: "7", operations: [{ op: "delete_rule_source" }] },
       },
-      { path: "/vyos/firewall/bridge/batch", body: { chain: "forward", rule_number: 7, operations: [{ op: "delete_rule" }] } },
+      { path: "/vyos/firewall/bridge/batch", body: { chain: "forward", rule_number: "7", operations: [{ op: "delete_rule" }] } },
       {
         path: "/vyos/firewall/bridge/batch",
         body: { chain: "WAN", operations: [{ op: "set_chain" }, { op: "set_chain_description", value: "w" }] },
@@ -1075,30 +1075,30 @@ describe("service", () => {
   });
 
   it("routes create and update through batchConfigure on a stubbed service", async () => {
-    const sent: Array<[string, number | null, BridgeBatchOperation[]]> = [];
+    const sent: Array<[string, string | null, BridgeBatchOperation[]]> = [];
     const service = Object.create(bridgeFirewallService) as typeof bridgeFirewallService;
     service.batchConfigure = async (chain, ruleNumber, operations) => {
       sent.push([chain, ruleNumber, operations]);
       return { success: true };
     };
-    const loaded = rule({ rule_number: 3, action: "accept", log: true });
+    const loaded = rule({ rule_number: "3", action: "accept", log: true });
     await service.updateRule("forward", loaded, { ...ruleDraftFrom(loaded), log: false });
     await service.updateChain("forward", null, { ...chainDraftFrom(null), default_action: "accept" });
     assert.deepEqual(sent, [
-      ["forward", 3, [{ op: "delete_rule_log" }]],
+      ["forward", "3", [{ op: "delete_rule_log" }]],
       ["forward", null, [{ op: "set_chain_default_action", value: "accept" }]],
     ]);
   });
 
   it("reorders with the loaded rows unchanged, lists included", async () => {
-    const row = rule({ rule_number: 101, action: "accept", state: ["new"], tcp_flags: ["syn"] });
+    const row = rule({ rule_number: "101", action: "accept", state: ["new"], tcp_flags: ["syn"] });
     const posted = await capture(() =>
-      bridgeFirewallService.reorderRules("forward", [{ old_number: 101, new_number: 100, rule_data: row }]),
+      bridgeFirewallService.reorderRules("forward", [{ old_number: "101", new_number: "100", rule_data: row }]),
     );
     assert.deepEqual(posted, [
       {
         path: "/vyos/firewall/bridge/reorder",
-        body: { chain: "forward", rules: [{ old_number: 101, new_number: 100, rule_data: row }] },
+        body: { chain: "forward", rules: [{ old_number: "101", new_number: "100", rule_data: row }] },
       },
     ]);
   });
@@ -1109,12 +1109,12 @@ describe("service", () => {
     apiClient.post = (async () => ({ success: false, error: "Commit failed" })) as typeof apiClient.post;
     try {
       await assert.rejects(
-        bridgeFirewallService.deleteRule("forward", 1),
+        bridgeFirewallService.deleteRule("forward", "1"),
         (err: unknown) => !(err instanceof Error) && (err as { message: string }).message === "Commit failed",
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
       await assert.rejects(
-        bridgeFirewallService.reorderRules("forward", [{ old_number: 1, new_number: 2, rule_data: rule() }]),
+        bridgeFirewallService.reorderRules("forward", [{ old_number: "1", new_number: "2", rule_data: rule() }]),
         (err: unknown) => (err as { message: string }).message === "",
       );
     } finally {

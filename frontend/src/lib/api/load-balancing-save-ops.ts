@@ -33,6 +33,7 @@ import { hasWhitespaceOrControl, isAsciiText, quoteIn } from "../validators/conf
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalAddress, isFqdn, isIPAddress, isIPAddressNotLinkLocal } from "../validators/ip-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
+import { isRuleNumberTaken } from "../rule-list";
 import { wholeText, type NumberRange } from "../validators/number-range";
 import { isPlainName } from "../validators/tag-name";
 
@@ -125,7 +126,7 @@ function inRow(row: HaproxyIssueRow, issue: HaproxyIssue | null): HaproxyIssue |
 }
 
 /** The number of the first rule; later ones go past the highest. */
-export const FIRST_RULE = 10;
+export const FIRST_LB_RULE = 10;
 
 /** Why a new rule cannot have this number (as `wholeText` gives it): it would merge into the rule that has it. */
 export function newRuleNumberIssue(
@@ -134,7 +135,7 @@ export function newRuleNumberIssue(
   if (!number) return saveIssue("ruleNumberRequired");
   const outside = firstRangeIssue({ rule_id: number }, { rule_id: range });
   if (outside) return outside;
-  return rules.some((rule) => wholeText(rule.rule_id) === number) ? saveIssue("alreadyConfigured", { name: number }) : null;
+  return isRuleNumberTaken(number, rules.map((rule) => rule.rule_id)) ? saveIssue("alreadyConfigured", { name: number }) : null;
 }
 
 function nameIssue(name: string, required: HaproxyProblemKey, taken: readonly { name: string }[]): HaproxyIssue | null {

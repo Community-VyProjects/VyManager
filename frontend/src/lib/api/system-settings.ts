@@ -353,7 +353,7 @@ export interface Ipv6Settings {
 }
 
 export interface ConntrackIgnoreRule {
-  rule_id: number;
+  rule_id: string;
   ip_version: string;
   description: string | null;
   protocol: string | null;
@@ -405,7 +405,7 @@ export interface ConntrackRuleUdpTimeouts {
 }
 
 export interface ConntrackTimeoutCustomRule {
-  rule_id: number;
+  rule_id: string;
   ip_version: string;
   description: string | null;
   source_address: string | null;
@@ -1087,7 +1087,7 @@ class SystemSettingsService {
     return this.send(after.family, conntrackRuleOps(kind, before, after));
   }
 
-  async deleteConntrackRule(kind: ConntrackRuleKind, family: string, rule: number): Promise<VyOSResponse> {
+  async deleteConntrackRule(kind: ConntrackRuleKind, family: string, rule: string): Promise<VyOSResponse> {
     return this.send(family, conntrackRuleDeleteOps(kind, rule));
   }
 
@@ -1096,7 +1096,7 @@ class SystemSettingsService {
    * one commit, re-creating each moved rule from its own subtree, children the screen does not show
    * included.
    */
-  async reorderConntrackRules(table: ConntrackRuleKind, family: string, order: number[]): Promise<VyOSResponse> {
+  async reorderConntrackRules(table: ConntrackRuleKind, family: string, order: string[]): Promise<VyOSResponse> {
     return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/system/conntrack/reorder", { table, family, order }));
   }
 

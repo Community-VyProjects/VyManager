@@ -63,14 +63,17 @@ def require_instance(request: Request) -> Dict[str, Any]:
 
 
 def require_browser_login(request: Request) -> None:
-    """403 for an API token on a route that changes who can sign in or what they may do.
+    """403 for an API token on a route that is only for its owner, signed in to a browser.
+
+    That is a route that changes who can sign in or what they may do, or that uses something
+    the owner connected in the browser for themselves (their GitHub account, for bug reports).
 
     A token can be limited to some instances, expire and be revoked. A user, a grant, a
     login provider, a restored database or another token has none of those limits, so a
     token that could make one would leave its owner something that outlives them.
 
-    A route takes it as a decorator dependency, which FastAPI runs before the connection
-    the handler depends on is opened.
+    A route takes it as a decorator dependency, or its router does for all of them: FastAPI
+    runs it before the connection the handler depends on is opened.
     """
     if uses_api_token(request):
         raise HTTPException(

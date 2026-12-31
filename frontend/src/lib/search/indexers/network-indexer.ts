@@ -204,14 +204,14 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
   const results: SearchResult[] = [];
 
   const addNatRule = (
-    rule: { rule_number: number; description?: string | null },
+    rule: { rule_number: string; description?: string | null },
     kind: "nat-source" | "nat-destination" | "nat-static",
     englishLabel: string,
     typeParam: string,
     extra: string
   ) => {
     const label = i18n.label(englishLabel);
-    const number = String(rule.rule_number);
+    const number = rule.rule_number;
     results.push(
       createSearchResult({
         id: `nat-${typeParam}-${rule.rule_number}`,
@@ -283,7 +283,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
       );
     }
     for (const rule of config.cgnat.rules) {
-      const number = String(rule.rule_number);
+      const number = rule.rule_number;
       results.push(
         createSearchResult({
           id: `nat-cgnat-rule-${rule.rule_number}`,

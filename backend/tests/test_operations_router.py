@@ -137,11 +137,9 @@ def _sample(slug: str, model: type[BaseModel], field: str) -> Any:
         return get_args(annotation)[0]
     if annotation is bool:
         return True
-    if int in (annotation, *get_args(annotation)):
-        return {"rule_number": 10, "pool_number": 20}[field]
     if field == "interface":
         return INTERFACE_NAMES.get(slug, "eth0")
-    return {"device": "ttyS0"}.get(field, f"T-{field}")
+    return {"device": "ttyS0", "rule_number": "10", "pool_number": "20"}.get(field, f"T-{field}")
 
 
 def _list_model(model: type[BaseModel], field: str) -> type[BaseModel]:

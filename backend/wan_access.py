@@ -32,6 +32,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.groups import FirewallGroupsMapper
 from vyos_mappers.https import HTTPSMapper
 from vyos_mappers.interface_nodes import interface_nodes
+from vyos_mappers.rule_tree import numbered_trees
 from vyos_mappers.ssh import SSHMapper
 from vyos_mappers.system.connections import SystemConnectionsMapper
 from vyos_service import VyOSService
@@ -314,10 +315,7 @@ def _families(config: Config, version: str) -> List[_Family]:
     for family, key in zip(FAMILIES, ("address_groups", "ipv6_address_groups")):
         # Read as the router holds it: _Rule has to see every leaf of a rule, also one no parser knows.
         chain = _input_filter(config, family)
-        rules = sorted(
-            (_Rule(number, as_dict(node)) for number, node in as_dict(chain.get("rule")).items()),
-            key=lambda rule: rule.number,
-        )
+        rules = [_Rule(number, as_dict(node)) for number, node in numbered_trees(chain.get("rule")).items()]
         group = next((group for group in groups[key] if group["name"] == GROUP), {"members": [], "included_groups": []})
         members: Dict[str, str] = {}
         has_others = bool(group["included_groups"])
@@ -356,13 +354,13 @@ def group_operations(config: Config, version: str, added: str) -> Operations:
     return _group_operations(version, family, [*family.members, *([added] if added not in family.members else [])])
 
 
-def own_rules(config: Config) -> Dict[str, List[int]]:
+def own_rules(config: Config) -> Dict[str, List[str]]:
     """The input filter rules that carry the limit's own descriptions, by family."""
     return {
-        family: sorted(
-            int(number) for number, node in as_dict(_input_filter(config, family).get("rule")).items()
+        family: [
+            number for number, node in numbered_trees(_input_filter(config, family).get("rule")).items()
             if as_dict(node).get("description") in (ACCEPT_DESCRIPTION, DROP_DESCRIPTION)
-        )
+        ]
         for family in FAMILIES
     }
 

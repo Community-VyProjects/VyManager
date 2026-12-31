@@ -49,14 +49,14 @@ import { ROUTE_FAMILIES } from "@/lib/query-tabs";
 /** The rule dialog's subject, held as it was when the dialog opened; no rule is a create. */
 interface ModalState {
   type: LocalRouteType;
-  numbers: number[];
+  numbers: string[];
   rule: LocalRouteRule | null;
 }
 
 /** The rule a delete confirm removes. */
 interface ConfirmSubject {
   type: LocalRouteType;
-  rule: number;
+  rule: string;
 }
 
 /** An unsaved drag order, with the family it belongs to. */

@@ -94,7 +94,7 @@ export function CreateAccessListModal({
         listCreated = true;
         setCreated(name);
       }
-      await accessListService.saveRule(listType, name, Number(normalizeRuleForm(listType, ruleForm).rule_number), null, ruleForm);
+      await accessListService.saveRule(listType, name, normalizeRuleForm(listType, ruleForm).rule_number, null, ruleForm);
     } catch (err) {
       const reason = caughtMessage(err, listCreated ? t("ruleModal.addFailed") : t("create.failed"));
       // The list is on the device: say so above the device's reason for the rule.

@@ -30,7 +30,7 @@ from .archive_location import archive_locations as _archive_locations
 
 from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS
-from ..rule_tree import tree_set_paths
+from ..rule_tree import numbered_trees, tree_set_paths
 
 SYSTEM = ["system"]
 SYSLOG = SYSTEM + ["syslog"]
@@ -401,9 +401,7 @@ class SystemMapper(VersionedNodeMapper):
         node: Any = full_config
         for key in self.conntrack_rule_table_path(table, af):
             node = node.get(key) if isinstance(node, dict) else None
-        if not isinstance(node, dict):
-            return {}
-        return {str(number): subtree for number, subtree in node.items()}
+        return numbered_trees(node)
 
     def conntrack_rule_path(self, table: str, af: str, rule: str) -> List[str]:
         return self.conntrack_rule_table_path(table, af) + [rule]

@@ -65,7 +65,7 @@ interface RouteRuleModalProps {
   /** The stored rule on edit; null on create. */
   existing: PolicyRouteRule | null;
   /** Rule numbers the policy already has (a new rule may not reuse one). */
-  existingRuleNumbers: number[];
+  existingRuleNumbers: string[];
 }
 
 type TableMode = "none" | "main" | "custom";
@@ -163,7 +163,7 @@ export function RouteRuleModal({
   const loadedRecent = existing && (existing.match.recent_count || existing.match.recent_time) ? existing.match : null;
   // 1.4 cannot set a rate; a loaded one is shown read-only so it can still be removed.
   const loadedRate14 = rateUnits.length === 0 && existing?.match.limit_rate ? existing.match.limit_rate : null;
-  const lockedRule = lockedIdentity(existing, (r) => String(r.rule_number), form.rule_number);
+  const lockedRule = lockedIdentity(existing, (r) => r.rule_number, form.rule_number);
 
   const set = <K extends keyof RouteRuleForm>(key: K, value: RouteRuleForm[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -184,8 +184,8 @@ export function RouteRuleModal({
       return;
     }
     // The stored rule number, not the form field, picks the rule an edit writes.
-    const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
-    const ruleNumber = write.kind === "update" ? Number(write.name) : Number(normalizeRuleForm(saved, caps).rule_number);
+    const write = modalWriteKind(existing ? { name: existing.rule_number } : null);
+    const ruleNumber = write.kind === "update" ? write.name : normalizeRuleForm(saved, caps).rule_number;
     setSaving(true);
     setError(null);
     try {

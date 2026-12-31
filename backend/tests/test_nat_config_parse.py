@@ -90,9 +90,9 @@ def test_full_tree_parses_every_leaf():
     assert body["by_type"] == {"source": 2, "destination": 1, "static": 1, "cgnat": 2}
 
     src = body["source_rules"]
-    assert [rule["rule_number"] for rule in src] == [10, 20]
+    assert [rule["rule_number"] for rule in src] == ["10", "20"]
     assert src[0] == {
-        "rule_number": 10,
+        "rule_number": "10",
         "description": "lan out",
         "source": {
             "address": "!192.168.1.0/24",
@@ -124,7 +124,7 @@ def test_full_tree_parses_every_leaf():
 
     dst = body["destination_rules"][0]
     assert dst == {
-        "rule_number": 100,
+        "rule_number": "100",
         "description": "web",
         "source": {"address": "198.51.100.0/24", "fqdn": "src.example.com", "port": None, "group": None},
         "destination": {"address": "203.0.113.10", "fqdn": None, "port": "443", "group": {"mac-group": "T-MAC"}},
@@ -144,7 +144,7 @@ def test_full_tree_parses_every_leaf():
     }
 
     assert body["static_rules"] == [{
-        "rule_number": 5,
+        "rule_number": "5",
         "description": "one to one",
         "destination": {"address": "203.0.113.50"},
         "inbound_interface": "eth1",
@@ -165,8 +165,8 @@ def test_full_tree_parses_every_leaf():
             {"name": "ONE", "ranges": ["100.64.2.0/24"]},
         ],
         "rules": [
-            {"rule_number": 10, "source_pool": "ONE", "translation_pool": None},
-            {"rule_number": 20, "source_pool": "INT", "translation_pool": "EXT"},
+            {"rule_number": "10", "source_pool": "ONE", "translation_pool": None},
+            {"rule_number": "20", "source_pool": "INT", "translation_pool": "EXT"},
         ],
     }
 

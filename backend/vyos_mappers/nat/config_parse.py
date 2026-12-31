@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from vyos_mappers.rule_tree import numbered_trees
+
 if TYPE_CHECKING:
     from .nat import NATMapper
 
@@ -89,17 +91,9 @@ def _parse_load_balance(lb_config: Any) -> Optional[Dict[str, Any]]:
     return {"hash": _values(lb_config.get("hash")), "backends": backends}
 
 
-def _rule_items(section: Any) -> List[Tuple[int, Dict[str, Any]]]:
-    """``(rule_number, rule_data)`` pairs under ``<section> rule``; non-numeric tags are skipped."""
-    items = []
-    for rule_num, rule_data in _dict(_dict(section).get("rule")).items():
-        try:
-            number = int(rule_num)
-        except (TypeError, ValueError):
-            continue
-        items.append((number, _dict(rule_data)))
-    items.sort(key=lambda item: item[0])
-    return items
+def _rule_items(section: Any) -> List[Tuple[str, Dict[str, Any]]]:
+    """``(rule_number, rule_data)`` pairs under ``<section> rule``."""
+    return [(number, _dict(rule)) for number, rule in numbered_trees(_dict(section).get("rule")).items()]
 
 
 def _parse_nat_rules(section: Any, direction: str) -> List[Dict[str, Any]]:

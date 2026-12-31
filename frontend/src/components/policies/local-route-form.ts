@@ -9,7 +9,7 @@ import { listedNames } from "@/lib/named-list-select-options";
 import { nextRuleNumber } from "@/lib/rule-list";
 
 /** The form of a new rule: a free number of the served range. */
-export function startingRuleForm(ruleNumbers: number[], caps: LocalRouteCapabilitiesResponse): LocalRouteRuleForm {
+export function startingRuleForm(ruleNumbers: string[], caps: LocalRouteCapabilitiesResponse): LocalRouteRuleForm {
   return emptyRuleForm(nextRuleNumber(ruleNumbers, caps.ranges.rule));
 }
 
@@ -46,7 +46,7 @@ export function targetOptionId(form: LocalRouteRuleForm): string {
 /** What the rule search reads: every value the table shows. */
 export function ruleSearchText(rule: LocalRouteRule): string {
   return [
-    String(rule.rule_number),
+    rule.rule_number,
     ...rule.source_addresses,
     rule.source_port,
     ...rule.destination_addresses,

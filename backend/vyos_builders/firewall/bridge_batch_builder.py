@@ -11,6 +11,7 @@ only version branch, and it reads the same mapper tables.
 from typing import Any, Dict, List, Mapping, Tuple, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
+from vyos_mappers.rule_tree import RuleNumber
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import supported
 
@@ -129,7 +130,7 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
         mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
-    def _group_path(self, method: str, chain: str, rule_number: int, group_type: str, *value: str) -> List[str]:
+    def _group_path(self, method: str, chain: str, rule_number: RuleNumber, group_type: str, *value: str) -> List[str]:
         """Group match path; the group type must be one the lab template has."""
         path = self._versioned_path("group", method, chain, rule_number, group_type, *value)
         supported("Bridge firewall group type", group_type, self._m().group_types())
@@ -186,13 +187,13 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
     # Rule Operations
     # ========================================================================
 
-    def set_rule(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_path(chain, rule_number))
 
-    def delete_rule(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_path(chain, rule_number))
 
-    def restore_rule(self, chain: str, rule_number: int, rule: Mapping[str, Any]) -> "BridgeFirewallBatchBuilder":
+    def restore_rule(self, chain: str, rule_number: RuleNumber, rule: Mapping[str, Any]) -> "BridgeFirewallBatchBuilder":
         """Recreate one parsed rule row under ``rule_number`` (reorder)."""
         self.set_rule(chain, rule_number)
         for field, op, kind in RULE_FIELD_OPS:
@@ -215,136 +216,136 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
     # Rule leaves (both labs)
     # ========================================================================
 
-    def set_rule_action(self, chain: str, rule_number: int, action: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_action(self, chain: str, rule_number: RuleNumber, action: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_action(chain, rule_number, action))
 
-    def delete_rule_action(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_action(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_action_path(chain, rule_number))
 
-    def set_rule_disable(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule_disable(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_disable(chain, rule_number))
 
-    def delete_rule_disable(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_disable(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_disable(chain, rule_number))
 
-    def set_rule_log(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule_log(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_log(chain, rule_number))
 
-    def delete_rule_log(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_log(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_log(chain, rule_number))
 
-    def set_rule_source_mac(self, chain: str, rule_number: int, mac: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_source_mac(self, chain: str, rule_number: RuleNumber, mac: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_source_mac(chain, rule_number, mac))
 
-    def delete_rule_source_mac(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_source_mac(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_source_mac_path(chain, rule_number))
 
-    def delete_rule_source(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_source(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._m().get_rule_source_path(chain, rule_number))
 
-    def set_rule_destination_mac(self, chain: str, rule_number: int, mac: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_destination_mac(self, chain: str, rule_number: RuleNumber, mac: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_destination_mac(chain, rule_number, mac))
 
-    def delete_rule_destination_mac(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_destination_mac(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_destination_mac_path(chain, rule_number))
 
-    def delete_rule_destination(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_destination(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._m().get_rule_destination_path(chain, rule_number))
 
-    def set_rule_vlan_id(self, chain: str, rule_number: int, vlan_id: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_vlan_id(self, chain: str, rule_number: RuleNumber, vlan_id: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_vlan_id(chain, rule_number, vlan_id))
 
-    def delete_rule_vlan_id(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_vlan_id(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_vlan_id_path(chain, rule_number))
 
-    def set_rule_vlan_priority(self, chain: str, rule_number: int, priority: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_vlan_priority(self, chain: str, rule_number: RuleNumber, priority: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_vlan_priority(chain, rule_number, priority))
 
-    def delete_rule_vlan_priority(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_vlan_priority(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_vlan_priority_path(chain, rule_number))
 
-    def delete_rule_vlan(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_vlan(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._m().get_rule_vlan_path(chain, rule_number))
 
-    def delete_rule_inbound_interface(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_inbound_interface(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._m().get_rule_inbound_interface_path(chain, rule_number))
 
-    def set_rule_inbound_interface_name(self, chain: str, rule_number: int, interface: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_inbound_interface_name(self, chain: str, rule_number: RuleNumber, interface: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_inbound_interface_name(chain, rule_number, interface))
 
-    def delete_rule_inbound_interface_name(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_inbound_interface_name(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_inbound_interface_name_path(chain, rule_number))
 
-    def set_rule_inbound_interface_group(self, chain: str, rule_number: int, group: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_inbound_interface_group(self, chain: str, rule_number: RuleNumber, group: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_inbound_interface_group(chain, rule_number, group))
 
-    def delete_rule_inbound_interface_group(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_inbound_interface_group(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_inbound_interface_group_path(chain, rule_number))
 
-    def delete_rule_outbound_interface(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_outbound_interface(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._m().get_rule_outbound_interface_path(chain, rule_number))
 
-    def set_rule_outbound_interface_name(self, chain: str, rule_number: int, interface: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_outbound_interface_name(self, chain: str, rule_number: RuleNumber, interface: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_outbound_interface_name(chain, rule_number, interface))
 
-    def delete_rule_outbound_interface_name(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_outbound_interface_name(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_outbound_interface_name_path(chain, rule_number))
 
-    def set_rule_outbound_interface_group(self, chain: str, rule_number: int, group: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_outbound_interface_group(self, chain: str, rule_number: RuleNumber, group: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_outbound_interface_group(chain, rule_number, group))
 
-    def delete_rule_outbound_interface_group(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_outbound_interface_group(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_outbound_interface_group_path(chain, rule_number))
 
-    def set_rule_jump_target(self, chain: str, rule_number: int, target: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_jump_target(self, chain: str, rule_number: RuleNumber, target: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_jump_target(chain, rule_number, target))
 
-    def delete_rule_jump_target(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_jump_target(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_jump_target_path(chain, rule_number))
 
-    def set_rule_queue(self, chain: str, rule_number: int, queue: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_queue(self, chain: str, rule_number: RuleNumber, queue: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_queue(chain, rule_number, queue))
 
-    def delete_rule_queue(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_queue(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_queue_path(chain, rule_number))
 
-    def set_rule_queue_options(self, chain: str, rule_number: int, option: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_queue_options(self, chain: str, rule_number: RuleNumber, option: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_queue_options(chain, rule_number, option))
 
-    def delete_rule_queue_options(self, chain: str, rule_number: int, option: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_queue_options(self, chain: str, rule_number: RuleNumber, option: str) -> "BridgeFirewallBatchBuilder":
         """Delete one value; the leaf is multi."""
         return self.add_delete(self._m().get_rule_queue_options(chain, rule_number, option))
 
-    def set_rule_log_options_level(self, chain: str, rule_number: int, level: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_log_options_level(self, chain: str, rule_number: RuleNumber, level: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_log_options_level(chain, rule_number, level))
 
-    def delete_rule_log_options_level(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_log_options_level(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_log_options_level_path(chain, rule_number))
 
-    def set_rule_log_options_group(self, chain: str, rule_number: int, group: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_log_options_group(self, chain: str, rule_number: RuleNumber, group: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_log_options_group(chain, rule_number, group))
 
-    def delete_rule_log_options_group(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_log_options_group(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_log_options_group_path(chain, rule_number))
 
-    def set_rule_log_options_queue_threshold(self, chain: str, rule_number: int, value: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_log_options_queue_threshold(self, chain: str, rule_number: RuleNumber, value: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_log_options_queue_threshold(chain, rule_number, value))
 
-    def delete_rule_log_options_queue_threshold(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_log_options_queue_threshold(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_log_options_queue_threshold_path(chain, rule_number))
 
-    def set_rule_log_options_snapshot_length(self, chain: str, rule_number: int, value: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_log_options_snapshot_length(self, chain: str, rule_number: RuleNumber, value: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._m().get_rule_log_options_snapshot_length(chain, rule_number, value))
 
-    def delete_rule_log_options_snapshot_length(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_log_options_snapshot_length(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_log_options_snapshot_length_path(chain, rule_number))
 
-    def delete_rule_log_options(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_log_options(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._m().get_rule_log_options_path(chain, rule_number))
 
@@ -352,421 +353,421 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
     # Rule leaves only 1.5 has (versioned_nodes)
     # ========================================================================
 
-    def set_rule_description(self, chain: str, rule_number: int, description: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_description(self, chain: str, rule_number: RuleNumber, description: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("description", "get_rule_description", chain, rule_number, description))
 
-    def delete_rule_description(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_description(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("description", "get_rule_description_path", chain, rule_number))
 
-    def set_rule_protocol(self, chain: str, rule_number: int, protocol: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_protocol(self, chain: str, rule_number: RuleNumber, protocol: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("protocol", "get_rule_protocol", chain, rule_number, protocol))
 
-    def delete_rule_protocol(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_protocol(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("protocol", "get_rule_protocol_path", chain, rule_number))
 
-    def set_rule_ethernet_type(self, chain: str, rule_number: int, eth_type: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_ethernet_type(self, chain: str, rule_number: RuleNumber, eth_type: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("ethernet-type", "get_rule_ethernet_type", chain, rule_number, eth_type))
 
-    def delete_rule_ethernet_type(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ethernet_type(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("ethernet-type", "get_rule_ethernet_type_path", chain, rule_number))
 
-    def set_rule_vlan_ethernet_type(self, chain: str, rule_number: int, eth_type: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_vlan_ethernet_type(self, chain: str, rule_number: RuleNumber, eth_type: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("vlan-ethernet-type", "get_rule_vlan_ethernet_type", chain, rule_number, eth_type))
 
-    def delete_rule_vlan_ethernet_type(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_vlan_ethernet_type(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("vlan-ethernet-type", "get_rule_vlan_ethernet_type_path", chain, rule_number))
 
-    def set_rule_source_address(self, chain: str, rule_number: int, address: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_source_address(self, chain: str, rule_number: RuleNumber, address: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("address", "get_rule_source_address", chain, rule_number, address))
 
-    def delete_rule_source_address(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_source_address(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("address", "get_rule_source_address_path", chain, rule_number))
 
-    def set_rule_source_address_mask(self, chain: str, rule_number: int, mask: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_source_address_mask(self, chain: str, rule_number: RuleNumber, mask: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("address-mask", "get_rule_source_address_mask", chain, rule_number, mask))
 
-    def delete_rule_source_address_mask(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_source_address_mask(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("address-mask", "get_rule_source_address_mask_path", chain, rule_number))
 
-    def set_rule_source_mac_mask(self, chain: str, rule_number: int, mask: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_source_mac_mask(self, chain: str, rule_number: RuleNumber, mask: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("mac-address-mask", "get_rule_source_mac_mask", chain, rule_number, mask))
 
-    def delete_rule_source_mac_mask(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_source_mac_mask(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("mac-address-mask", "get_rule_source_mac_mask_path", chain, rule_number))
 
-    def set_rule_source_port(self, chain: str, rule_number: int, port: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_source_port(self, chain: str, rule_number: RuleNumber, port: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("port", "get_rule_source_port", chain, rule_number, port))
 
-    def delete_rule_source_port(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_source_port(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("port", "get_rule_source_port_path", chain, rule_number))
 
-    def delete_rule_source_groups(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_source_groups(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole ``source group`` node."""
         return self.add_delete(self._versioned_path("group", "get_rule_source_groups_path", chain, rule_number))
 
-    def set_rule_source_group(self, chain: str, rule_number: int, group_type: str, name: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_source_group(self, chain: str, rule_number: RuleNumber, group_type: str, name: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._group_path("get_rule_source_group", chain, rule_number, group_type, name))
 
-    def delete_rule_source_group(self, chain: str, rule_number: int, group_type: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_source_group(self, chain: str, rule_number: RuleNumber, group_type: str) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._group_path("get_rule_source_group_path", chain, rule_number, group_type))
 
-    def set_rule_destination_address(self, chain: str, rule_number: int, address: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_destination_address(self, chain: str, rule_number: RuleNumber, address: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("address", "get_rule_destination_address", chain, rule_number, address))
 
-    def delete_rule_destination_address(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_destination_address(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("address", "get_rule_destination_address_path", chain, rule_number))
 
-    def set_rule_destination_address_mask(self, chain: str, rule_number: int, mask: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_destination_address_mask(self, chain: str, rule_number: RuleNumber, mask: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("address-mask", "get_rule_destination_address_mask", chain, rule_number, mask))
 
-    def delete_rule_destination_address_mask(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_destination_address_mask(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("address-mask", "get_rule_destination_address_mask_path", chain, rule_number))
 
-    def set_rule_destination_mac_mask(self, chain: str, rule_number: int, mask: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_destination_mac_mask(self, chain: str, rule_number: RuleNumber, mask: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("mac-address-mask", "get_rule_destination_mac_mask", chain, rule_number, mask))
 
-    def delete_rule_destination_mac_mask(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_destination_mac_mask(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("mac-address-mask", "get_rule_destination_mac_mask_path", chain, rule_number))
 
-    def set_rule_destination_port(self, chain: str, rule_number: int, port: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_destination_port(self, chain: str, rule_number: RuleNumber, port: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("port", "get_rule_destination_port", chain, rule_number, port))
 
-    def delete_rule_destination_port(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_destination_port(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("port", "get_rule_destination_port_path", chain, rule_number))
 
-    def delete_rule_destination_groups(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_destination_groups(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole ``destination group`` node."""
         return self.add_delete(self._versioned_path("group", "get_rule_destination_groups_path", chain, rule_number))
 
-    def set_rule_destination_group(self, chain: str, rule_number: int, group_type: str, name: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_destination_group(self, chain: str, rule_number: RuleNumber, group_type: str, name: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._group_path("get_rule_destination_group", chain, rule_number, group_type, name))
 
-    def delete_rule_destination_group(self, chain: str, rule_number: int, group_type: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_destination_group(self, chain: str, rule_number: RuleNumber, group_type: str) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._group_path("get_rule_destination_group_path", chain, rule_number, group_type))
 
-    def delete_rule_icmp(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_icmp(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("icmp", "get_rule_icmp_path", chain, rule_number))
 
-    def set_rule_icmp_type(self, chain: str, rule_number: int, icmp_type: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_icmp_type(self, chain: str, rule_number: RuleNumber, icmp_type: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("icmp", "get_rule_icmp_type", chain, rule_number, icmp_type))
 
-    def delete_rule_icmp_type(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_icmp_type(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("icmp", "get_rule_icmp_type_path", chain, rule_number))
 
-    def set_rule_icmp_code(self, chain: str, rule_number: int, code: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_icmp_code(self, chain: str, rule_number: RuleNumber, code: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("icmp", "get_rule_icmp_code", chain, rule_number, code))
 
-    def delete_rule_icmp_code(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_icmp_code(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("icmp", "get_rule_icmp_code_path", chain, rule_number))
 
-    def set_rule_icmp_type_name(self, chain: str, rule_number: int, type_name: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_icmp_type_name(self, chain: str, rule_number: RuleNumber, type_name: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("icmp", "get_rule_icmp_type_name", chain, rule_number, type_name))
 
-    def delete_rule_icmp_type_name(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_icmp_type_name(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("icmp", "get_rule_icmp_type_name_path", chain, rule_number))
 
-    def delete_rule_icmpv6(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_icmpv6(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("icmpv6", "get_rule_icmpv6_path", chain, rule_number))
 
-    def set_rule_icmpv6_type(self, chain: str, rule_number: int, icmp_type: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_icmpv6_type(self, chain: str, rule_number: RuleNumber, icmp_type: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("icmpv6", "get_rule_icmpv6_type", chain, rule_number, icmp_type))
 
-    def delete_rule_icmpv6_type(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_icmpv6_type(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("icmpv6", "get_rule_icmpv6_type_path", chain, rule_number))
 
-    def set_rule_icmpv6_code(self, chain: str, rule_number: int, code: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_icmpv6_code(self, chain: str, rule_number: RuleNumber, code: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("icmpv6", "get_rule_icmpv6_code", chain, rule_number, code))
 
-    def delete_rule_icmpv6_code(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_icmpv6_code(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("icmpv6", "get_rule_icmpv6_code_path", chain, rule_number))
 
-    def set_rule_icmpv6_type_name(self, chain: str, rule_number: int, type_name: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_icmpv6_type_name(self, chain: str, rule_number: RuleNumber, type_name: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("icmpv6", "get_rule_icmpv6_type_name", chain, rule_number, type_name))
 
-    def delete_rule_icmpv6_type_name(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_icmpv6_type_name(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("icmpv6", "get_rule_icmpv6_type_name_path", chain, rule_number))
 
-    def delete_rule_tcp(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_tcp(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("tcp", "get_rule_tcp_path", chain, rule_number))
 
-    def delete_rule_tcp_flags(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_tcp_flags(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole ``tcp flags`` node."""
         return self.add_delete(self._versioned_path("tcp", "get_rule_tcp_flags_path", chain, rule_number))
 
-    def delete_rule_tcp_flags_not(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_tcp_flags_not(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole ``tcp flags not`` node."""
         return self.add_delete(self._versioned_path("tcp", "get_rule_tcp_flags_not_path", chain, rule_number))
 
-    def set_rule_tcp_flag(self, chain: str, rule_number: int, flag: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_tcp_flag(self, chain: str, rule_number: RuleNumber, flag: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("tcp", "get_rule_tcp_flag", chain, rule_number, flag))
 
-    def delete_rule_tcp_flag(self, chain: str, rule_number: int, flag: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_tcp_flag(self, chain: str, rule_number: RuleNumber, flag: str) -> "BridgeFirewallBatchBuilder":
         """Delete one flag (presence node)."""
         return self.add_delete(self._versioned_path("tcp", "get_rule_tcp_flag", chain, rule_number, flag))
 
-    def set_rule_tcp_flag_not(self, chain: str, rule_number: int, flag: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_tcp_flag_not(self, chain: str, rule_number: RuleNumber, flag: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("tcp", "get_rule_tcp_flag_not", chain, rule_number, flag))
 
-    def delete_rule_tcp_flag_not(self, chain: str, rule_number: int, flag: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_tcp_flag_not(self, chain: str, rule_number: RuleNumber, flag: str) -> "BridgeFirewallBatchBuilder":
         """Delete one negated flag (presence node)."""
         return self.add_delete(self._versioned_path("tcp", "get_rule_tcp_flag_not", chain, rule_number, flag))
 
-    def set_rule_tcp_mss(self, chain: str, rule_number: int, mss: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_tcp_mss(self, chain: str, rule_number: RuleNumber, mss: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("tcp", "get_rule_tcp_mss", chain, rule_number, mss))
 
-    def delete_rule_tcp_mss(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_tcp_mss(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("tcp", "get_rule_tcp_mss_path", chain, rule_number))
 
-    def set_rule_limit_rate(self, chain: str, rule_number: int, rate: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_limit_rate(self, chain: str, rule_number: RuleNumber, rate: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("limit", "get_rule_limit_rate", chain, rule_number, rate))
 
-    def delete_rule_limit_rate(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_limit_rate(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("limit", "get_rule_limit_rate_path", chain, rule_number))
 
-    def set_rule_limit_burst(self, chain: str, rule_number: int, burst: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_limit_burst(self, chain: str, rule_number: RuleNumber, burst: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("limit", "get_rule_limit_burst", chain, rule_number, burst))
 
-    def delete_rule_limit_burst(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_limit_burst(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("limit", "get_rule_limit_burst_path", chain, rule_number))
 
-    def delete_rule_limit(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_limit(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("limit", "get_rule_limit_path", chain, rule_number))
 
-    def set_rule_mark(self, chain: str, rule_number: int, mark: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_mark(self, chain: str, rule_number: RuleNumber, mark: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("mark", "get_rule_mark", chain, rule_number, mark))
 
-    def delete_rule_mark(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_mark(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("mark", "get_rule_mark_path", chain, rule_number))
 
-    def set_rule_connection_mark(self, chain: str, rule_number: int, mark: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_connection_mark(self, chain: str, rule_number: RuleNumber, mark: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("connection-mark", "get_rule_connection_mark", chain, rule_number, mark))
 
-    def delete_rule_connection_mark(self, chain: str, rule_number: int, mark: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_connection_mark(self, chain: str, rule_number: RuleNumber, mark: str) -> "BridgeFirewallBatchBuilder":
         """Delete one value; the leaf is multi."""
         return self.add_delete(self._versioned_path("connection-mark", "get_rule_connection_mark", chain, rule_number, mark))
 
-    def delete_rule_connection_status(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_connection_status(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(
             self._versioned_path("connection-status", "get_rule_connection_status_path", chain, rule_number)
         )
 
-    def set_rule_connection_status_nat(self, chain: str, rule_number: int, status: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_connection_status_nat(self, chain: str, rule_number: RuleNumber, status: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("connection-status", "get_rule_connection_status_nat", chain, rule_number, status))
 
-    def delete_rule_connection_status_nat(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_connection_status_nat(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("connection-status", "get_rule_connection_status_nat_path", chain, rule_number))
 
-    def set_rule_state(self, chain: str, rule_number: int, state: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_state(self, chain: str, rule_number: RuleNumber, state: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("state", "get_rule_state", chain, rule_number, state))
 
-    def delete_rule_state(self, chain: str, rule_number: int, state: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_state(self, chain: str, rule_number: RuleNumber, state: str) -> "BridgeFirewallBatchBuilder":
         """Delete one value; the leaf is multi."""
         return self.add_delete(self._versioned_path("state", "get_rule_state", chain, rule_number, state))
 
-    def set_rule_last_used(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule_last_used(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("last-used", "get_rule_last_used", chain, rule_number))
 
-    def delete_rule_last_used(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_last_used(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("last-used", "get_rule_last_used", chain, rule_number))
 
-    def set_rule_dscp(self, chain: str, rule_number: int, dscp: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_dscp(self, chain: str, rule_number: RuleNumber, dscp: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("dscp", "get_rule_dscp", chain, rule_number, dscp))
 
-    def delete_rule_dscp(self, chain: str, rule_number: int, dscp: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_dscp(self, chain: str, rule_number: RuleNumber, dscp: str) -> "BridgeFirewallBatchBuilder":
         """Delete one value; the leaf is multi."""
         return self.add_delete(self._versioned_path("dscp", "get_rule_dscp", chain, rule_number, dscp))
 
-    def set_rule_dscp_exclude(self, chain: str, rule_number: int, dscp: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_dscp_exclude(self, chain: str, rule_number: RuleNumber, dscp: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("dscp-exclude", "get_rule_dscp_exclude", chain, rule_number, dscp))
 
-    def delete_rule_dscp_exclude(self, chain: str, rule_number: int, dscp: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_dscp_exclude(self, chain: str, rule_number: RuleNumber, dscp: str) -> "BridgeFirewallBatchBuilder":
         """Delete one value; the leaf is multi."""
         return self.add_delete(self._versioned_path("dscp-exclude", "get_rule_dscp_exclude", chain, rule_number, dscp))
 
-    def delete_rule_fragment(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_fragment(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("fragment", "get_rule_fragment_path", chain, rule_number))
 
-    def set_rule_fragment_match_frag(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule_fragment_match_frag(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("fragment", "get_rule_fragment_match_frag", chain, rule_number))
 
-    def delete_rule_fragment_match_frag(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_fragment_match_frag(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("fragment", "get_rule_fragment_match_frag", chain, rule_number))
 
-    def set_rule_fragment_match_non_frag(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule_fragment_match_non_frag(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("fragment", "get_rule_fragment_match_non_frag", chain, rule_number))
 
-    def delete_rule_fragment_match_non_frag(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_fragment_match_non_frag(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("fragment", "get_rule_fragment_match_non_frag", chain, rule_number))
 
-    def delete_rule_ipsec(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ipsec(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("ipsec", "get_rule_ipsec_path", chain, rule_number))
 
-    def set_rule_ipsec_match_ipsec_in(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule_ipsec_match_ipsec_in(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("ipsec", "get_rule_ipsec_match_ipsec_in", chain, rule_number))
 
-    def delete_rule_ipsec_match_ipsec_in(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ipsec_match_ipsec_in(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("ipsec", "get_rule_ipsec_match_ipsec_in", chain, rule_number))
 
-    def set_rule_ipsec_match_ipsec_out(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule_ipsec_match_ipsec_out(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("ipsec", "get_rule_ipsec_match_ipsec_out", chain, rule_number))
 
-    def delete_rule_ipsec_match_ipsec_out(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ipsec_match_ipsec_out(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("ipsec", "get_rule_ipsec_match_ipsec_out", chain, rule_number))
 
-    def set_rule_ipsec_match_none_in(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule_ipsec_match_none_in(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("ipsec", "get_rule_ipsec_match_none_in", chain, rule_number))
 
-    def delete_rule_ipsec_match_none_in(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ipsec_match_none_in(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("ipsec", "get_rule_ipsec_match_none_in", chain, rule_number))
 
-    def set_rule_ipsec_match_none_out(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def set_rule_ipsec_match_none_out(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("ipsec", "get_rule_ipsec_match_none_out", chain, rule_number))
 
-    def delete_rule_ipsec_match_none_out(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ipsec_match_none_out(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("ipsec", "get_rule_ipsec_match_none_out", chain, rule_number))
 
-    def delete_rule_ttl(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ttl(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("ttl", "get_rule_ttl_path", chain, rule_number))
 
-    def set_rule_ttl_eq(self, chain: str, rule_number: int, value: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_ttl_eq(self, chain: str, rule_number: RuleNumber, value: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("ttl", "get_rule_ttl_eq", chain, rule_number, value))
 
-    def delete_rule_ttl_eq(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ttl_eq(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("ttl", "get_rule_ttl_eq_path", chain, rule_number))
 
-    def set_rule_ttl_gt(self, chain: str, rule_number: int, value: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_ttl_gt(self, chain: str, rule_number: RuleNumber, value: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("ttl", "get_rule_ttl_gt", chain, rule_number, value))
 
-    def delete_rule_ttl_gt(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ttl_gt(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("ttl", "get_rule_ttl_gt_path", chain, rule_number))
 
-    def set_rule_ttl_lt(self, chain: str, rule_number: int, value: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_ttl_lt(self, chain: str, rule_number: RuleNumber, value: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("ttl", "get_rule_ttl_lt", chain, rule_number, value))
 
-    def delete_rule_ttl_lt(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_ttl_lt(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("ttl", "get_rule_ttl_lt_path", chain, rule_number))
 
-    def delete_rule_hop_limit(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_hop_limit(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("hop-limit", "get_rule_hop_limit_path", chain, rule_number))
 
-    def set_rule_hop_limit_eq(self, chain: str, rule_number: int, value: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_hop_limit_eq(self, chain: str, rule_number: RuleNumber, value: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("hop-limit", "get_rule_hop_limit_eq", chain, rule_number, value))
 
-    def delete_rule_hop_limit_eq(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_hop_limit_eq(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("hop-limit", "get_rule_hop_limit_eq_path", chain, rule_number))
 
-    def set_rule_hop_limit_gt(self, chain: str, rule_number: int, value: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_hop_limit_gt(self, chain: str, rule_number: RuleNumber, value: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("hop-limit", "get_rule_hop_limit_gt", chain, rule_number, value))
 
-    def delete_rule_hop_limit_gt(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_hop_limit_gt(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("hop-limit", "get_rule_hop_limit_gt_path", chain, rule_number))
 
-    def set_rule_hop_limit_lt(self, chain: str, rule_number: int, value: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_hop_limit_lt(self, chain: str, rule_number: RuleNumber, value: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("hop-limit", "get_rule_hop_limit_lt", chain, rule_number, value))
 
-    def delete_rule_hop_limit_lt(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_hop_limit_lt(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("hop-limit", "get_rule_hop_limit_lt_path", chain, rule_number))
 
-    def set_rule_packet_type(self, chain: str, rule_number: int, pkt_type: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_packet_type(self, chain: str, rule_number: RuleNumber, pkt_type: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("packet-type", "get_rule_packet_type", chain, rule_number, pkt_type))
 
-    def delete_rule_packet_type(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_packet_type(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("packet-type", "get_rule_packet_type_path", chain, rule_number))
 
-    def set_rule_packet_length(self, chain: str, rule_number: int, length: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_packet_length(self, chain: str, rule_number: RuleNumber, length: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("packet-length", "get_rule_packet_length", chain, rule_number, length))
 
-    def delete_rule_packet_length(self, chain: str, rule_number: int, length: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_packet_length(self, chain: str, rule_number: RuleNumber, length: str) -> "BridgeFirewallBatchBuilder":
         """Delete one value; the leaf is multi."""
         return self.add_delete(self._versioned_path("packet-length", "get_rule_packet_length", chain, rule_number, length))
 
-    def set_rule_packet_length_exclude(self, chain: str, rule_number: int, length: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_packet_length_exclude(self, chain: str, rule_number: RuleNumber, length: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("packet-length-exclude", "get_rule_packet_length_exclude", chain, rule_number, length))
 
-    def delete_rule_packet_length_exclude(self, chain: str, rule_number: int, length: str) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_packet_length_exclude(self, chain: str, rule_number: RuleNumber, length: str) -> "BridgeFirewallBatchBuilder":
         """Delete one value; the leaf is multi."""
         return self.add_delete(self._versioned_path("packet-length-exclude", "get_rule_packet_length_exclude", chain, rule_number, length))
 
-    def set_rule_time_startdate(self, chain: str, rule_number: int, date: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_time_startdate(self, chain: str, rule_number: RuleNumber, date: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("time", "get_rule_time_startdate", chain, rule_number, date))
 
-    def delete_rule_time_startdate(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_time_startdate(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("time", "get_rule_time_startdate_path", chain, rule_number))
 
-    def set_rule_time_stopdate(self, chain: str, rule_number: int, date: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_time_stopdate(self, chain: str, rule_number: RuleNumber, date: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("time", "get_rule_time_stopdate", chain, rule_number, date))
 
-    def delete_rule_time_stopdate(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_time_stopdate(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("time", "get_rule_time_stopdate_path", chain, rule_number))
 
-    def set_rule_time_starttime(self, chain: str, rule_number: int, time: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_time_starttime(self, chain: str, rule_number: RuleNumber, time: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("time", "get_rule_time_starttime", chain, rule_number, time))
 
-    def delete_rule_time_starttime(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_time_starttime(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("time", "get_rule_time_starttime_path", chain, rule_number))
 
-    def set_rule_time_stoptime(self, chain: str, rule_number: int, time: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_time_stoptime(self, chain: str, rule_number: RuleNumber, time: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("time", "get_rule_time_stoptime", chain, rule_number, time))
 
-    def delete_rule_time_stoptime(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_time_stoptime(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("time", "get_rule_time_stoptime_path", chain, rule_number))
 
-    def set_rule_time_weekdays(self, chain: str, rule_number: int, weekdays: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_time_weekdays(self, chain: str, rule_number: RuleNumber, weekdays: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("time", "get_rule_time_weekdays", chain, rule_number, weekdays))
 
-    def delete_rule_time_weekdays(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_time_weekdays(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("time", "get_rule_time_weekdays_path", chain, rule_number))
 
-    def delete_rule_time(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_time(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("time", "get_rule_time_path", chain, rule_number))
 
-    def set_rule_set_dscp(self, chain: str, rule_number: int, dscp: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_set_dscp(self, chain: str, rule_number: RuleNumber, dscp: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("set", "get_rule_set_dscp", chain, rule_number, dscp))
 
-    def delete_rule_set_dscp(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_set_dscp(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("set", "get_rule_set_dscp_path", chain, rule_number))
 
-    def set_rule_set_mark(self, chain: str, rule_number: int, mark: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_set_mark(self, chain: str, rule_number: RuleNumber, mark: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("set", "get_rule_set_mark", chain, rule_number, mark))
 
-    def delete_rule_set_mark(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_set_mark(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("set", "get_rule_set_mark_path", chain, rule_number))
 
-    def set_rule_set_connection_mark(self, chain: str, rule_number: int, mark: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_set_connection_mark(self, chain: str, rule_number: RuleNumber, mark: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("set", "get_rule_set_connection_mark", chain, rule_number, mark))
 
-    def delete_rule_set_connection_mark(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_set_connection_mark(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("set", "get_rule_set_connection_mark_path", chain, rule_number))
 
-    def set_rule_set_ttl(self, chain: str, rule_number: int, ttl: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_set_ttl(self, chain: str, rule_number: RuleNumber, ttl: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("set", "get_rule_set_ttl", chain, rule_number, ttl))
 
-    def delete_rule_set_ttl(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_set_ttl(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("set", "get_rule_set_ttl_path", chain, rule_number))
 
-    def set_rule_set_hop_limit(self, chain: str, rule_number: int, hop_limit: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_set_hop_limit(self, chain: str, rule_number: RuleNumber, hop_limit: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("set", "get_rule_set_hop_limit", chain, rule_number, hop_limit))
 
-    def delete_rule_set_hop_limit(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_set_hop_limit(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("set", "get_rule_set_hop_limit_path", chain, rule_number))
 
-    def set_rule_set_tcp_mss(self, chain: str, rule_number: int, mss: str) -> "BridgeFirewallBatchBuilder":
+    def set_rule_set_tcp_mss(self, chain: str, rule_number: RuleNumber, mss: str) -> "BridgeFirewallBatchBuilder":
         return self.add_set(self._versioned_path("set", "get_rule_set_tcp_mss", chain, rule_number, mss))
 
-    def delete_rule_set_tcp_mss(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_set_tcp_mss(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._versioned_path("set", "get_rule_set_tcp_mss_path", chain, rule_number))
 
-    def delete_rule_set(self, chain: str, rule_number: int) -> "BridgeFirewallBatchBuilder":
+    def delete_rule_set(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("set", "get_rule_set_path", chain, rule_number))
 
