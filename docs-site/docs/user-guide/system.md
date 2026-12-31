@@ -20,7 +20,7 @@ The list and the diff are read by VyManager itself, from the server it runs on, 
 
 ## Containers
 
-Manages the router's container support (Podman on VyOS): containers, networks, registries, images and an app catalog with a setup wizard. Configuration changes batch through the API as usual; image pulls, container restarts, file browsing and logs run over the instance's SSH connection. On first use the page asks for a base directory for container volumes.
+Manages the router's container support (Podman on VyOS): containers, networks, registries, images and an app catalog with a setup wizard. Configuration changes batch through the API as usual; image pulls, container restarts and logs use the router's API, file browsing its SSH connection. Pulls and restarts also need an SSH key on the instance. On first use the page asks for a base directory for container volumes.
 
 ## Power actions
 

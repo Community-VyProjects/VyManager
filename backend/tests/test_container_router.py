@@ -131,6 +131,7 @@ def client(monkeypatch, commit, show, shell):
     @app.middleware("http")
     async def record_loop(request, call_next):
         loop_threads.add(threading.current_thread())
+        request.state.instance = {"id": "i1", "name": "lab", "vyos_version": commit["version"]}
         return await call_next(request)
 
     app.include_router(router)

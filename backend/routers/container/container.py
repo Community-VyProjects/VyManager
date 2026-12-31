@@ -319,6 +319,11 @@ def _container_mapper(service: Any) -> ContainerMapper:
     return cast(ContainerMapper, CommandMapperRegistry.get_mapper("container", service.get_version()))
 
 
+def _files_mapper(request: Request) -> ContainerMapper:
+    """The mapper for the file handlers, which reach the router over SSH and need no API service."""
+    return cast(ContainerMapper, CommandMapperRegistry.get_mapper("container", require_instance(request)["vyos_version"]))
+
+
 def _require_container_name(mapper: ContainerMapper, container_name: str) -> None:
     """HTTP 400 unless the mapper takes the name of a container."""
     try:
@@ -1084,7 +1089,7 @@ async def check_base_dir(http_request: Request):
     """Check whether /config/containers exists on the device."""
     await require_read_permission(http_request, FeatureGroup.CONTAINER)
     try:
-        mapper = _container_mapper(get_session_vyos_service(http_request))
+        mapper = _files_mapper(http_request)
         result = await _run_shell_command(http_request, mapper.base_dir_check_command())
         if not result.success:
             # A failed check is not a missing directory: do not offer to create it.
@@ -1102,7 +1107,7 @@ async def create_base_dir(http_request: Request):
     """Create /config/containers on the device."""
     await require_write_permission(http_request, FeatureGroup.CONTAINER)
     try:
-        mapper = _container_mapper(get_session_vyos_service(http_request))
+        mapper = _files_mapper(http_request)
         return await _run_shell_command(http_request, mapper.make_dirs_command([VOLUME_BASE]))
     except HTTPException:
         raise
@@ -1120,7 +1125,7 @@ async def create_container_dirs(http_request: Request, body: ContainerMkdirReque
             return ContainerSSHResponse(success=True)
         for path in body.paths:
             _require_container_path(path)
-        mapper = _container_mapper(get_session_vyos_service(http_request))
+        mapper = _files_mapper(http_request)
         return await _run_shell_command(http_request, mapper.make_dirs_command(body.paths))
     except HTTPException:
         raise
@@ -1153,7 +1158,7 @@ async def touch_container_files(http_request: Request, body: ContainerTouchReque
             return ContainerSSHResponse(success=True)
         for path in body.paths:
             _require_container_path(path)
-        mapper = _container_mapper(get_session_vyos_service(http_request))
+        mapper = _files_mapper(http_request)
         return await _run_shell_command(http_request, mapper.touch_files_command(body.paths))
     except HTTPException:
         raise
@@ -1168,7 +1173,7 @@ async def read_container_file(http_request: Request, path: str):
     await require_read_permission(http_request, FeatureGroup.CONTAINER)
     try:
         _require_container_path(path)
-        mapper = _container_mapper(get_session_vyos_service(http_request))
+        mapper = _files_mapper(http_request)
         result = await _run_shell_command(http_request, mapper.read_file_command(path), strip_output=False)
         if not result.success:
             return ContainerFileResponse(success=False, error=result.error)
@@ -1189,7 +1194,7 @@ async def write_container_file(http_request: Request, body: ContainerFileWriteRe
         bak = body.path + ".bak"
         if not _SAFE_CONTAINER_SUBPATH_RE.fullmatch(bak):
             raise HTTPException(status_code=400, detail="Backup path invalid")
-        mapper = _container_mapper(get_session_vyos_service(http_request))
+        mapper = _files_mapper(http_request)
         ssh_conn = await _get_ssh_connection(http_request)
         try:
             await asyncio.wait_for(
@@ -1229,7 +1234,7 @@ async def remove_container_dir(http_request: Request, body: ContainerRmdirReques
     await require_write_permission(http_request, FeatureGroup.CONTAINER)
     try:
         _require_container_path(body.path)
-        mapper = _container_mapper(get_session_vyos_service(http_request))
+        mapper = _files_mapper(http_request)
         return await _run_shell_command(http_request, mapper.remove_dir_command(body.path))
     except HTTPException:
         raise
