@@ -255,9 +255,11 @@ describe("the rule reorder banner", () => {
     const conntrack = read("components/system/settings/ConntrackPanel.tsx");
     assert.match(conntrack, /const dragTexts = ruleDragAccessibility\(tc, ruleName\);/);
     assert.match(conntrack, /over: over && familyOfKey\(over\.id\) === familyOfKey\(active\.id\) \? over : null,/);
-    // A popover would take Escape before the drag does: while a column is moved it only cancels that.
+    // The popover would close on Escape before the drag is cancelled, and on a click outside while
+    // the move goes on: it stays open while a column is moved.
     const columns = read(COLUMNS);
-    assert.match(columns, /onEscapeKeyDown=\{\(event\) => \{ if \(dragging\) event\.preventDefault\(\); \}\}/);
+    assert.match(columns, /<Popover open=\{open\} onOpenChange=\{\(next\) => \{ if \(!dragging\) setOpen\(next\); \}\}>/);
+    assert.match(columns, /const handleDragEnd = \(event: DragEndEvent\) => \{\n\s*setDragging\(false\);/);
     assert.match(columns, /onDragStart=\{\(\) => setDragging\(true\)\}\n\s*onDragCancel=\{\(\) => setDragging\(false\)\}/);
     // Every sortable row names its role from the catalog.
     const rows = files.filter((path) => /\buseSortable\(/.test(read(path)) && path !== "app/page.tsx");

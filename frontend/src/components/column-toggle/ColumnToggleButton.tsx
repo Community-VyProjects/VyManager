@@ -85,6 +85,7 @@ export function ColumnToggleButton({
 }: ColumnToggleButtonProps) {
   const t = useTranslations("common.columnToggle");
   const tc = useTranslations("common");
+  const [open, setOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const columnName = (id: UniqueIdentifier) => columns.find((column) => column.id === id)?.label ?? String(id);
   const sensors = useSensors(
@@ -101,19 +102,15 @@ export function ColumnToggleButton({
   };
 
   return (
-    <Popover>
+    // Open until a move ends: Escape then cancels the move only, and no move goes on behind a closed list.
+    <Popover open={open} onOpenChange={(next) => { if (!dragging) setOpen(next); }}>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm">
           <SlidersHorizontal className="h-4 w-4 mr-2" />
           {t("columns")}
         </Button>
       </PopoverTrigger>
-      <PopoverContent
-        className="w-52 p-2"
-        align="end"
-        // Escape while a column is moved cancels the move only.
-        onEscapeKeyDown={(event) => { if (dragging) event.preventDefault(); }}
-      >
+      <PopoverContent className="w-52 p-2" align="end">
         <p className="text-xs font-medium text-muted-foreground px-2 py-1">{t("hint")}</p>
         <Separator className="my-1" />
         <DndContext
