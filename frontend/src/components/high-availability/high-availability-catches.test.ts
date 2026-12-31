@@ -34,11 +34,6 @@ describe("the texts of a failed save check", () => {
       assert.match(text, /if \(isHealthCheckProblem\(issue\.problem\)\) return t\(issue\.problem, issue\.params\);/, name);
     }
   });
-
-  it("gives the ospf authentication texts their values", () => {
-    const text = readFileSync("src/components/ospf/useOspfAuthProblemText.ts", "utf8");
-    assert.match(text, /t\(`auth\.\$\{problem\}`, params\)/);
-  });
 });
 
 describe("the high availability dialogs while a save runs", () => {

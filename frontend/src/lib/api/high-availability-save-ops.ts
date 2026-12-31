@@ -689,6 +689,11 @@ export type VirtualServerProblemKey =
   | "realServerPortRequired"
   | "duplicateRealServer";
 
+/** The compare key of a real server. The router may store a name there, and `web1` and `WEB1` are two. */
+function realServerKey(address: string): string {
+  return isIPAddress(address) ? canonicalAddress(address) : address;
+}
+
 export function virtualServerProblem(
   original: VirtualServer | null,
   draft: VirtualServerDraft,
@@ -705,7 +710,7 @@ export function virtualServerProblem(
   if (next.real_servers.length === 0) return saveIssue("realServerRequired");
   // The lab commits a name or a prefix here and keepalived skips the server, so only an added one is checked.
   const added = new Set(
-    addedValues(original?.real_servers.map((item) => item.address), next.real_servers.map((item) => item.address), canonicalAddress),
+    addedValues(original?.real_servers.map((item) => item.address), next.real_servers.map((item) => item.address), realServerKey),
   );
   const seen = new Set<string>();
   for (const item of next.real_servers) {
@@ -714,8 +719,8 @@ export function virtualServerProblem(
       return saveIssue("realServerAddressInvalid", { address: item.address });
     }
     if (!item.port) return saveIssue("realServerPortRequired", { address: item.address });
-    if (seen.has(canonicalAddress(item.address))) return saveIssue("duplicateRealServer", { address: item.address });
-    seen.add(canonicalAddress(item.address));
+    if (seen.has(realServerKey(item.address))) return saveIssue("duplicateRealServer", { address: item.address });
+    seen.add(realServerKey(item.address));
   }
   const serverRange = firstRange([
     ["port", next.port, ranges.port],
@@ -755,7 +760,7 @@ export function virtualServerSaveOps(original: VirtualServer | null, draft: Virt
     before.persistence_timeout, after.persistence_timeout,
   );
 
-  const { removed, rows } = matchRows(before.real_servers, after.real_servers, canonicalAddress);
+  const { removed, rows } = matchRows(before.real_servers, after.real_servers, realServerKey);
   for (const { address } of removed) ops.push({ op: "delete_virtual_server_real_server", value: address });
   for (const { row: item, stored: old } of rows) {
     const { address } = old ?? item;

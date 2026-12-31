@@ -505,6 +505,16 @@ describe("virtualServerSaveOps", () => {
     assert.deepEqual(virtualServerSaveOps(named, edit), [{ op: "set_virtual_server_delay_loop", value: "9" }]);
   });
 
+  it("keeps two stored names apart that differ in case only", () => {
+    const [real] = VS.real_servers;
+    const named: VirtualServer = { ...VS, real_servers: [{ ...real, address: "web1" }, { ...real, address: "WEB1" }] };
+    const loaded = virtualServerDraft(named);
+    assert.equal(virtualServerProblem(named, { ...loaded, delay_loop: "9" }, [], RANGES), null);
+    assert.deepEqual(virtualServerSaveOps(named, { ...loaded, real_servers: [loaded.real_servers[1]] }), [
+      { op: "delete_virtual_server_real_server", value: "web1" },
+    ]);
+  });
+
   it("reads two spellings of a real server as one", () => {
     const stored: VirtualServer = { ...VS, real_servers: [{ ...VS.real_servers[0], address: "2001:db8::60" }] };
     const loaded = virtualServerDraft(stored);

@@ -1089,6 +1089,10 @@ describe("numeric fields of the screens", () => {
     }
   });
 
+  it("give the authentication texts their values", () => {
+    assert.match(read("src/components/ospf/useOspfAuthProblemText.ts"), /t\(`auth\.\$\{problem\}`, params\)/);
+  });
+
   it("name the low and high field in a label block error, in both locales", () => {
     assert.match(read("src/components/ospf/useOspfProblemText.ts"), /t\(MESSAGE\[problem\], \{ \.\.\.params, low, high \}\)/);
     for (const locale of ["en", "zh-CN"]) {
