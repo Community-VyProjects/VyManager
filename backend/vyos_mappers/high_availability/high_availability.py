@@ -1,7 +1,8 @@
 """High-availability command mapper.
 
 The shared class holds the commands both labs have. The 1.5 subclass adds the
-VRRP ``health-check timeout`` leaves and ``vrrp snmp trap``.
+VRRP ``health-check timeout`` leaves and ``vrrp snmp trap``, and takes an IPv6
+network address as a virtual address.
 """
 
 from typing import Any, Dict, List, Tuple

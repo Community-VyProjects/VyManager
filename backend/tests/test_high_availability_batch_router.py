@@ -121,7 +121,7 @@ def test_password_keeps_its_outer_space(client):
     ("set_vrrp_group_peer_address", "192.0.2", "peer-address must be an IPv4 or IPv6 address"),
     ("set_virtual_server_real_server", "web1", "real-server must be an IPv4 or IPv6 address"),
 ])
-def test_a_value_the_lab_refuses_is_400(client, op, value, detail):
+def test_a_value_the_leaf_does_not_take_is_400(client, op, value, detail):
     test_client, service = client
     resp = _post(test_client, "G1", [{"op": "create_vrrp_group"}, {"op": op, "value": value}])
     assert resp.status_code == 400, resp.text

@@ -44,7 +44,7 @@ it("isAsciiText takes ASCII text up to its limit", () => {
 
 it("isPasswordWord counts bytes and refuses whitespace, quotes and control characters", () => {
   for (const ok of ["a", "12345678", "é".repeat(4)]) assert.equal(isPasswordWord(ok, 8), true, ok);
-  for (const bad of ["", "123456789", "é".repeat(5), "a b", " a", "a'b", 'a"b', "a\u0001b"]) {
+  for (const bad of ["", "123456789", "é".repeat(5), "a b", " a", "a'b", 'a"b', "a\u0001b", "a\ud800"]) {
     assert.equal(isPasswordWord(bad, 8), false, JSON.stringify(bad));
   }
 });

@@ -27,6 +27,20 @@ describe("the high availability screens' catches", () => {
   });
 });
 
+describe("the texts of a failed save check", () => {
+  it("reads the health-check problems both dialogs share from the top of the catalog", () => {
+    for (const name of ["VrrpGroupModal.tsx", "SyncGroupModal.tsx"]) {
+      const text = readFileSync(`${DIR}/${name}`, "utf8");
+      assert.match(text, /if \(isHealthCheckProblem\(issue\.problem\)\) return t\(issue\.problem, issue\.params\);/, name);
+    }
+  });
+
+  it("gives the ospf authentication texts their values", () => {
+    const text = readFileSync("src/components/ospf/useOspfAuthProblemText.ts", "utf8");
+    assert.match(text, /t\(`auth\.\$\{problem\}`, params\)/);
+  });
+});
+
 describe("the high availability dialogs while a save runs", () => {
   const read = (name: string) => readFileSync(`${DIR}/${name}`, "utf8");
 

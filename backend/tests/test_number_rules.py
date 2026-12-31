@@ -16,8 +16,9 @@ decision per value, so the lenient one is locked by hand-kept tables.
    name, and none reads the removed name ``padded_number``.
 2. Dynamic. No ``delete_*`` op of any builder puts an argument through
    ``number``: a delete names what is stored, so it must take ``010``.
-3. ``number`` and ``stored_number`` are the only number rules of the shared
-   module beside ``number_or_span``, and every function of the shared module
+3. ``number`` and ``stored_number`` are the only whole-number rules of the shared
+   module beside ``number_or_span`` (``decimal_number`` is the rule of a leaf
+   that takes a fraction), and every function of the shared module
    that reads digits (``int(``, ``\\d``, ``isdigit``, ``isdecimal``, or a
    compiled regex with ``\\d``) is a row of ``DIGIT_READERS`` with what it
    reads; the ones that write a number with parts (a span, a port range, a
@@ -640,7 +641,7 @@ def test_no_delete_op_puts_its_argument_through_the_written_number_rule(seen):
 
 
 # ---------------------------------------------------------------------------
-# 3. Two number rules
+# 3. Two whole-number rules, one decimal rule
 # ---------------------------------------------------------------------------
 
 
@@ -652,9 +653,9 @@ def _own_functions() -> Dict[str, Callable[..., object]]:
     }
 
 
-def test_the_shared_module_has_two_number_rules():
+def test_the_shared_module_has_two_whole_number_rules_and_one_decimal_rule():
     named = {name for name in _own_functions() if "number" in name}
-    assert named == {"number", "stored_number", "number_or_span"}
+    assert named == {"number", "stored_number", "number_or_span", "decimal_number"}
 
 
 # Every function of the shared module that reads digits -> what it reads, and through what.
@@ -667,6 +668,8 @@ DIGIT_READERS: Dict[str, str] = {
     "port_or_range": "`_PLAIN_DECIMAL` tells two numbers from a service name; each number goes through `number`",
     "seconds_or_units": "a count before a time unit is `_PLAIN_DECIMAL` (via `_TIME_PART`); bare seconds go through `number`",
     "address_or_prefix": "prefix length: `_PREFIX_LENGTH`, a plain decimal of three digits at most; the address library bounds it",
+    "host_address": "prefix length: `_PREFIX_LENGTH`; the address library bounds it",
+    "decimal_number": "the rule of a `--float` leaf: digits with an optional fraction (`_DECIMAL`), compared as a float",
     "address_or_range": "`int()` of two parsed addresses, to order them: no digits of the value are read",
     "vrf_name": "`isdecimal` of the first character: a name must not start with a digit",
     "iso_date": "a `YYYY-MM-DD` date: fixed-width fields, padded by the format",

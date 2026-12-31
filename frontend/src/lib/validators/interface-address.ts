@@ -60,7 +60,7 @@ export function isInterfaceAddress(value: string): boolean {
  * address, or the address of a host with its prefix length. An IPv4 network address below /31 is
  * refused, and so is an IPv6 one below /127 unless `ipv6Networks` (1.5 takes it); `::/0` always is.
  */
-export function isHostAddress(value: string, ipv6Networks: boolean): boolean {
+export function isVirtualAddress(value: string, ipv6Networks: boolean): boolean {
   if (isIPv4WithLength(value)) return /\/3[12]$/.test(value) || !isIPv4Prefix(value);
   if (!isIPv6WithLength(value)) return isIPAddress(value);
   const net = ipv6Network(value);

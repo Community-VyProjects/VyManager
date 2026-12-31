@@ -299,6 +299,19 @@ describe("vrrpGroupSaveOps", () => {
     assert.equal(group({ health_check: { ...health_check, ping: " 2001:db8::9 " } }), null);
   });
 
+  it("asks for the address of a row that has only an interface, and drops an empty row", () => {
+    const group = (over: Partial<ReturnType<typeof vrrpGroupDraft>>) => ({ ...vrrpGroupDraft(GROUP), ...over });
+    const problem = (over: Parameters<typeof group>[0]) => vrrpGroupProblem(GROUP, group(over), [], [], RANGES);
+    const missing = { problem: "addressMissing", params: { iface: "eth3" } };
+    assert.deepEqual(problem({ addresses: [...vrrpGroupDraft(GROUP).addresses, { address: " ", interface: "eth3" }] }), missing);
+    assert.deepEqual(problem({ excluded_addresses: [{ address: "", interface: "eth3" }] }), missing);
+    const padded = { excluded_addresses: [{ address: " 192.0.2.9/24 ", interface: " eth3 " }, { address: "  ", interface: "" }] };
+    assert.equal(problem(padded), null);
+    assert.deepEqual(vrrpGroupSaveOps(GROUP, group(padded), V15), [
+      { op: "set_vrrp_group_excluded_address_interface", value: "192.0.2.9/24|eth3" },
+    ]);
+  });
+
   it("takes one address family for the virtual, peer and hello source addresses, not for the excluded ones", () => {
     const row = (address: string) => ({ address, interface: "" });
     const group = (over: Partial<ReturnType<typeof vrrpGroupDraft>>) =>

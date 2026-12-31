@@ -180,7 +180,7 @@ async def batch_configure(http_request: Request, request: BatchRequest):
             call_item_batch_op(batch, op.op, request.item_name, op.value)
     except ValueError as e:
         # A leaf this version does not have (1.5-only VRRP leaves on 1.4), or a
-        # value the lab validator of its leaf refuses.
+        # value its leaf does not take.
         raise HTTPException(status_code=400, detail=str(e))
 
     if batch.is_empty():

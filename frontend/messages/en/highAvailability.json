@@ -139,6 +139,7 @@
     "vridRequired": "VRID is required",
     "interfaceRequired": "Interface is required",
     "addressRequired": "At least one virtual IP address is required",
+    "addressMissing": "The row with interface {iface} needs an IP address",
     "addressInvalid": "{address} is not the IPv4 or IPv6 address of a host, with or without a prefix length",
     "duplicateAddress": "Address {address} is listed twice",
     "peerAddressInvalid": "Peer address {address} is not an IPv4 or IPv6 address",

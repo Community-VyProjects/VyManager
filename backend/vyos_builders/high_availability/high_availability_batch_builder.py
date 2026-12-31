@@ -5,7 +5,8 @@ the object the batch request names (a VRRP group, sync group, or virtual
 server). Global ops name it ``_name`` and ignore it.
 
 Version differences live on the mapper subclass: VRRP ``health-check
-timeout`` and ``vrrp snmp trap`` exist only on 1.5.
+timeout`` and ``vrrp snmp trap`` exist only on 1.5, and only 1.5 takes an IPv6
+network address as a virtual address.
 """
 
 from typing import Any, Dict, List, cast

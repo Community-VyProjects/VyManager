@@ -14,7 +14,7 @@ import type {
 } from "./high-availability";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isLimitedText } from "../validators/config-value";
-import { isHostAddress } from "../validators/interface-address";
+import { isVirtualAddress } from "../validators/interface-address";
 import { canonicalAddress, canonicalPrefix, isFamilyAddress, isIPAddress } from "../validators/ip-address";
 import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { saveIssue, type SaveIssue } from "../save-issue";
@@ -357,6 +357,7 @@ export type VrrpGroupProblemKey =
   | "vridRequired"
   | "interfaceRequired"
   | "addressRequired"
+  | "addressMissing"
   | "addressInvalid"
   | "duplicateAddress"
   | "peerAddressInvalid"
@@ -373,10 +374,12 @@ export type VrrpGroupProblemKey =
  * group's virtual, peer and hello source addresses; an excluded address may be of the other.
  */
 function groupAddressProblem(next: VrrpGroupDraft, ipv6Networks: boolean): SaveIssue<VrrpGroupProblemKey> | null {
+  const unaddressed = [...next.addresses, ...next.excluded_addresses].find((item) => item.interface && !item.address);
+  if (unaddressed) return saveIssue("addressMissing", { iface: unaddressed.interface });
   const addresses = texts(next.addresses.map((item) => item.address));
   if (addresses.length === 0) return saveIssue("addressRequired");
   for (const list of [addresses, texts(next.excluded_addresses.map((item) => item.address))]) {
-    const invalid = list.find((address) => !isHostAddress(address, ipv6Networks));
+    const invalid = list.find((address) => !isVirtualAddress(address, ipv6Networks));
     if (invalid) return saveIssue("addressInvalid", { address: invalid });
     const repeated = firstDuplicate(list, canonicalPrefix);
     if (repeated) return saveIssue("duplicateAddress", { address: repeated });

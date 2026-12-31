@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isHostAddress, ipv6Network, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "./interface-address";
+import { isVirtualAddress, ipv6Network, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "./interface-address";
 
 // `/usr/libexec/vyos/validators/interface-address` on the 1.5 lab: true = exit 0 (accepted).
 const LAB: [string, boolean][] = [
@@ -85,21 +85,21 @@ describe("ipv6NetworkBelowHostRoute", () => {
   });
 });
 
-describe("isHostAddress", () => {
+describe("isVirtualAddress", () => {
   // As the lab `ip-address` and `ip-host` validators answer on 1.4 and 1.5.
   it("takes an address, or the address of a host with its prefix length, on both versions", () => {
     for (const ok of [
       "192.0.2.1", "192.0.2.1/24", "192.0.2.255/24", "192.0.2.0/31", "192.0.2.0/32", "192.0.2.1/0", "0.0.0.1/8",
       "2001:db8::1", "2001:DB8::1/64", "2001:db8::/127", "2001:db8::/128", "2001:db8::1/0", "fe80::1/64",
     ]) {
-      for (const ipv6Networks of [false, true]) assert.equal(isHostAddress(ok, ipv6Networks), true, ok);
+      for (const ipv6Networks of [false, true]) assert.equal(isVirtualAddress(ok, ipv6Networks), true, ok);
     }
   });
 
   it("takes an IPv6 network address only where the device does", () => {
     for (const net of ["2001:db8::/64", "2001:db8::/126", "::/1"]) {
-      assert.equal(isHostAddress(net, true), true, net);
-      assert.equal(isHostAddress(net, false), false, net);
+      assert.equal(isVirtualAddress(net, true), true, net);
+      assert.equal(isVirtualAddress(net, false), false, net);
     }
   });
 
@@ -108,7 +108,7 @@ describe("isHostAddress", () => {
       "", "host", "192.0.2", "192.0.2.0/24", "0.0.0.0/0", "::/0", "192.0.2.1/33", "192.0.2.1/024", "192.0.2.1/", "192.0.2.1/24/1",
       "192.0.02.1", "2001:db8::1/129", "2001:db8::1/064", "fe80::1%eth0", "::ffff:1.2.3.4", "192.0.2.1 ",
     ]) {
-      for (const ipv6Networks of [false, true]) assert.equal(isHostAddress(bad, ipv6Networks), false, bad);
+      for (const ipv6Networks of [false, true]) assert.equal(isVirtualAddress(bad, ipv6Networks), false, bad);
     }
   });
 });

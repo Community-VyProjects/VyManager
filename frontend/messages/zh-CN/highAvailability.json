@@ -139,6 +139,7 @@
     "vridRequired": "VRID 为必填项",
     "interfaceRequired": "接口为必填项",
     "addressRequired": "至少需要一个虚拟 IP 地址",
+    "addressMissing": "接口为 {iface} 的行需要 IP 地址",
     "addressInvalid": "{address} 不是主机的 IPv4 或 IPv6 地址（可带前缀长度）",
     "duplicateAddress": "地址 {address} 重复",
     "peerAddressInvalid": "对等体地址 {address} 不是 IPv4 或 IPv6 地址",
