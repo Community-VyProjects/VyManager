@@ -193,7 +193,7 @@ async def rip_batch_configure(http_request: Request, body: RipBatchRequest):
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as e:
-            # The mapper raises ValueError for a value it refuses or a leaf this version lacks.
+            # The builder and mapper raise ValueError for a value the lab refuses or a leaf this version lacks.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)

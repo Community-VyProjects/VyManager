@@ -1,9 +1,9 @@
 """RIP Protocol Command Mapper.
 
 The command tree is the same on VyOS 1.4 and 1.5 except ``redistribute nhrp``,
-which only 1.5 has (``rip_versions/v1_5.py``).
+which only 1.5 has. 1.5 also commits a smaller timer (``rip_versions/v1_5.py``).
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name, supported
 
@@ -18,7 +18,13 @@ RANGES: Dict[str, Dict[str, int]] = {
     # timers update, timeout and garbage-collection (seconds)
     "timer": {"min": 5, "max": 2147483647},
     "md5_key_id": {"min": 1, "max": 255},
+    # The number of an access list: distribute-list access-list in/out and network-distance <net> access-list.
+    "access_list": {"min": 0, "max": 4294967295},
 }
+# version and interface <if> send/receive version
+RIP_VERSIONS: Tuple[str, ...] = ("1", "2")
+# interface <if> authentication passwords; the lab regex counts bytes.
+PASSWORD_MAX_BYTES = 16
 
 
 class RipMapper(BaseFeatureMapper):
