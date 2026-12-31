@@ -142,6 +142,19 @@ describe("isDisconnectError", () => {
     assert.equal(isDisconnectError({ message: "Internal Server Error" }), true);
   });
 
+  it("treats a gateway's error page as a drop", () => {
+    for (const status of [502, 503, 504]) {
+      assert.equal(isDisconnectError({ message: `Server returned an error page (${status})`, status }), true);
+    }
+    assert.equal(isDisconnectError({ message: "Server returned an error page (500)", status: 500 }), false);
+  });
+
+  it("treats a failure the backend gave a text for as an answer", () => {
+    for (const [status, detail] of [[500, "Internal server error"], [502, "GraphQL request failed"]] as const) {
+      assert.equal(isDisconnectError({ message: detail, status, details: { detail } }), false);
+    }
+  });
+
   it("treats a failed fetch as a drop, and a refusal or a failure without a text as none", () => {
     assert.equal(isDisconnectError(new Error("Failed to fetch")), true);
     assert.equal(isDisconnectError({ message: "Commit failed" }), false);
@@ -162,31 +175,23 @@ describe("stackRestartOrder", () => {
 });
 
 describe("backendIsReachable", () => {
-  it("treats 500 proxy failures as down", async () => {
-    const fetcher = async () => ({
-      status: 500,
-      json: async () => ({ error: "Failed to proxy request to backend" }),
-    });
-    assert.equal(await backendIsReachable(fetcher), false);
+  it("treats a 500 as down: the proxy has no backend, or the backend no database", async () => {
+    assert.equal(await backendIsReachable(async () => ({ status: 500 })), false);
   });
 
   it("treats 401 as up (backend answered)", async () => {
-    const fetcher = async () => ({
-      status: 401,
-      json: async () => ({ detail: "Authentication required" }),
-    });
-    assert.equal(await backendIsReachable(fetcher), true);
+    assert.equal(await backendIsReachable(async () => ({ status: 401 })), true);
   });
 });
 
 describe("uiIsReachable", () => {
   it("treats 500 as down", async () => {
-    const fetcher = async () => ({ status: 500, json: async () => ({}) });
+    const fetcher = async () => ({ status: 500 });
     assert.equal(await uiIsReachable(fetcher), false);
   });
 
   it("treats 200 as up", async () => {
-    const fetcher = async () => ({ status: 200, json: async () => ({}) });
+    const fetcher = async () => ({ status: 200 });
     assert.equal(await uiIsReachable(fetcher), true);
   });
 });
@@ -199,7 +204,7 @@ describe("waitForBackend", () => {
       if (n < 3) {
         throw new Error("fetch failed");
       }
-      return { status: 200, json: async () => ({}) };
+      return { status: 200 };
     };
     const ok = await waitForBackend({
       fetcher,
@@ -217,7 +222,7 @@ describe("waitForUi", () => {
     let n = 0;
     const fetcher = async () => {
       n += 1;
-      return { status: n < 2 ? 500 : 200, json: async () => ({}) };
+      return { status: n < 2 ? 500 : 200 };
     };
     const ok = await waitForUi({
       fetcher,

@@ -22,6 +22,10 @@ from ..base import VersionedNodeMapper
 
 BASE = ["container"]
 
+# Aliases of ``running_image_query``, each the name of its op.
+CONTAINERS_ALIAS = "ShowContainerContainer"
+IMAGES_ALIAS = "ShowImageContainer"
+
 # The lab tag regex is [-a-zA-Z0-9]+. A leading hyphen would read as an option
 # where the name is a command argument, and 63 is the longest DNS label.
 _CONTAINER_NAME = re.compile(r"[a-zA-Z0-9][-a-zA-Z0-9]{0,62}")
@@ -205,6 +209,14 @@ class ContainerMapper(VersionedNodeMapper):
 
     def restart_mutation(self) -> GraphQLMutation:
         return _mutation("RestartContainer", null_result_failed=True)
+
+    def running_image_query(self) -> str:
+        """The containers with the image id each runs, and the images on the device, in one POST.
+
+        ``$key`` is the API key, sent as a variable.
+        """
+        fields = [op_field(alias, alias, KEY_VARIABLE, op_error=True) for alias in (CONTAINERS_ALIAS, IMAGES_ALIAS)]
+        return "query ($key: String) { " + " ".join(fields) + " }"
 
     # ========================================================================
     # Top-level delete

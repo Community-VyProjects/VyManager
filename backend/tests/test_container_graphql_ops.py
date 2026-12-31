@@ -441,3 +441,106 @@ def test_invalid_image_ref_detail_names_the_image(monkeypatch):
         assert resp.status_code == 400, resp.text
         assert resp.json()["detail"] == container_mod._INVALID_IMAGE_REF
     assert _FakeAsyncClient.last_url is None
+
+
+RUNNING = "/vyos/container/image/running"
+RUNNING_QUERY = "query ($key: String) { " + " ".join(
+    f"{op}: {op}(data: {{key: $key}}) {{ success errors op_mode_error {{ name message }} data {{ result }} }}"
+    for op in ("ShowContainerContainer", "ShowImageContainer")
+) + " }"
+
+
+def _running_body(containers, images):
+    """The two reads as both labs answer them (keys in the form VyOS gives them)."""
+    return {"data": {
+        op: {"success": True, "errors": None, "op_mode_error": None, "data": {"result": rows}}
+        for op, rows in (("ShowContainerContainer", containers), ("ShowImageContainer", images))
+    }}
+
+
+def _container(**fields):
+    return {"id": "c1", "names": ["web"], "image": "docker.io/library/nginx:1.27", "image_id": "i1",
+            "state": "running", **fields}
+
+
+def _image(image_id, name="docker.io/library/nginx:1.27"):
+    return {"id": image_id, "names": [name], "repo_digests": [f"docker.io/library/nginx@sha256:{image_id}"]}
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_running_image_reads_containers_and_images_in_one_post(monkeypatch, version):
+    monkeypatch.setattr(_FakeService, "get_version", lambda self: version)
+    client = _build_client(monkeypatch, _running_body([_container()], [_image("i1")]))
+    resp = client.get(RUNNING, params={"container_name": "web"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"running": True, "container_id": "c1", "up_to_date": True}
+    assert _FakeAsyncClient.last_json == {"query": RUNNING_QUERY, "variables": {"key": "test-api-key"}}
+    assert _FakeAsyncClient.last_timeout == 60.0
+
+
+@pytest.mark.parametrize("containers, images, expected", [
+    # The pull moved the tag to another image; the old one stays, without a name.
+    ([_container()], [_image("i2"), {"id": "i1", "names": None, "repo_digests": None}], (True, "c1", False)),
+    ([_container()], [], (True, "c1", False)),
+    # Another tag of the same image, and a container pinned by digest.
+    ([_container()], [_image("i1", "docker.io/library/nginx:latest"), _image("i2")], (True, "c1", False)),
+    ([_container(image="docker.io/library/nginx@sha256:i1")], [_image("i1")], (True, "c1", True)),
+    ([_container(state="exited")], [_image("i1")], (False, "c1", True)),
+    ([_container(names=["web2"])], [_image("i1")], (False, None, False)),
+    ([], [_image("i1")], (False, None, False)),
+])
+def test_running_image_compares_the_image_ids(monkeypatch, containers, images, expected):
+    client = _build_client(monkeypatch, _running_body(containers, images))
+    resp = client.get(RUNNING, params={"container_name": "web"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == dict(zip(("running", "container_id", "up_to_date"), expected))
+
+
+@pytest.mark.parametrize("op", ["ShowContainerContainer", "ShowImageContainer"])
+@pytest.mark.parametrize("node, detail", [
+    ({"success": False, "errors": ["T-err"], "data": None}, "T-err"),
+    (None, "Failed to read the image the container runs"),
+])
+def test_running_image_failed_read_is_502(monkeypatch, op, node, detail):
+    """A failed read is not a container that does not run."""
+    body = _running_body([_container()], [_image("i1")])
+    body["data"][op] = node
+    client = _build_client(monkeypatch, body)
+    resp = client.get(RUNNING, params={"container_name": "web"})
+    assert resp.status_code == 502, resp.text
+    assert resp.json()["detail"] == detail
+
+
+def test_running_image_transport_error_is_502(monkeypatch):
+    client = _build_client(monkeypatch, {"errors": [{"message": "T-schema"}]})
+    resp = client.get(RUNNING, params={"container_name": "web"})
+    assert resp.status_code == 502, resp.text
+    assert resp.json()["detail"] == "T-schema"
+
+
+def test_a_timeout_is_a_failed_command_or_a_504(monkeypatch):
+    client = _build_client(monkeypatch, {})
+
+    async def slow(self, *_args, **_kwargs):
+        raise container_mod.httpx.ReadTimeout("T-slow")
+
+    monkeypatch.setattr(_FakeAsyncClient, "post", slow)
+    resp = client.post("/vyos/container/restart", json={"container_name": "web"})
+    assert resp.json() == {"success": False, "output": None, "error": "Command timed out"}
+    resp = client.get(RUNNING, params={"container_name": "web"})
+    assert resp.status_code == 504, resp.text
+    assert resp.json()["detail"] == "Failed to read the image the container runs"
+
+
+def test_running_image_refuses_a_bad_name_and_needs_only_read(monkeypatch):
+    client = _build_client(monkeypatch, {})
+    asked = []
+
+    async def read(_req, feature):
+        asked.append(feature)
+
+    monkeypatch.setattr(container_mod, "require_read_permission", read)
+    resp = client.get(RUNNING, params={"container_name": "web;id"})
+    assert resp.status_code == 400, resp.text
+    assert _FakeAsyncClient.last_url is None
+    assert asked == [container_mod.FeatureGroup.CONTAINER]

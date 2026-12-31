@@ -36,7 +36,8 @@ import {
 import { removableVolumeDirs, VOLUME_BASE } from "@/lib/api/container-save-ops";
 import { APP_CATALOG } from "@/lib/apps-catalog";
 import { isProtectedStackContainer } from "@/lib/appliance";
-import { caughtMessage, isDisconnectError, stackRestartOrder, waitForBackend, waitForUi } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
+import { FRONTEND, restartStack } from "@/lib/stack-restart";
 import { useSessionStore } from "@/store/session-store";
 import { Loads } from "@/lib/overlapping-reads";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -185,86 +186,38 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
     }
   };
 
-  const updateStack = () => {
-    void (async () => {
-      const lines: string[] = [];
-      const show = (loading: boolean, extra?: { success?: boolean | null; error?: string | null }) => {
-        setSsh({
-          open: true,
-          title: t("tab.updateVyManager"),
-          loading,
-          success: extra?.success ?? (loading ? null : true),
-          output: lines.join("\n") || null,
-          error: extra?.error ?? null,
-          busyLabel: t("tab.updateInProgress"),
-        });
-      };
-      show(true);
-      try {
-        for (const c of stackContainers) {
-          lines.push(t("tab.pulling", { name: c.name }));
-          show(true);
-          const pulled = await containerService.updateImage(c.name);
-          if (!pulled.success) {
-            show(false, { success: false, error: pulled.error || t("tab.pullFailed", { name: c.name }) });
-            return;
-          }
-          lines[lines.length - 1] = t("tab.pulled", { name: c.name });
-          show(true);
-        }
-
-        const restartOrder = [...stackContainers].sort(
-          (a, b) => stackRestartOrder(a.name) - stackRestartOrder(b.name),
-        );
-        for (const c of restartOrder) {
-          lines.push(t("tab.restarting", { name: c.name }));
-          show(true);
-          try {
-            const restarted = await containerService.restartContainer(c.name);
-            if (!restarted.success && !isDisconnectError({ message: restarted.error || "" })) {
-              show(false, { success: false, error: restarted.error || t("tab.restartFailed", { name: c.name }) });
-              return;
-            }
-          } catch (err: unknown) {
-            if (!isDisconnectError(err)) throw err;
-          }
-          if (c.name !== "vymanager-frontend") {
-            lines.push(t("tab.waitingApi"));
-            show(true);
-            const up = await waitForBackend();
-            lines[lines.length - 1] = up ? t("tab.apiBack") : t("tab.apiNotAnswering");
-            show(true);
-          } else {
-            lines.push(t("tab.waitingUi"));
-            show(true);
-            const up = await waitForUi();
-            lines[lines.length - 1] = up ? t("tab.uiBack") : t("tab.uiNotAnswering");
-            show(true);
-            if (!up) {
-              show(false, { success: true });
-              return;
-            }
-          }
-        }
-        lines.push(t("tab.reloading"));
-        show(true);
-        window.location.reload();
-      } catch (err: unknown) {
-        if (isDisconnectError(err)) {
-          lines.push(t("tab.waitingUi"));
-          show(true);
-          const up = await waitForUi();
-          if (up) {
-            window.location.reload();
-            return;
-          }
-          lines.push(t("tab.refreshSoon"));
-          show(false, { success: true });
-          return;
-        }
-        show(false, { success: false, error: caughtMessage(err, t("sshOutput.failed")) });
-      }
-    })();
+  /** Restarts containers of the stack, with `pull` onto freshly pulled images; stops at the first that did not restart. */
+  const runStack = async (title: string, names: string[], pull: boolean) => {
+    const lines: string[] = [];
+    const show = (state: Pick<SshState, "loading" | "success" | "error">) =>
+      setSsh({ open: true, title, output: lines.join("\n") || null, busyLabel: pull ? t("tab.updateInProgress") : undefined, ...state });
+    show({ loading: true, success: null });
+    const result = await restartStack(
+      names,
+      pull,
+      {
+        pull: (name) => containerService.updateImage(name),
+        restart: (name) => containerService.restartContainer(name),
+        runningImage: (name) => containerService.getRunningImage(name),
+      },
+      (step, name, replaces) => {
+        if (replaces) lines.pop();
+        lines.push(t(`tab.${step}`, { name }));
+        show({ loading: true, success: null });
+      },
+    );
+    if (!result.ok) {
+      show({ loading: false, success: false, error: result.error || t(`tab.${result.failed}`, { name: result.name }) });
+      return;
+    }
+    if (names.includes(FRONTEND)) {
+      lines.push(t("tab.reloading"));
+      show({ loading: true, success: null });
+      window.location.reload();
+      return;
+    }
+    show({ loading: false, success: true });
+    void onReload();
   };
 
   /** The output dialog shows how the action went, so the confirm closes as soon as it starts. */
@@ -272,13 +225,17 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
     if (!hasWritePermission) return;
     const start =
       action.kind === "restart"
-        ? () => void runSsh(t("tab.restartTitle", { name: action.name }), () => containerService.restartContainer(action.name))
+        ? () => {
+            const title = t("tab.restartTitle", { name: action.name });
+            if (isProtectedStackContainer(appliance, action.name)) void runStack(title, [action.name], false);
+            else void runSsh(title, () => containerService.restartContainer(action.name));
+          }
         : action.kind === "deleteImage"
           ? () => {
               if (isProtectedStackContainer(appliance, action.name)) throw new Error(t("tab.stackProtected"));
               void runSsh(tr("images.deleteImageTitle", { image: action.image }), () => containerService.deleteImage(action.name));
             }
-          : updateStack;
+          : () => void runStack(t("tab.updateVyManager"), stackContainers.map((c) => c.name), true);
     setConfirmSubject(
       action.kind === "updateStack"
         ? null

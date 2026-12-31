@@ -342,6 +342,7 @@ def test_batch_empty_is_500(client):
     ("get", "/vyos/container/config", None),
     ("post", "/vyos/container/batch", {"operations": []}),
     ("get", "/vyos/container/images", None),
+    ("get", "/vyos/container/image/running?container_name=web", None),
     ("post", "/vyos/container/log", {"container_name": "web"}),
 ])
 def test_session_400_passes_through(client, monkeypatch, method, path, body):
@@ -358,6 +359,7 @@ def test_session_400_passes_through(client, monkeypatch, method, path, body):
     ("get", "/vyos/container/capabilities", None),
     ("get", "/vyos/container/config", None),
     ("get", "/vyos/container/images", None),
+    ("get", "/vyos/container/image/running?container_name=web", None),
     ("post", "/vyos/container/log", {"container_name": "web"}),
 ])
 def test_unexpected_error_is_500(client, monkeypatch, method, path, body):

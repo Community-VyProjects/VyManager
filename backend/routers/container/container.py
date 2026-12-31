@@ -13,6 +13,7 @@ Endpoints:
   POST /vyos/container/image/delete     — remove a container's image via GraphQL
   POST /vyos/container/image/update     — re-pull a container's configured image via GraphQL
   POST /vyos/container/restart          — restart container via GraphQL
+  GET  /vyos/container/image/running    — whether a container runs the image its tag points at now
   GET  /vyos/container/images           — images pulled on the device
   POST /vyos/container/log              — container log output
   GET/POST /vyos/container/base-dir     — check or create /config/containers (SSH)
@@ -40,7 +41,7 @@ import appliance_mode
 from gql_show import gql_errors, gql_result, gql_succeeded
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.container.container import ContainerMapper, GraphQLMutation
+from vyos_mappers.container.container import CONTAINERS_ALIAS, IMAGES_ALIAS, ContainerMapper, GraphQLMutation
 from vyos_builders.container import ContainerBatchBuilder
 from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from middleware.session import add_instance_identity
@@ -284,6 +285,14 @@ class ContainerSSHResponse(BaseModel):
     error: Optional[str] = None
 
 
+class ContainerRunningImageResponse(BaseModel):
+    running: bool = False
+    # A restart starts a new container, so another id proves that it happened.
+    container_id: Optional[str] = None
+    # The container runs the image that its reference points at now, not one an earlier pull left.
+    up_to_date: bool = False
+
+
 class ContainerImagesResponse(BaseModel):
     images: List[str] = []
 
@@ -387,6 +396,54 @@ def _json_object(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+async def _post_container_gql(
+    service: Any, label: str, document: str, variables: Dict[str, str], timeout: int
+) -> Dict[str, Any]:
+    """POST one container document to the VyOS GraphQL API; the body as a JSON object, 502 for any other answer.
+
+    The API key and the other variables are never written into the document.
+    A timeout is left to the caller (httpx.TimeoutException).
+    """
+    api_key = str(service.config.apikey)
+    url = (
+        f"{service.config.protocol}://{service.config.hostname}"
+        f":{service.config.port}/graphql"
+    )
+    try:
+        async with httpx.AsyncClient(verify=service.config.verify, timeout=float(timeout)) as client:
+            resp = await client.post(
+                url,
+                json={"query": document, "variables": {"key": api_key, **variables}},
+                auth=("vyos", api_key),
+            )
+    except httpx.TimeoutException:
+        raise
+    except httpx.HTTPError as exc:
+        logger.warning("Container GraphQL %s request failed: %s", label, exc)
+        raise HTTPException(status_code=502, detail="GraphQL request failed")
+
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"GraphQL HTTP error {resp.status_code}")
+
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        logger.warning("Container GraphQL %s returned a body that is not a JSON object", label)
+        raise HTTPException(status_code=502, detail="GraphQL response is not a JSON object")
+    return body
+
+
+def _transport_errors(body: Dict[str, Any]) -> str:
+    """The text of transport-level GraphQL errors (bad query, schema mismatch); "" when there are none."""
+    errors = body.get("errors")
+    if not errors:
+        return ""
+    lines = errors if isinstance(errors, list) else [errors]
+    return "; ".join(str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in lines) or "GraphQL error"
+
+
 async def _run_container_gql_command(
     request: Request,
     service: Any,
@@ -399,8 +456,6 @@ async def _run_container_gql_command(
 
     name is a container name (restart) or an image reference (the image
     operations), which the route has checked.
-    The API key and the name are sent as GraphQL variables, so neither is
-    written into the mutation text.
     """
     # --- Session / credential checks (SSH key still required) ---
     user = getattr(request.state, "user", None)
@@ -409,43 +464,14 @@ async def _run_container_gql_command(
 
     await _require_ssh_key_configured(request)
 
-    api_key = str(service.config.apikey)
-    url = (
-        f"{service.config.protocol}://{service.config.hostname}"
-        f":{service.config.port}/graphql"
-    )
     field = mutation.field
-
     try:
-        async with httpx.AsyncClient(verify=service.config.verify, timeout=float(timeout)) as client:
-            resp = await client.post(
-                url,
-                json={"query": mutation.document, "variables": {"key": api_key, "name": name}},
-                auth=("vyos", api_key),
-            )
+        body = await _post_container_gql(service, field, mutation.document, {"name": name}, timeout)
     except httpx.TimeoutException:
         return ContainerSSHResponse(success=False, error="Command timed out")
-    except httpx.HTTPError as exc:
-        logger.warning("Container GraphQL %s request failed: %s", field, exc)
-        raise HTTPException(status_code=502, detail="GraphQL request failed")
-
-    if resp.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"GraphQL HTTP error {resp.status_code}")
-
-    try:
-        body = resp.json()
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
-        logger.warning("Container GraphQL %s returned a body that is not a JSON object", field)
-        raise HTTPException(status_code=502, detail="GraphQL response is not a JSON object")
-    if body.get("errors"):
-        # Transport-level GraphQL errors (bad query, schema mismatch).
-        errors_list = body["errors"] if isinstance(body["errors"], list) else [body["errors"]]
-        message = "; ".join(
-            str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in errors_list
-        )
-        return ContainerSSHResponse(success=False, error=message or "GraphQL error")
+    refused = _transport_errors(body)
+    if refused:
+        return ContainerSSHResponse(success=False, error=refused)
 
     data = _json_object(body.get("data"))
     result = gql_result(data, field)
@@ -860,9 +886,10 @@ async def container_restart(request: Request, body: ContainerImageRequest):
 
 
 # ============================================================================
-# Show Endpoints — read-only device queries via pyvyos (no SSH required)
+# Show Endpoints — read-only device queries (no SSH required)
 # ============================================================================
 
+_RUNNING_IMAGE_FAILED = "Failed to read the image the container runs"
 _IMAGES_SHOW_FAILED = "Failed to list container images"
 _LOG_SHOW_FAILED = "Failed to retrieve container log"
 
@@ -885,6 +912,68 @@ async def _show_output(service: Any, path: List[str], detail: str) -> str:
         )
         raise HTTPException(status_code=502, detail=response.error or detail)
     return response.result if isinstance(response.result, str) else ""
+
+
+def _rows(data: Dict[str, Any], alias: str) -> List[Dict[str, Any]]:
+    """The rows one op of ``running_image_query`` answered; 502 when that read failed."""
+    result = gql_result(data, alias)
+    if not isinstance(result, list):
+        raise HTTPException(status_code=502, detail=gql_errors(data, alias) or _RUNNING_IMAGE_FAILED)
+    return [row for row in result if isinstance(row, dict)]
+
+
+def _running_image(
+    containers: List[Dict[str, Any]], images: List[Dict[str, Any]], container_name: str
+) -> ContainerRunningImageResponse:
+    """Whether a container runs, and runs the image its reference points at now.
+
+    Podman keeps the image id and the full reference a container was started
+    with. A pull moves the reference to another id, which the container takes
+    only when it starts again.
+    """
+    entry = next((c for c in containers if container_name in (c.get("names") or [])), None)
+    if entry is None:
+        return ContainerRunningImageResponse()
+    reference = entry.get("image")
+    pulled = {
+        image.get("id")
+        for image in images
+        if reference in [*(image.get("names") or []), *(image.get("repo_digests") or [])]
+    }
+    return ContainerRunningImageResponse(
+        running=entry.get("state") == "running",
+        container_id=entry.get("id"),
+        up_to_date=entry.get("image_id") in pulled,
+    )
+
+
+@router.get("/image/running", response_model=ContainerRunningImageResponse)
+async def get_container_running_image(http_request: Request, container_name: str):
+    """Return whether a container runs the image that was pulled last.
+
+    A restart that did not happen leaves the container on its old image, and
+    the restart of VyManager's own backend cannot answer for itself.
+    """
+    await require_read_permission(http_request, FeatureGroup.CONTAINER)
+    try:
+        service = get_session_vyos_service(http_request)
+        mapper = _container_mapper(service)
+        _require_container_name(mapper, container_name)
+        body = await _post_container_gql(
+            service, CONTAINERS_ALIAS, mapper.running_image_query(), {}, _GQL_QUICK_TIMEOUT
+        )
+        refused = _transport_errors(body)
+        if refused:
+            raise HTTPException(status_code=502, detail=refused)
+        data = _json_object(body.get("data"))
+        return _running_image(_rows(data, CONTAINERS_ALIAS), _rows(data, IMAGES_ALIAS), container_name)
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail=_RUNNING_IMAGE_FAILED)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in get_container_running_image")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/images", response_model=ContainerImagesResponse)

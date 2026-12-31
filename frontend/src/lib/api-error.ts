@@ -65,8 +65,16 @@ export function throwIfFailed<T extends { success: boolean; error?: string | nul
   return result;
 }
 
-/** Whether the connection dropped, read from the API client's own English text. */
+/** What a reverse proxy in front of the UI answers while the UI restarts. */
+const GATEWAY_STATUSES = new Set<unknown>([502, 503, 504]);
+
+/**
+ * Whether the answer was lost, so what was asked may have been done: read from the API client's own
+ * English text or a gateway's status. A failure the backend gave a text for is an answer.
+ */
 export function isDisconnectError(err: unknown): boolean {
+  if (answeredMessage(err, "")) return false;
+  if (err && typeof err === "object" && GATEWAY_STATUSES.has((err as { status?: unknown }).status)) return true;
   const said = err && typeof err === "object" ? (err as { message?: unknown }).message : null;
   const message = typeof said === "string" ? said.toLowerCase() : "";
   return (
@@ -90,7 +98,7 @@ export function stackRestartOrder(name: string): number {
 type FetchLike = (
   input: string,
   init?: { credentials?: RequestCredentials; method?: string; redirect?: RequestRedirect },
-) => Promise<{ status: number; json: () => Promise<unknown> }>;
+) => Promise<{ status: number }>;
 
 type WaitOpts = {
   timeoutMs?: number;
@@ -115,28 +123,22 @@ export async function waitUntil(
   return probe();
 }
 
-export async function backendIsReachable(fetcher: FetchLike = fetch): Promise<boolean> {
+async function answers(fetcher: FetchLike, url: string): Promise<boolean> {
   try {
-    const res = await fetcher("/api/session/onboarding-status", { credentials: "include" });
-    if (res.status !== 500) return true;
-    const body = await res.json().catch(() => null);
-    const error =
-      body && typeof body === "object" && "error" in body
-        ? String((body as { error: unknown }).error)
-        : "";
-    return !error.toLowerCase().includes("failed to proxy request to backend");
+    const res = await fetcher(url, { method: "GET", credentials: "include" });
+    return res.status > 0 && res.status < 500;
   } catch {
     return false;
   }
 }
 
+/** The backend answers and reaches its database: the answer is read from it, and is a 500 without it. */
+export async function backendIsReachable(fetcher: FetchLike = fetch): Promise<boolean> {
+  return answers(fetcher, "/api/session/onboarding-status");
+}
+
 export async function uiIsReachable(fetcher: FetchLike = fetch): Promise<boolean> {
-  try {
-    const res = await fetcher("/", { method: "GET", credentials: "include" });
-    return res.status > 0 && res.status < 500;
-  } catch {
-    return false;
-  }
+  return answers(fetcher, "/");
 }
 
 export async function waitForBackend(
