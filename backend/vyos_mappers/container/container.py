@@ -9,11 +9,12 @@ Shared ``container`` commands for VyOS 1.4 and 1.5:
 The 1.5-only leaves (allow-host-cgroups, health-check, log-driver,
 stop-timeout, tmpfs, network <net> mac, network gateway/mtu/type, registry
 insecure/mirror) live on the 1.5 subclass in ``container_versions``. The
-op-mode show paths and the GraphQL mutation documents the router sends are
+op-mode show paths, GraphQL documents and shell commands the router sends are
 here too.
 """
 
 import re
+import shlex
 from typing import Any, Dict, List, NamedTuple, Tuple
 
 from gql_show import KEY_VARIABLE, Variable, op_field
@@ -21,6 +22,13 @@ from gql_show import KEY_VARIABLE, Variable, op_field
 from ..base import VersionedNodeMapper
 
 BASE = ["container"]
+
+# Where the volumes of the containers are kept on the router.
+VOLUME_BASE = "/config/containers"
+
+# Aliases of ``running_image_query``, each the name of its op.
+CONTAINERS_ALIAS = "ShowContainerContainer"
+IMAGES_ALIAS = "ShowImageContainer"
 
 # The lab tag regex is [-a-zA-Z0-9]+. A leading hyphen would read as an option
 # where the name is a command argument, and 63 is the longest DNS label.
@@ -187,7 +195,7 @@ class ContainerMapper(VersionedNodeMapper):
         return parse_container_config(self, full_config)
 
     # ========================================================================
-    # Op-mode show paths and GraphQL mutations
+    # Op-mode show paths and GraphQL documents
     # ========================================================================
 
     def get_image_show_path(self) -> List[str]:
@@ -205,6 +213,42 @@ class ContainerMapper(VersionedNodeMapper):
 
     def restart_mutation(self) -> GraphQLMutation:
         return _mutation("RestartContainer", null_result_failed=True)
+
+    def running_image_query(self) -> str:
+        """The containers with the image id each runs, and the images on the device, in one POST.
+
+        ``$key`` is the API key, sent as a variable.
+        """
+        fields = [op_field(alias, alias, KEY_VARIABLE, op_error=True) for alias in (CONTAINERS_ALIAS, IMAGES_ALIAS)]
+        return "query ($key: String) { " + " ".join(fields) + " }"
+
+    # ========================================================================
+    # Shell commands for the volume directories and files, run over SSH
+    # ========================================================================
+
+    def base_dir_check_command(self) -> str:
+        """Prints ``exists`` or ``missing``."""
+        return f"test -d {VOLUME_BASE} && echo exists || echo missing"
+
+    def make_dirs_command(self, paths: List[str]) -> str:
+        return "sudo mkdir -p " + shlex.join(paths)
+
+    def touch_files_command(self, paths: List[str]) -> str:
+        return "sudo touch " + shlex.join(paths)
+
+    def read_file_command(self, path: str) -> str:
+        return f"sudo cat {shlex.quote(path)}"
+
+    def back_up_file_command(self, path: str, backup: str) -> str:
+        """Succeeds without a file to copy: the write may create it."""
+        return f"sudo cp {shlex.quote(path)} {shlex.quote(backup)} 2>/dev/null || true"
+
+    def write_file_command(self, path: str) -> str:
+        """Writes the file from standard input."""
+        return f"sudo tee {shlex.quote(path)} > /dev/null"
+
+    def remove_dir_command(self, path: str) -> str:
+        return f"sudo rm -rf {shlex.quote(path)}"
 
     # ========================================================================
     # Top-level delete

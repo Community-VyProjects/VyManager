@@ -65,32 +65,32 @@ export function throwIfFailed<T extends { success: boolean; error?: string | nul
   return result;
 }
 
-/** Whether the connection dropped, read from the API client's own English text. */
+/**
+ * Whether the answer to a request was lost, so what it asked may have been done: the connection
+ * dropped (the API client then gives no status), or a server in between answered for the backend
+ * (a proxy's 5xx). A failure the backend gave a text for is an answer.
+ */
 export function isDisconnectError(err: unknown): boolean {
-  const said = err && typeof err === "object" ? (err as { message?: unknown }).message : null;
-  const message = typeof said === "string" ? said.toLowerCase() : "";
-  return (
-    message.includes("failed to fetch") ||
-    message.includes("network error") ||
-    message.includes("load failed") ||
-    message.includes("networkerror") ||
-    message.includes("failed to proxy request to backend") ||
-    message.includes("internal server error")
-  );
+  if (!err || typeof err !== "object" || answeredMessage(err, "")) return false;
+  const { status } = err as { status?: unknown };
+  return status === undefined || (typeof status === "number" && status >= 500);
 }
 
-/** Postgres, then backend (UI can wait), frontend last then reload. */
+/**
+ * Postgres, then the frontend, which migrates the database when it starts, then the backend: a new
+ * backend on the old tables may not reach the router any more, and so could not restart the frontend.
+ */
 export function stackRestartOrder(name: string): number {
   if (name === "vymanager-postgres") return 0;
-  if (name === "vymanager-backend") return 1;
-  if (name === "vymanager-frontend") return 2;
+  if (name === "vymanager-frontend") return 1;
+  if (name === "vymanager-backend") return 2;
   return 3;
 }
 
 type FetchLike = (
   input: string,
   init?: { credentials?: RequestCredentials; method?: string; redirect?: RequestRedirect },
-) => Promise<{ status: number; json: () => Promise<unknown> }>;
+) => Promise<{ status: number }>;
 
 type WaitOpts = {
   timeoutMs?: number;
@@ -115,28 +115,22 @@ export async function waitUntil(
   return probe();
 }
 
-export async function backendIsReachable(fetcher: FetchLike = fetch): Promise<boolean> {
+async function answers(fetcher: FetchLike, url: string): Promise<boolean> {
   try {
-    const res = await fetcher("/api/session/onboarding-status", { credentials: "include" });
-    if (res.status !== 500) return true;
-    const body = await res.json().catch(() => null);
-    const error =
-      body && typeof body === "object" && "error" in body
-        ? String((body as { error: unknown }).error)
-        : "";
-    return !error.toLowerCase().includes("failed to proxy request to backend");
+    const res = await fetcher(url, { method: "GET", credentials: "include" });
+    return res.status > 0 && res.status < 500;
   } catch {
     return false;
   }
 }
 
+/** The backend answers and reaches its database: the answer is read from it, and is a 500 without it. */
+export async function backendIsReachable(fetcher: FetchLike = fetch): Promise<boolean> {
+  return answers(fetcher, "/api/session/onboarding-status");
+}
+
 export async function uiIsReachable(fetcher: FetchLike = fetch): Promise<boolean> {
-  try {
-    const res = await fetcher("/", { method: "GET", credentials: "include" });
-    return res.status > 0 && res.status < 500;
-  } catch {
-    return false;
-  }
+  return answers(fetcher, "/");
 }
 
 export async function waitForBackend(

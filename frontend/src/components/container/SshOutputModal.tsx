@@ -61,14 +61,14 @@ export function SshOutputModal({
 
           {!loading && success === false && <FormErrorLine message={error || t("sshOutput.failed")} />}
 
-          {(output || (!loading && error)) && (
+          {output && (
             <div className="space-y-1">
               <p className="text-xs text-muted-foreground font-medium">
                 {loading ? t("sshOutput.progress") : tc("shown.output")}
               </p>
               <ScrollArea className="h-[50vh] rounded-md border bg-muted/50">
                 <pre className="p-3 text-xs font-mono whitespace-pre-wrap break-all">
-                  {output || error}
+                  {output}
                 </pre>
               </ScrollArea>
             </div>
