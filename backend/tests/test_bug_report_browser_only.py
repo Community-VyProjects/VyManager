@@ -175,16 +175,44 @@ def test_a_late_answer_leaves_the_code_started_meanwhile(connected, github, answ
 
 
 def test_github_is_asked_less_often_once_it_says_so(connected, github, monkeypatch):
-    now = bug_report._now()
-    monkeypatch.setattr(bug_report, "_now", lambda: now)
+    """The dialog polls every 5 seconds; GitHub asks for 5 more, and later for 5 more again."""
+    start = bug_report._now()
+    clock = SimpleNamespace(now=start)
+    monkeypatch.setattr(bug_report, "_now", lambda: clock.now)
     browser = _client()
-    github.answer = httpx.Response(200, json={"error": "slow_down"})
     asked = []
-    for _ in range(6):
+    for second in range(0, 90, 5):
+        clock.now = start + second
+        github.answer = httpx.Response(200, json={
+            "error": "slow_down" if second in (10, 40) else "authorization_pending"})
+        before = len(github.sent)
         assert browser.post("/vyos/bug-report/github/device/poll").json() == {"status": "pending"}
-        asked.append(len(github.sent))
-        now += 5
-    assert asked == [1, 1, 2, 2, 2, 3]
+        if len(github.sent) > before:
+            asked.append(second)
+    assert asked == [0, 5, 10, 20, 30, 40, 55, 70, 85]
+
+
+@pytest.mark.parametrize("field", ["interval", "expires_in"])
+def test_a_code_without_a_usable_time_is_not_started(connected, github, field):
+    before = dict(bug_report._pending_device)
+    github.answer = httpx.Response(200, json={
+        "device_code": "d", "user_code": "u", "verification_uri": "v", field: None})
+    answer = _client().post("/vyos/bug-report/github/device/start")
+    assert (answer.status_code, answer.json()) == (502, {"detail": "Unexpected response from GitHub."})
+    assert bug_report._pending_device == before
+
+
+@pytest.mark.parametrize("status, answered, detail", [
+    (401, 401, "GitHub authorization failed or was revoked. Please reconnect."),
+    (422, 502, "GitHub rejected the report. Please connect again to send it."),
+    (504, 502, bug_report.REPORT_UNANSWERED),
+])
+def test_a_report_github_does_not_take(connected, github, status, answered, detail):
+    """The connection is used up each time, so each text sends the owner to connect again."""
+    github.answer = httpx.Response(status, json={"message": "no"})
+    answer = _client().post("/vyos/bug-report/submit", json=REPORT)
+    assert (answer.status_code, answer.json()) == (answered, {"detail": detail})
+    assert bug_report._get_token(OWNER) is None
 
 
 def test_a_title_lengthened_by_redaction_still_fits_github():

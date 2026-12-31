@@ -104,6 +104,7 @@ def feature_enabled() -> bool:
 # ============================================================================
 
 # user_id -> {"device_code": _SecureStr, "interval": int, "next_poll": float, "expires": float}
+# next_poll is 0 until GitHub asks for a slower pace.
 _pending_device: Dict[str, dict] = {}
 # user_id -> {"token": _SecureStr, "expires": float}
 _tokens: Dict[str, dict] = {}
@@ -336,21 +337,25 @@ async def device_start(request: Request) -> DeviceStartResponse:
     device_code = data.get("device_code")
     user_code = data.get("user_code")
     verification_uri = data.get("verification_uri")
-    if not device_code or not user_code or not verification_uri:
+    interval = data.get("interval", 5)
+    expires_in = data.get("expires_in", DEVICE_TTL_SECONDS)
+    if (
+        not device_code or not user_code or not verification_uri
+        or not isinstance(interval, int) or not isinstance(expires_in, int)
+    ):
         raise HTTPException(status_code=502, detail="Unexpected response from GitHub.")
 
-    interval = int(data.get("interval", 5))
     _pending_device[user_id] = {
         "device_code": _SecureStr(device_code),
         "interval": interval,
         "next_poll": 0.0,
-        "expires": _now() + min(int(data.get("expires_in", DEVICE_TTL_SECONDS)), DEVICE_TTL_SECONDS),
+        "expires": _now() + min(expires_in, DEVICE_TTL_SECONDS),
     }
 
     return DeviceStartResponse(
         user_code=user_code,
         verification_uri=verification_uri,
-        expires_in=int(data.get("expires_in", DEVICE_TTL_SECONDS)),
+        expires_in=expires_in,
         interval=interval,
     )
 
@@ -391,6 +396,7 @@ async def device_poll(request: Request) -> DevicePollResponse:
         # GitHub wants 5 more seconds between polls from now on. The dialog keeps its pace;
         # the polls that come too early are answered above.
         pending["interval"] += 5
+    if error == "slow_down" or pending["next_poll"]:
         pending["next_poll"] = _now() + pending["interval"]
     if error in (None, "authorization_pending", "slow_down"):
         return DevicePollResponse(status="pending")
@@ -454,4 +460,6 @@ async def submit(request: Request, body: ReportRequest) -> SubmitResponse:
     if resp.status_code in (401, 403):
         raise HTTPException(status_code=401, detail="GitHub authorization failed or was revoked. Please reconnect.")
     logger.warning("GitHub issue creation failed: %s", resp.status_code)
-    raise HTTPException(status_code=502, detail="GitHub rejected the issue. Please try again.")
+    if resp.status_code >= 500:
+        raise HTTPException(status_code=502, detail=REPORT_UNANSWERED)
+    raise HTTPException(status_code=502, detail="GitHub rejected the report. Please connect again to send it.")
