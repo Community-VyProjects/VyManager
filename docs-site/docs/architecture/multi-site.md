@@ -26,7 +26,7 @@ There is no fleet-wide configuration push. Each instance is configured individua
 
 ## Fleet update visibility
 
-The one fleet-level read is `GET /vyos/sites/{site_id}/updates`: it fans out `show system updates` across all instances in a site the caller can see and returns a per-instance rollup. It is strictly read-only, bounded to 8 concurrent router calls, and caches per-instance results for 60 seconds (`?refresh=true` forces a re-poll). It never applies an update.
+The one fleet-level read is `GET /vyos/sites/{site_id}/updates`: it fans out `show system updates` across all instances in a site the caller can see (for an API token limited to sites or instances, only those it is limited to) and returns a per-instance rollup. It is strictly read-only, bounded to 8 concurrent router calls, and caches per-instance results for 60 seconds (`?refresh=true` forces a re-poll). It never applies an update.
 
 ## Config-sync
 

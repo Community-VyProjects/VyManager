@@ -32,7 +32,7 @@ Common status codes:
 |---|---|
 | 400 | No active instance, inactive instance, or invalid input |
 | 401 | Missing/invalid session cookie or API token |
-| 403 | Authenticated but not permitted: RBAC denial, read-only token on a write, any API token on a change to accounts or access, sign-up after onboarding |
+| 403 | Authenticated but not permitted: RBAC denial, read-only token on a write, any API token on a change to accounts or access, a token limited to sites or instances on a change to a site or an instance or on a read of the whole deployment, sign-up after onboarding |
 | 404 | Resource not found; also used for "no active instance" by permission checks and by routes that do not use the router's API (stored page data, commands over SSH) |
 | 409 | A commit-confirm is pending on the router (any commit, including from another instance row on the same router), or confirming with none pending; a name that is already taken (an organization, a site, an instance within its site) |
 | 429 | Login rate limit (10 attempts per minute per IP, enforced by the frontend) |
