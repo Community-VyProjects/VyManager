@@ -392,18 +392,21 @@ validation_errors.install(app)
 # Middleware Configuration
 # ============================================================================
 
-# CORS Middleware - Must be added BEFORE authentication middleware
+# Starlette runs the middleware added last first: a request passes through
+# Authentication, Session, ConfigRevision, Audit and CORS, in that order.
+
+# CORS Middleware - innermost. Authentication lets a preflight (OPTIONS) through to it.
 frontend_url = os.getenv("FRONTEND_URL", DEFAULT_FRONTEND_URL)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[frontend_url],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
     expose_headers=["*"],
 )
 
-# Audit Middleware - Records mutating config and admin calls into audit_logs.
+# Audit Middleware - Records mutating router and admin calls into audit_logs.
 # Added before Session/Auth so it nests inside them and sees the resolved user,
 # active instance, and API-token provenance when it records.
 app.add_middleware(AuditMiddleware)
@@ -413,11 +416,11 @@ app.add_middleware(AuditMiddleware)
 app.add_middleware(config_revisions.ConfigRevisionMiddleware)
 
 # Session Middleware - Resolves active VyOS instance for authenticated users
-# Added FIRST but runs SECOND (middleware executes in reverse order)
+# Runs after Authentication, which names the user
 app.add_middleware(SessionMiddleware)
 
 # Authentication Middleware - Validates session tokens
-# Added SECOND but runs FIRST (middleware executes in reverse order)
+# Runs first
 # The middleware will get db_pool from app.state when processing requests
 app.add_middleware(AuthenticationMiddleware)
 
