@@ -50,6 +50,32 @@ def test_base_allowlist_does_not_read_version():
     assert on_15.as_notation_values() == []
 
 
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_the_families_that_redistribute_are_the_two_unicast_ones(version):
+    mapper = get_bgp_mapper(version)
+    assert mapper.redistribute_afis() == frozenset({"ipv4-unicast", "ipv6-unicast"})
+    for afi in mapper.address_families():
+        assert (afi in mapper.redistribute_afis()) == bool(mapper.redistribute_protocols(afi))
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_redistribute_node_delete_follows_the_mapper_s_families(monkeypatch, version):
+    """The gate is the shared ``supported`` over ``redistribute_afis``, not a second list."""
+    mapper = type(get_bgp_mapper(version))
+    assert BgpBatchBuilder(version).delete_af_redistribute_all("ipv6-unicast").get_operations()[0]["path"][-2:] == [
+        "ipv6-unicast", "redistribute",
+    ]
+    monkeypatch.setattr(mapper, "redistribute_ipv6_protocols", lambda self: frozenset())
+    builder = BgpBatchBuilder(version)
+    with pytest.raises(ValueError, match="^redistribute address-family ipv6-unicast is not supported on this device$"):
+        builder.delete_af_redistribute_all("ipv6-unicast")
+    assert builder.get_operations() == []
+    monkeypatch.setattr(mapper, "redistribute_afis", lambda self: frozenset({"ipv4-multicast"}))
+    assert BgpBatchBuilder(version).delete_af_redistribute_all("ipv4-multicast").get_operations()[0]["path"][-2:] == [
+        "ipv4-multicast", "redistribute",
+    ]
+
+
 def test_v14_mapper_rejects_1_5_leaves():
     mapper = get_bgp_mapper("1.4.3")
     assert type(mapper) is BgpMapper
@@ -93,8 +119,10 @@ def test_nhrp_capability_reads_the_mapper(monkeypatch):
         lambda self: BgpMapper.redistribute_ipv6_protocols(self),
     )
     caps = BgpBatchBuilder(version="1.5").get_capabilities()
-    assert caps["features"]["redistribute_nhrp"]["supported"] is False
-    assert "nhrp" not in caps["redistribute_protocols"]["ipv4-unicast"]
+    assert "redistribute_nhrp" not in caps["features"]
+    assert "redistribute_protocols" not in caps
+    assert "nhrp" not in caps["features"]["redistribute"]["protocols"]["ipv4-unicast"]
+    assert "nhrp" not in caps["features"]["redistribute"]["protocols"]["ipv6-unicast"]
     assert "version_info" not in caps
     builder = BgpBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="not supported"):
@@ -208,3 +236,28 @@ def test_parse_config_masks_password_and_reads_new_leaves():
     assert parsed["bmp"]["mirror_buffer_limit"] == 4096
     BgpConfig(**parsed)
     BgpBmpTarget(**parsed["bmp"]["targets"][0])
+
+
+@pytest.mark.parametrize("version", ["1.4", "2026.09.23-rolling"])
+def test_graceful_restart_and_labeled_unicast_values_come_from_the_mapper(version):
+    features = BgpBatchBuilder(version=version).get_capabilities()["features"]
+    assert features["graceful_restart"]["values"] == ["enable", "disable", "restart-helper"]
+    assert features["labeled_unicast"]["values"] == [
+        "explicit-null", "ipv4-explicit-null", "ipv6-explicit-null",
+    ]
+    builder = BgpBatchBuilder(version=version)
+    builder.set_neighbor_graceful_restart("192.0.2.1", "restart-helper")
+    builder.set_peer_group_graceful_restart("PG", "disable")
+    builder.set_parameters_labeled_unicast("ipv6-explicit-null")
+    paths = [op["path"][-3:] for op in builder.get_operations()]
+    assert paths == [
+        ["192.0.2.1", "graceful-restart", "restart-helper"],
+        ["PG", "graceful-restart", "disable"],
+        ["parameters", "labeled-unicast", "ipv6-explicit-null"],
+    ]
+    with pytest.raises(ValueError, match="graceful-restart bogus is not supported"):
+        builder.set_neighbor_graceful_restart("192.0.2.1", "bogus")
+    with pytest.raises(ValueError, match="graceful-restart bogus is not supported"):
+        builder.set_peer_group_graceful_restart("PG", "bogus")
+    with pytest.raises(ValueError, match="labeled-unicast bogus is not supported"):
+        builder.set_parameters_labeled_unicast("bogus")

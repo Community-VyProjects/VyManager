@@ -6,8 +6,8 @@ own* GitHub account, via the OAuth Device Authorization flow.
 Security / privacy design (see also redaction.py):
   - The GitHub user token NEVER reaches the browser. It is held only in
     backend memory, wrapped in ``_SecureStr`` so it cannot be logged or
-    JSON-serialised, with a short TTL, and is wiped immediately after the issue
-    is created (wipe-after-submit).
+    JSON-serialised, with a short TTL, and is wiped as the issue is sent
+    (single use).
   - Only a PUBLIC OAuth ``client_id`` is shipped; no client secret and no
     redirect URL are required (that is the whole point of the device flow), so
     a single configuration works for every self-hosted deployment.
@@ -20,12 +20,12 @@ Security / privacy design (see also redaction.py):
     by the same code path, so what the user reviews is exactly what is sent.
   - Per-user and global rate limits guard against issue spam.
 
-Endpoints (all require an authenticated session via the auth middleware):
+Endpoints (all require a browser login; an API token is refused):
   GET  /bug-report/status              — feature enabled? user connected?
   POST /bug-report/github/device/start — begin device authorization
   POST /bug-report/github/device/poll  — poll for authorization completion
   POST /bug-report/preview             — assembled + redacted markdown preview
-  POST /bug-report/submit              — create the issue, then wipe the token
+  POST /bug-report/submit              — wipe the token and create the issue with it
 """
 
 import logging
@@ -36,18 +36,21 @@ from collections import deque
 from typing import Deque, Dict, Optional
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, ValidationError
 
 from middleware.session import _SecureStr
-from fastapi_permissions import reject_read_only_token
+from fastapi_permissions import require_browser_login
 from .redaction import redact
 
 logger = logging.getLogger(__name__)
 
 # Mounted under /vyos so it is reached via the frontend's existing
 # /api/vyos/[...path] proxy (the app's generic backend-proxy namespace).
-router = APIRouter(prefix="/vyos/bug-report", tags=["bug-report"])
+# The GitHub connection is kept per user and made in their browser, so no route here is
+# for an API token: it would act on the connection of its owner.
+router = APIRouter(
+    prefix="/vyos/bug-report", tags=["bug-report"], dependencies=[Depends(require_browser_login)])
 
 # ============================================================================
 # Configuration (operator-supplied, never from the request)
@@ -79,9 +82,17 @@ _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 TOKEN_TTL_SECONDS = 600          # connected token is usable for 10 min, then expires
 DEVICE_TTL_SECONDS = 900         # device authorization window
 MAX_BODY_CHARS = 60000           # GitHub hard limit is 65536; stay under it
+MAX_TITLE_CHARS = 256            # GitHub hard limit; redaction can lengthen a title
 RATE_LIMIT_PER_USER = 5          # issues per user per window
 RATE_LIMIT_WINDOW = 3600         # seconds
 RATE_LIMIT_GLOBAL = 50           # issues across all users per window
+
+
+GITHUB_UNREACHABLE = "Could not reach GitHub. Please try again later."
+# The request may have arrived, and the token is gone.
+REPORT_UNANSWERED = (
+    "GitHub did not confirm the report. It may have been posted: check there before you connect and send it again."
+)
 
 
 def feature_enabled() -> bool:
@@ -92,7 +103,8 @@ def feature_enabled() -> bool:
 # In-memory state (never persisted to disk/DB)
 # ============================================================================
 
-# user_id -> {"device_code": _SecureStr, "interval": int, "expires": float}
+# user_id -> {"device_code": _SecureStr, "interval": int, "next_poll": float, "expires": float}
+# next_poll is 0 until GitHub asks for a slower pace.
 _pending_device: Dict[str, dict] = {}
 # user_id -> {"token": _SecureStr, "expires": float}
 _tokens: Dict[str, dict] = {}
@@ -111,13 +123,6 @@ def _get_user_id(request: Request) -> str:
         # Should not happen behind the auth middleware, but fail closed.
         raise HTTPException(status_code=401, detail="Authentication required")
     return user["id"]
-
-
-def _require_writable_user(request: Request) -> str:
-    """Auth plus the read-only-token write gate (same class as /tokens)."""
-    user_id = _get_user_id(request)
-    reject_read_only_token(request)
-    return user_id
 
 
 def _store_token(user_id: str, token: str) -> None:
@@ -168,6 +173,31 @@ def _ensure_enabled() -> None:
         )
 
 
+def _drop_pending(user_id: str, pending: dict) -> None:
+    """Forget this authorization, but not one the user started meanwhile."""
+    if _pending_device.get(user_id) is pending:
+        del _pending_device[user_id]
+
+
+async def _post_to_github(url: str, *, unanswered: str = GITHUB_UNREACHABLE, **sent) -> httpx.Response:
+    """GitHub's answer; 502 with the text ``unanswered`` when there is none."""
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            return await client.post(url, **sent)
+    except httpx.HTTPError as exc:
+        logger.warning("GitHub did not answer: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail=unanswered)
+
+
+def _json_object(resp: httpx.Response) -> dict:
+    """The object GitHub answered with; empty for anything else, such as the page of a proxy."""
+    try:
+        data = resp.json()
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 # ============================================================================
 # Pydantic models
 # ============================================================================
@@ -182,14 +212,14 @@ class StatusResponse(BaseModel):
 
 
 class DeviceStartResponse(BaseModel):
-    user_code: str
-    verification_uri: str
+    user_code: str = Field(..., min_length=1)
+    verification_uri: str = Field(..., min_length=1)
     expires_in: int
     interval: int
 
 
 class DevicePollResponse(BaseModel):
-    status: str  # "pending" | "connected" | "expired" | "denied" | "error"
+    status: str  # "pending" | "connected" | "expired" | "denied"
 
 
 class Diagnostics(BaseModel):
@@ -265,7 +295,7 @@ def _build_issue(req: ReportRequest) -> tuple[str, str]:
     body = "\n".join(parts)
 
     # The privacy boundary: redact the FINAL assembled text, server-side.
-    title = redact(title)
+    title = redact(title)[:MAX_TITLE_CHARS]
     body = redact(body)
 
     if len(body) > MAX_BODY_CHARS:
@@ -292,87 +322,90 @@ async def status(request: Request) -> StatusResponse:
 @router.post("/github/device/start", response_model=DeviceStartResponse)
 async def device_start(request: Request) -> DeviceStartResponse:
     _ensure_enabled()
-    user_id = _require_writable_user(request)
+    user_id = _get_user_id(request)
 
-    async with httpx.AsyncClient(timeout=15) as client:
-        resp = await client.post(
-            GITHUB_DEVICE_CODE_URL,
-            headers={"Accept": "application/json"},
-            data={"client_id": GITHUB_CLIENT_ID, "scope": GITHUB_SCOPE},
-        )
+    resp = await _post_to_github(
+        GITHUB_DEVICE_CODE_URL,
+        headers={"Accept": "application/json"},
+        data={"client_id": GITHUB_CLIENT_ID, "scope": GITHUB_SCOPE},
+    )
     if resp.status_code != 200:
         logger.warning("GitHub device-code request failed: %s", resp.status_code)
         raise HTTPException(status_code=502, detail="Could not start GitHub authorization.")
 
-    data = resp.json()
+    data = _json_object(resp)
     device_code = data.get("device_code")
-    user_code = data.get("user_code")
-    verification_uri = data.get("verification_uri")
-    if not device_code or not user_code or not verification_uri:
+    try:
+        started = DeviceStartResponse.model_validate({"interval": 5, "expires_in": DEVICE_TTL_SECONDS, **data})
+    except ValidationError:
+        started = None
+    if not started or not isinstance(device_code, str) or not device_code:
         raise HTTPException(status_code=502, detail="Unexpected response from GitHub.")
 
-    interval = int(data.get("interval", 5))
     _pending_device[user_id] = {
         "device_code": _SecureStr(device_code),
-        "interval": interval,
-        "expires": _now() + min(int(data.get("expires_in", DEVICE_TTL_SECONDS)), DEVICE_TTL_SECONDS),
+        "interval": started.interval,
+        "next_poll": 0.0,
+        "expires": _now() + min(started.expires_in, DEVICE_TTL_SECONDS),
     }
 
-    return DeviceStartResponse(
-        user_code=user_code,
-        verification_uri=verification_uri,
-        expires_in=int(data.get("expires_in", DEVICE_TTL_SECONDS)),
-        interval=interval,
-    )
+    return started
 
 
 @router.post("/github/device/poll", response_model=DevicePollResponse)
 async def device_poll(request: Request) -> DevicePollResponse:
     _ensure_enabled()
-    user_id = _require_writable_user(request)
+    user_id = _get_user_id(request)
 
     pending = _pending_device.get(user_id)
     if not pending:
         return DevicePollResponse(status="expired")
     if pending["expires"] < _now():
-        _pending_device.pop(user_id, None)
+        _drop_pending(user_id, pending)
         return DevicePollResponse(status="expired")
+    if _now() < pending["next_poll"]:
+        return DevicePollResponse(status="pending")
 
-    async with httpx.AsyncClient(timeout=15) as client:
-        resp = await client.post(
-            GITHUB_TOKEN_URL,
-            headers={"Accept": "application/json"},
-            data={
-                "client_id": GITHUB_CLIENT_ID,
-                "device_code": pending["device_code"].value,
-                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-            },
-        )
-    data = resp.json() if resp.status_code == 200 else {}
+    resp = await _post_to_github(
+        GITHUB_TOKEN_URL,
+        headers={"Accept": "application/json"},
+        data={
+            "client_id": GITHUB_CLIENT_ID,
+            "device_code": pending["device_code"].value,
+            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+        },
+    )
+    data = _json_object(resp) if resp.status_code == 200 else {}
 
     access_token = data.get("access_token")
-    if access_token:
+    if isinstance(access_token, str) and access_token:
         _store_token(user_id, access_token)
-        _pending_device.pop(user_id, None)
+        _drop_pending(user_id, pending)
         return DevicePollResponse(status="connected")
 
     error = data.get("error")
-    if error == "authorization_pending" or error == "slow_down":
+    if error == "slow_down":
+        # GitHub wants 5 more seconds between polls from now on. The dialog keeps its pace;
+        # the polls that come too early are answered above.
+        pending["interval"] += 5
+    if error == "slow_down" or pending["next_poll"]:
+        pending["next_poll"] = _now() + pending["interval"]
+    if error in (None, "authorization_pending", "slow_down"):
         return DevicePollResponse(status="pending")
-    if error == "expired_token":
-        _pending_device.pop(user_id, None)
-        return DevicePollResponse(status="expired")
-    if error == "access_denied":
-        _pending_device.pop(user_id, None)
-        return DevicePollResponse(status="denied")
 
-    return DevicePollResponse(status="pending")
+    _drop_pending(user_id, pending)
+    if error == "access_denied":
+        return DevicePollResponse(status="denied")
+    if error != "expired_token":
+        # Any other error is final too: this code will never connect.
+        logger.warning("GitHub ended the authorization: %s", error)
+    return DevicePollResponse(status="expired")
 
 
 @router.post("/preview", response_model=PreviewResponse)
 async def preview(request: Request, body: ReportRequest) -> PreviewResponse:
     _ensure_enabled()
-    _require_writable_user(request)
+    _get_user_id(request)
     title, md = _build_issue(body)
     return PreviewResponse(title=title, body=md)
 
@@ -380,7 +413,7 @@ async def preview(request: Request, body: ReportRequest) -> PreviewResponse:
 @router.post("/submit", response_model=SubmitResponse)
 async def submit(request: Request, body: ReportRequest) -> SubmitResponse:
     _ensure_enabled()
-    user_id = _require_writable_user(request)
+    user_id = _get_user_id(request)
 
     token = _get_token(user_id)
     if not token:
@@ -395,28 +428,31 @@ async def submit(request: Request, body: ReportRequest) -> SubmitResponse:
         labels.append(cat)
 
     owner, repo = GITHUB_REPO.split("/", 1)
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            resp = await client.post(
-                f"{GITHUB_API_URL}/repos/{owner}/{repo}/issues",
-                headers={
-                    "Accept": "application/vnd.github+json",
-                    "Authorization": f"token {token}",
-                    "X-GitHub-Api-Version": GITHUB_API_VERSION,
-                },
-                json={"title": title, "body": md, "labels": labels},
-            )
-    finally:
-        # Wipe-after-submit: the token is single-use from our side regardless of
-        # whether the GitHub call succeeded or raised.
-        _wipe_token(user_id)
+    # Single use, whatever GitHub answers. Wiped before the request, so that a second
+    # report sent while this one is on its way does not use it too.
+    _wipe_token(user_id)
+    resp = await _post_to_github(
+        f"{GITHUB_API_URL}/repos/{owner}/{repo}/issues",
+        unanswered=REPORT_UNANSWERED,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"token {token}",
+            "X-GitHub-Api-Version": GITHUB_API_VERSION,
+        },
+        json={"title": title, "body": md, "labels": labels},
+    )
 
     if resp.status_code == 201:
         _record_submit(user_id)
-        data = resp.json()
-        return SubmitResponse(url=data["html_url"], number=data["number"])
+        data = _json_object(resp)
+        try:
+            return SubmitResponse.model_validate({"url": data.get("html_url"), "number": data.get("number")})
+        except ValidationError:
+            raise HTTPException(status_code=502, detail=REPORT_UNANSWERED)
 
     if resp.status_code in (401, 403):
         raise HTTPException(status_code=401, detail="GitHub authorization failed or was revoked. Please reconnect.")
     logger.warning("GitHub issue creation failed: %s", resp.status_code)
-    raise HTTPException(status_code=502, detail="GitHub rejected the issue. Please try again.")
+    if resp.status_code >= 500:
+        raise HTTPException(status_code=502, detail=REPORT_UNANSWERED)
+    raise HTTPException(status_code=502, detail="GitHub rejected the report. Please connect again to send it.")

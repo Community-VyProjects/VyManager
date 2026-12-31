@@ -5,9 +5,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PartLoading } from "@/components/ui/part-loading";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
-import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   getUnifiedViewConfig,
@@ -31,23 +31,28 @@ export function UnifiedView({ isOpen, onClose, type, data }: UnifiedViewProps) {
 
   // Fetch additional data when dialog opens
   useEffect(() => {
+    let stale = false;
     if (isOpen && config?.dataFetcher) {
       const fetchData = async () => {
         setIsLoading(true);
         try {
           const result = await config.dataFetcher!(data);
-          setFetchedData(result);
+          if (!stale) setFetchedData(result);
         } catch (error) {
+          if (stale) return;
           console.error("Failed to fetch data:", error);
           setFetchedData(null);
         } finally {
-          setIsLoading(false);
+          if (!stale) setIsLoading(false);
         }
       };
       fetchData();
     } else {
       setFetchedData(null);
     }
+    return () => {
+      stale = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch when the dialog opens; data changes alone must not refetch
   }, [isOpen, type, config]);
 
@@ -169,9 +174,7 @@ export function UnifiedView({ isOpen, onClose, type, data }: UnifiedViewProps) {
           </CardHeader>
           <CardContent>
             {isLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
+              <PartLoading />
             ) : items.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">
                 {section.emptyIcon && <section.emptyIcon className="h-8 w-8 mx-auto mb-2 opacity-50" />}

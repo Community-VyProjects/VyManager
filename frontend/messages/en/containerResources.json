@@ -2,7 +2,6 @@
   "images": {
     "pulledImages": "Pulled Images",
     "addImage": "Add Image",
-    "loading": "Loading…",
     "loadFailed": "Failed to load images",
     "noImages": "No images found on this device",
     "usedBy": "Used By",
@@ -44,14 +43,12 @@
     "nameRequired": "Network name is required.",
     "nameInvalid": "Network name may contain letters, digits, hyphens and underscores, up to 11 characters.",
     "nameExists": "Network \"{name}\" already exists.",
-    "descriptionTooLong": "Network description must be at most {max} characters.",
     "prefixRequired": "Add at least one prefix.",
     "prefixInvalid": "\"{prefix}\" is not a network prefix (host bits must be zero).",
     "prefixFamily": "Use at most one IPv4 and one IPv6 prefix.",
     "gatewayInvalid": "Gateway \"{gateway}\" is not an IP address.",
     "gatewayFamily": "Use at most one IPv4 and one IPv6 gateway.",
     "gatewayNotInPrefix": "Gateway \"{gateway}\" is not inside a prefix of its address family.",
-    "mtuRange": "MTU must be between {min} and {max}.",
     "macvlanModeRequired": "A MACVLAN network needs a mode.",
     "macvlanParentRequired": "A MACVLAN network needs a parent interface.",
     "macvlanParentInvalid": "The parent must be an ethernet, bonding or bridge interface.",
@@ -81,12 +78,9 @@
     "allowInsecure": "Allow insecure connections (HTTP)",
     "insecureWarning": "Insecure mode allows unencrypted HTTP connections. Only use on trusted networks.",
     "authentication": "Authentication",
-    "username": "Username",
-    "password": "Password",
     "address": "Address",
     "addressPlaceholder": "e.g. 192.168.1.100",
     "path": "Path",
-    "port": "Port",
     "portPlaceholder": "e.g. 5000"
   },
   "registryProblems": {
@@ -96,12 +90,10 @@
     "authBoth": "Set both username and password, or clear both.",
     "usernameInvalid": "Username must be ASCII and at most {max} characters.",
     "passwordInvalid": "Password must be ASCII and at most {max} characters.",
-    "passwordMask": "Type the password itself, not ***.",
     "mirrorExclusive": "Set a mirror address or a host name, not both.",
     "mirrorAddressInvalid": "Mirror address must be an IP address.",
     "mirrorHostNameInvalid": "Mirror host name must start with a letter or digit and contain only letters, digits, dots and hyphens.",
-    "mirrorPathInvalid": "Mirror path must start with /.",
-    "mirrorPortRange": "Mirror port must be between {min} and {max}."
+    "mirrorPathInvalid": "Mirror path must start with /."
   },
   "deleteRegistry": {
     "failed": "Failed to delete registry",
@@ -122,7 +114,6 @@
       "basic": "Basic"
     },
     "fieldRequired": "{label} is required.",
-    "fieldNumber": "{label} must be a number.",
     "selectNetwork": "Select a network.",
     "subnetRequired": "Subnet prefix is required.",
     "taskCreateNetwork": "Create network \"{name}\"",
@@ -137,7 +128,7 @@
     "pullFailedSeeAbove": "Image pull failed — see above.",
     "unexpectedError": "Unexpected error",
     "title": "Install {name}",
-    "selectOption": "— Select —",
+    "selectOption": "Select an option",
     "fixedConfig": "Fixed configuration",
     "fixedImage": "Image: {image}",
     "fixedRestart": "Restart: {restart}",
@@ -149,7 +140,7 @@
     "modeExistingHelp": "Attach to a VyOS container network already configured.",
     "modeNewHelp": "Create a new VyOS container network as part of this installation.",
     "network": "Network",
-    "chooseNetwork": "— Choose a network —",
+    "chooseNetwork": "Choose a network",
     "noNetworksYet": "No networks configured yet.",
     "subnetPrefix": "Subnet Prefix",
     "review": "Review",
@@ -162,7 +153,6 @@
     "deploying": "Deploying…",
     "deploy": "Deploy",
     "ipAddress": "IP Address",
-    "macAddress": "MAC Address",
-    "optionalSuffix": "(optional)"
+    "macAddress": "MAC Address"
   }
 }

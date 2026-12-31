@@ -11,14 +11,16 @@ import secrets
 import string
 import uuid
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from org_scope import org_conn, org_conn_admin
-from fastapi_permissions import require_super_admin
+from fastapi_permissions import reject_limited_token, require_browser_login, require_super_admin
+from rbac_permissions import grant_feature_rows, read_only_grant_refuses
+from record_name import RecordName
 
 router = APIRouter(prefix="/oauth-config", tags=["oauth-config"])
 
@@ -35,28 +37,43 @@ def _new_id() -> str:
     return "orm_" + "".join(secrets.choice(_ID_ALPHABET) for _ in range(24))
 
 
+class FeaturePermissionRule(BaseModel):
+    """One feature of a rule's instance or site grant."""
+
+    feature: str
+    canEdit: bool
+    canView: bool
+
+
 class RoleMappingInput(BaseModel):
-    """Create/update body. Every field is optional so PUT can patch a subset;
-    create enforces the required shape through _validate_grant."""
+    """Create/update body. Every field is optional so PUT can patch a subset: a field that is not
+    sent is kept, and a null clears a site role, a target, an instance role or the feature rows.
+    Both check the rule as it will be stored through _grant_shape_error."""
 
     claimValue: Optional[str] = None
     siteRole: Optional[str] = None
     instanceId: Optional[str] = None
     siteId: Optional[str] = None
     instanceRole: Optional[str] = None
-    featurePermissions: Optional[Any] = None
+    featurePermissions: Optional[List[FeaturePermissionRule]] = None
     priority: Optional[int] = None
+
+
+def _sent_or_stored(body: BaseModel, field: str, existing: asyncpg.Record) -> Optional[str]:
+    """What an update stores in a nullable text column: the stored text for a field that was not
+    sent, and none for a null or an empty one."""
+    if field not in body.model_fields_set:
+        return existing[field]
+    return getattr(body, field) or None
 
 
 def _serialize(row: asyncpg.Record) -> Dict[str, Any]:
     """Shape a row to the RoleMapping the frontend expects (camelCase keys,
     parsed featurePermissions, ISO timestamps)."""
-    fp = row["featurePermissions"]
-    if isinstance(fp, str):
-        try:
-            fp = json.loads(fp)
-        except (ValueError, TypeError):
-            fp = None
+    fp = _stored_rows(row["featurePermissions"])
+    if fp is not None:
+        # As the grant holds them: a read-only role shows no edit row, also one stored earlier.
+        fp = grant_feature_rows(row["instanceRole"], fp)
     created = row["createdAt"]
     updated = row["updatedAt"]
     return {
@@ -74,11 +91,21 @@ def _serialize(row: asyncpg.Record) -> Dict[str, Any]:
     }
 
 
-def _fp_bind(value: Any) -> Optional[str]:
+def _stored_rows(value: Any) -> Any:
+    """The featurePermissions column parsed (asyncpg hands jsonb over as text); None when unreadable."""
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except (ValueError, TypeError):
+            return None
+    return value
+
+
+def _fp_bind(value: Optional[List[FeaturePermissionRule]]) -> Optional[str]:
     """Bind featurePermissions as JSON text for a jsonb column (NULL when absent)."""
     if value is None:
         return None
-    return value if isinstance(value, str) else json.dumps(value)
+    return json.dumps([rule.model_dump() for rule in value])
 
 
 async def _require_provider(conn: asyncpg.Connection, provider_id: str) -> None:
@@ -88,15 +115,15 @@ async def _require_provider(conn: asyncpg.Connection, provider_id: str) -> None:
         raise HTTPException(status_code=404, detail="Provider not found")
 
 
-async def _validate_grant(
-    conn: asyncpg.Connection,
+def _grant_shape_error(
     claim_value: Any,
     site_role: Optional[str],
     instance_id: Optional[str],
     site_id: Optional[str],
     instance_role: Optional[str],
+    feature_rows: List[Dict[str, Any]],
 ) -> Optional[str]:
-    """Return an error string if the grant shape is invalid, otherwise None."""
+    """Return an error string if the rule's shape is invalid, otherwise None. Reads nothing."""
     if not claim_value or not isinstance(claim_value, str):
         return "claimValue is required"
     if site_role and site_role not in _SITE_ROLES:
@@ -107,8 +134,17 @@ async def _validate_grant(
         return "A grant targets an instance or a site, not both"
     if (instance_id or site_id) and not instance_role:
         return "instanceRole is required for an instance/site grant"
+    if read_only_grant_refuses(instance_role, (row["canEdit"] for row in feature_rows)):
+        return f"A {instance_role} grant is read-only: none of its featurePermissions can have canEdit set"
     if not site_role and not instance_id and not site_id:
         return "A rule must grant a site role and/or an instance/site role"
+    return None
+
+
+async def _target_error(
+    conn: asyncpg.Connection, instance_id: Optional[str], site_id: Optional[str]
+) -> Optional[str]:
+    """Return an error string if the site or instance a rule is given does not exist, otherwise None."""
     if site_id and not await conn.fetchval("SELECT 1 FROM sites WHERE id = $1", site_id):
         return "Site not found"
     if instance_id and not await conn.fetchval(
@@ -118,7 +154,7 @@ async def _validate_grant(
     return None
 
 
-@router.get("/{provider_id}/role-mappings")
+@router.get("/{provider_id}/role-mappings", dependencies=[Depends(reject_limited_token)])
 async def list_role_mappings(
     provider_id: str,
     request: Request,
@@ -137,7 +173,7 @@ async def list_role_mappings(
     return {"mappings": [_serialize(r) for r in rows]}
 
 
-@router.post("/{provider_id}/role-mappings")
+@router.post("/{provider_id}/role-mappings", dependencies=[Depends(require_browser_login)])
 async def create_role_mapping(
     provider_id: str,
     body: RoleMappingInput,
@@ -154,9 +190,11 @@ async def create_role_mapping(
     instance_role = body.instanceRole or None
     priority = body.priority if isinstance(body.priority, int) else 0
 
-    error = await _validate_grant(
-        conn, body.claimValue, site_role, instance_id, site_id, instance_role
-    )
+    feature_permissions = _fp_bind(body.featurePermissions)
+    error = _grant_shape_error(
+        body.claimValue, site_role, instance_id, site_id, instance_role,
+        grant_feature_rows(None, _stored_rows(feature_permissions)),
+    ) or await _target_error(conn, instance_id, site_id)
     if error:
         raise HTTPException(status_code=400, detail=error)
 
@@ -178,7 +216,7 @@ async def create_role_mapping(
             instance_id,
             site_id,
             instance_role,
-            _fp_bind(body.featurePermissions),
+            feature_permissions,
             priority,
         )
     except asyncpg.UniqueViolationError:
@@ -189,7 +227,7 @@ async def create_role_mapping(
     return {"mapping": _serialize(row)}
 
 
-@router.put("/{provider_id}/role-mappings/{mapping_id}")
+@router.put("/{provider_id}/role-mappings/{mapping_id}", dependencies=[Depends(require_browser_login)])
 async def update_role_mapping(
     provider_id: str,
     mapping_id: str,
@@ -197,7 +235,7 @@ async def update_role_mapping(
     request: Request,
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
-    """Update a role-mapping rule. Fields left unset keep their stored value."""
+    """Update a role-mapping rule. A field that is not sent keeps its stored value."""
     await require_super_admin(request)
 
     existing = await conn.fetchrow(
@@ -206,32 +244,37 @@ async def update_role_mapping(
     if not existing or existing["providerId"] != provider_id:
         raise HTTPException(status_code=404, detail="Mapping not found")
 
-    if body.siteRole and body.siteRole not in _SITE_ROLES:
-        raise HTTPException(status_code=400, detail=f"Invalid siteRole: {body.siteRole}")
-    if body.instanceRole and body.instanceRole not in _INSTANCE_ROLES:
-        raise HTTPException(
-            status_code=400, detail=f"Invalid instanceRole: {body.instanceRole}"
-        )
-
     claim_value = body.claimValue if body.claimValue is not None else existing["claimValue"]
-    site_role = (body.siteRole or None) if body.siteRole is not None else existing["siteRole"]
-    instance_id = (
-        (body.instanceId or None) if body.instanceId is not None else existing["instanceId"]
-    )
-    site_id = (body.siteId or None) if body.siteId is not None else existing["siteId"]
-    instance_role = (
-        (body.instanceRole or None)
-        if body.instanceRole is not None
-        else existing["instanceRole"]
-    )
+    site_role = _sent_or_stored(body, "siteRole", existing)
+    instance_id = _sent_or_stored(body, "instanceId", existing)
+    site_id = _sent_or_stored(body, "siteId", existing)
+    instance_role = _sent_or_stored(body, "instanceRole", existing)
     priority = body.priority if isinstance(body.priority, int) else existing["priority"]
-    # Only rewrite the JSON column when the caller supplies it; otherwise keep
-    # the stored jsonb text as-is.
-    feature_permissions = (
-        _fp_bind(body.featurePermissions)
-        if body.featurePermissions is not None
-        else existing["featurePermissions"]
+    # A rule that is not sent its rows keeps the ones its stored role held. A row that an earlier
+    # version stored with canEdit for a read-only role is listed as a view row, so it stays one:
+    # it neither refuses an update of another field nor turns into an edit row under a new role.
+    if "featurePermissions" in body.model_fields_set:
+        feature_permissions = _fp_bind(body.featurePermissions)
+    elif existing["featurePermissions"] is None:
+        feature_permissions = None
+    else:
+        feature_permissions = json.dumps(
+            grant_feature_rows(existing["instanceRole"], _stored_rows(existing["featurePermissions"]))
+        )
+    # The rule as it will be stored, checked whole: a field that is not sent keeps a value the
+    # sent ones may not go with (a role changed to a read-only one over stored edit rows). A
+    # target the rule already has is not looked up: a rule whose instance or site is gone can
+    # still be edited. One it is moved to has to exist, as for a new rule.
+    error = _grant_shape_error(
+        claim_value, site_role, instance_id, site_id, instance_role,
+        grant_feature_rows(None, _stored_rows(feature_permissions)),
+    ) or await _target_error(
+        conn,
+        instance_id if instance_id != existing["instanceId"] else None,
+        site_id if site_id != existing["siteId"] else None,
     )
+    if error:
+        raise HTTPException(status_code=400, detail=error)
 
     try:
         row = await conn.fetchrow(
@@ -260,12 +303,12 @@ async def update_role_mapping(
     except asyncpg.UniqueViolationError:
         raise HTTPException(
             status_code=409,
-            detail="A rule for this claim value and instance already exists",
+            detail="A rule for this claim value and target already exists",
         )
     return {"mapping": _serialize(row)}
 
 
-@router.delete("/{provider_id}/role-mappings/{mapping_id}")
+@router.delete("/{provider_id}/role-mappings/{mapping_id}", dependencies=[Depends(require_browser_login)])
 async def delete_role_mapping(
     provider_id: str,
     mapping_id: str,
@@ -294,10 +337,11 @@ async def delete_role_mapping(
 
 class ProviderUpsertInput(BaseModel):
     """Create/update body. providerId/displayName/clientId/clientSecret are
-    required on create; update patches whatever is supplied."""
+    required on create; update patches whatever is sent, and a null clears an
+    endpoint, the scopes or the groups claim."""
 
     providerId: Optional[str] = None
-    displayName: Optional[str] = None
+    displayName: Optional[RecordName] = None
     clientId: Optional[str] = None
     clientSecret: Optional[str] = None
     enabled: Optional[bool] = None
@@ -319,10 +363,9 @@ def _iso(value: Any) -> Any:
     return value.isoformat() if isinstance(value, datetime) else value
 
 
-def _serialize_provider(row: asyncpg.Record, include_secret: bool = False) -> Dict[str, Any]:
-    """Shape a provider row for the frontend. The client secret is only ever
-    returned on the single-item GET (for editing), never on lists or writes."""
-    data = {
+def _serialize_provider(row: asyncpg.Record) -> Dict[str, Any]:
+    """Shape a provider row for the frontend. The client secret is never returned."""
+    return {
         "id": row["id"],
         "providerId": row["providerId"],
         "displayName": row["displayName"],
@@ -339,12 +382,9 @@ def _serialize_provider(row: asyncpg.Record, include_secret: bool = False) -> Di
         "createdAt": _iso(row["createdAt"]),
         "updatedAt": _iso(row["updatedAt"]),
     }
-    if include_secret:
-        data["clientSecret"] = row["clientSecret"]
-    return data
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(reject_limited_token)])
 async def list_providers(
     request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)
 ):
@@ -354,7 +394,7 @@ async def list_providers(
     return {"providers": [_serialize_provider(r) for r in rows]}
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(require_browser_login)])
 async def upsert_provider(
     body: ProviderUpsertInput,
     request: Request,
@@ -429,30 +469,30 @@ async def list_public_providers(conn: asyncpg.Connection = Depends(org_conn)):
     }
 
 
-@router.get("/{provider_id}")
+@router.get("/{provider_id}", dependencies=[Depends(reject_limited_token)])
 async def get_provider(
     provider_id: str,
     request: Request,
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
-    """Get a single provider, including its client secret for editing."""
+    """Get a single provider (never includes its client secret)."""
     await require_super_admin(request)
     row = await conn.fetchrow(
         'SELECT * FROM oauth_providers WHERE "providerId" = $1', provider_id
     )
     if not row:
         raise HTTPException(status_code=404, detail="Provider not found")
-    return {"provider": _serialize_provider(row, include_secret=True)}
+    return {"provider": _serialize_provider(row)}
 
 
-@router.put("/{provider_id}")
+@router.put("/{provider_id}", dependencies=[Depends(require_browser_login)])
 async def update_provider(
     provider_id: str,
     body: ProviderUpsertInput,
     request: Request,
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
-    """Full update. Unset fields keep their stored value; the client secret is
+    """Update a provider. A field that is not sent keeps its stored value; the client secret is
     only rewritten when a non-empty value is supplied."""
     await require_super_admin(request)
     existing = await conn.fetchrow(
@@ -460,9 +500,6 @@ async def update_provider(
     )
     if not existing:
         raise HTTPException(status_code=404, detail="Provider not found")
-
-    def keep_nullable(new: Optional[str], key: str) -> Optional[str]:
-        return (new or None) if new is not None else existing[key]
 
     display_name = body.displayName if body.displayName is not None else existing["displayName"]
     client_id = body.clientId if body.clientId is not None else existing["clientId"]
@@ -499,19 +536,19 @@ async def update_provider(
         client_id,
         client_secret,
         enabled,
-        keep_nullable(body.discoveryUrl, "discoveryUrl"),
-        keep_nullable(body.authorizationUrl, "authorizationUrl"),
-        keep_nullable(body.tokenUrl, "tokenUrl"),
-        keep_nullable(body.userInfoUrl, "userInfoUrl"),
-        keep_nullable(body.scopes, "scopes"),
+        _sent_or_stored(body, "discoveryUrl", existing),
+        _sent_or_stored(body, "authorizationUrl", existing),
+        _sent_or_stored(body, "tokenUrl", existing),
+        _sent_or_stored(body, "userInfoUrl", existing),
+        _sent_or_stored(body, "scopes", existing),
         pkce,
         role_mapping,
-        keep_nullable(body.groupsClaim, "groupsClaim"),
+        _sent_or_stored(body, "groupsClaim", existing),
     )
     return {"provider": _serialize_provider(row)}
 
 
-@router.patch("/{provider_id}")
+@router.patch("/{provider_id}", dependencies=[Depends(require_browser_login)])
 async def set_provider_enabled(
     provider_id: str,
     body: ProviderEnabledInput,
@@ -533,7 +570,7 @@ async def set_provider_enabled(
     return {"provider": _serialize_provider(row)}
 
 
-@router.delete("/{provider_id}")
+@router.delete("/{provider_id}", dependencies=[Depends(require_browser_login)])
 async def delete_provider(
     provider_id: str,
     request: Request,

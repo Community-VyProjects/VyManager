@@ -3,7 +3,7 @@
 One class holds the ``policy route-map`` commands both VyOS versions have,
 with the 1.4 values. ``match rpki-extcommunity`` and ``match source-peer``
 exist only on 1.5; their path methods live on the 1.5 subclass, and
-``_VERSIONED_NODES`` maps each node to the path method that defines it.
+``_VERSIONED_NODES`` maps each node to the path methods under it.
 Value lists that differ by version (EVPN route types, the table range, and
 whether ``set as-path prepend`` excludes ``prepend-last-as``) are methods the
 subclass overrides.
@@ -13,9 +13,12 @@ value leaf, a value form (the node plus the value, used to set it). A flag is
 set and deleted on the same path.
 """
 
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from ..base import BaseFeatureMapper
+from vyos_builders.value_checks import interface_name
+
+from ..base import VersionedNodeMapper
+from ..rule_tree import tree_set_paths
 
 # Version-only rule nodes (keys of RouteMapMapper._VERSIONED_NODES).
 MATCH_RPKI_EXTCOMMUNITY = "match rpki-extcommunity"
@@ -40,36 +43,55 @@ COMMUNITY_WELL_KNOWN: Tuple[str, ...] = (
 )
 # ``match evpn route-type`` on 1.4.
 EVPN_ROUTE_TYPES: Tuple[str, ...] = ("macip", "multicast", "prefix")
-# ``match evpn vni``: the node.def takes 0-16777214 on both builds and FRR's
-# grammar takes 1-16777215, so only the overlap commits.
-EVPN_VNI_RANGE: Tuple[int, int] = (1, 16777214)
-# ``set table`` on 1.4.
-TABLE_RANGE: Tuple[int, int] = (1, 200)
+
+# Lab syntax bounds.
+RANGES: Dict[str, Dict[str, int]] = {
+    "rule": {"min": 1, "max": 65535},
+    "continue": {"min": 1, "max": 65535},
+    "on_match_goto": {"min": 1, "max": 65535},
+    "match_local_preference": {"min": 0, "max": 4294967295},
+    "match_metric": {"min": 1, "max": 65535},
+    "match_tag": {"min": 1, "max": 65535},
+    "ip_prefix_len": {"min": 0, "max": 32},
+    "ipv6_prefix_len": {"min": 0, "max": 128},
+    "aggregator_as": {"min": 1, "max": 4294967295},
+    "as_number": {"min": 1, "max": 4294967295},
+    "as_path_prepend_last_as": {"min": 1, "max": 10},
+    "distance": {"min": 0, "max": 255},
+    "local_preference": {"min": 0, "max": 4294967295},
+    "weight": {"min": 0, "max": 4294967295},
+    "metric": {"min": 0, "max": 4294967295},
+    "tag": {"min": 1, "max": 65535},
+    "extcommunity_bandwidth": {"min": 1, "max": 25600},
+    "community_part": {"min": 0, "max": 65535},
+    "large_community_part": {"min": 0, "max": 4294967295},
+    "extcommunity_asn": {"min": 0, "max": 65535},
+    "extcommunity_asn_value": {"min": 0, "max": 4294967295},
+    "extcommunity_ip_value": {"min": 0, "max": 65535},
+    # ``match ip address|nexthop|route-source access-list``: an IPv4
+    # access-list is a u32 tag. The val_help ranges are a hint; the labs
+    # commit numbers outside them (500, 2700).
+    "ip_access_list": {"min": 0, "max": 4294967295},
+    # ``match evpn rd`` four-byte form ASN4:NN; the two-byte ASN:NN and IPv4:NN
+    # forms use the extcommunity_* bounds above (the same lab checks).
+    "evpn_rd_asn4": {"min": 65536, "max": 4294967295},
+    "evpn_rd_asn4_value": {"min": 0, "max": 65535},
+    # The node.def takes 0-16777214 on both builds and FRR's grammar takes
+    # 1-16777215, so only the overlap commits.
+    "evpn_vni": {"min": 1, "max": 16777214},
+    # ``set table``; 1.5 takes more.
+    "table": {"min": 1, "max": 200},
+}
 
 
-class RouteMapMapper(BaseFeatureMapper):
+class RouteMapMapper(VersionedNodeMapper):
     """Route-map commands both VyOS versions have."""
 
-    _VERSIONED_NODES: Dict[str, str] = {
-        MATCH_RPKI_EXTCOMMUNITY: "get_match_rpki_extcommunity_path",
-        MATCH_SOURCE_PEER: "get_match_source_peer_path",
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        MATCH_RPKI_EXTCOMMUNITY: ("get_match_rpki_extcommunity_path", "get_match_rpki_extcommunity"),
+        MATCH_SOURCE_PEER: ("get_match_source_peer_path", "get_match_source_peer"),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only rule nodes this device has.
-
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"route-map rule {node} is not supported on this device")
+    _NODE_LABEL = "route-map rule {node}"
 
     # ========================================================================
     # Value lists
@@ -77,6 +99,10 @@ class RouteMapMapper(BaseFeatureMapper):
 
     def rule_actions(self) -> Tuple[str, ...]:
         return RULE_ACTIONS
+
+    def vrf_name_characters(self) -> Optional[str]:
+        """Character class of the lab `vrf-name` validator; None when it has none (1.4)."""
+        return None
 
     def origins(self) -> Tuple[str, ...]:
         return ORIGINS
@@ -103,13 +129,6 @@ class RouteMapMapper(BaseFeatureMapper):
         """Values this device accepts for ``match evpn route-type``."""
         return EVPN_ROUTE_TYPES
 
-    def evpn_vni_range(self) -> Tuple[int, int]:
-        return EVPN_VNI_RANGE
-
-    def table_range(self) -> Tuple[int, int]:
-        """Range this device accepts for ``set table``."""
-        return TABLE_RANGE
-
     def as_path_prepend_exclusive(self) -> bool:
         """Whether ``set as-path prepend`` and ``prepend-last-as`` fail together."""
         return False
@@ -123,7 +142,10 @@ class RouteMapMapper(BaseFeatureMapper):
 
         return parse_route_map_config(self, full_config)
 
-    def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[int, Any]]:
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
         """Raw rule subtrees of one route-map (reorder), or None when it is absent."""
         from .config_parse import rule_trees
 
@@ -135,6 +157,12 @@ class RouteMapMapper(BaseFeatureMapper):
 
         return rule_targets(tree)
 
+    def moved_targets(self, rules: Iterable[str], moves: Sequence[Tuple[str, str]]) -> Dict[int, int]:
+        """The new number of each ``continue`` / ``on-match goto`` target that a reorder moves."""
+        from .config_parse import moved_targets
+
+        return moved_targets(rules, moves)
+
     def retarget_rule_tree(self, tree: Any, renumber: Dict[int, int]) -> Any:
         """Copy of a raw rule subtree with ``continue`` / ``on-match goto`` renumbered (reorder)."""
         from .config_parse import retarget_rule_tree
@@ -142,29 +170,8 @@ class RouteMapMapper(BaseFeatureMapper):
         return retarget_rule_tree(tree, renumber)
 
     def rule_tree_paths(self, name: str, rule: str, tree: Any) -> List[List[str]]:
-        """Set paths that recreate a rule from its config subtree (reorder).
-
-        A value leaf is one path with its value, a ``multi:`` leaf one path
-        per value, and a flag (``{}``) the path itself, so every leaf the
-        device holds is kept.
-        """
-        paths: List[List[str]] = []
-
-        def walk(prefix: List[str], node: Any) -> None:
-            if isinstance(node, dict):
-                if not node and prefix:
-                    paths.append(prefix)
-                for key, child in node.items():
-                    walk(prefix + [str(key)], child)
-            elif isinstance(node, list):
-                for item in node:
-                    paths.append(prefix + [str(item)])
-            elif node is not None:
-                paths.append(prefix + [str(node)])
-
-        base = self.get_rule_path(name, rule)
-        walk([], tree if isinstance(tree, dict) else {})
-        return [base] + [base + path for path in paths]
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.get_rule_path(name, rule), tree)
 
     # ========================================================================
     # Route-map
@@ -467,7 +474,7 @@ class RouteMapMapper(BaseFeatureMapper):
         return self._rule_node(name, rule, "match", "interface")
 
     def get_match_interface(self, name: str, rule: str, interface: str) -> List[str]:
-        return self.get_match_interface_path(name, rule) + [interface]
+        return self.get_match_interface_path(name, rule) + [interface_name("match interface", interface)]
 
     def get_match_protocol_path(self, name: str, rule: str) -> List[str]:
         return self._rule_node(name, rule, "match", "protocol")

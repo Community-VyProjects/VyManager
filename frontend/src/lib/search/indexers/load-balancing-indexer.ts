@@ -1,3 +1,5 @@
+import { apiClient } from "@/lib/api/client";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { lbService } from "@/lib/api/load-balancing";
 import { Scale } from "lucide-react";
 import { buildLocalized, createSearchResult, safeIndex } from "../utils";
@@ -64,7 +66,7 @@ function indexHaproxy({ backends, services }: ReverseProxy, i18n: SearchI18n): S
           kind: "haproxy-rule",
           feature: FEATURE,
           subcategory: `HAProxy · ${backend.name} · ${l("Rules")}`,
-          href: `/load-balancing/haproxy/backend/${encodeURIComponent(backend.name)}`,
+          href: `/load-balancing/haproxy/backend/${encodeURIComponent(backend.name)}?tab=rules`,
           icon: Scale,
           keywords: ["haproxy", l("rule"), backend.name, rule.rule_id, ...(rule.domain_name ?? [])],
           data: { backend: backend.name, rule },
@@ -104,7 +106,7 @@ function indexHaproxy({ backends, services }: ReverseProxy, i18n: SearchI18n): S
           kind: "haproxy-rule",
           feature: FEATURE,
           subcategory: `HAProxy · ${service.name} · ${l("Rules")}`,
-          href: `/load-balancing/haproxy/service/${encodeURIComponent(service.name)}`,
+          href: `/load-balancing/haproxy/service/${encodeURIComponent(service.name)}?tab=rules`,
           icon: Scale,
           keywords: ["haproxy", l("rule"), service.name, rule.rule_id],
           data: { service: service.name, rule },
@@ -118,9 +120,9 @@ function indexHaproxy({ backends, services }: ReverseProxy, i18n: SearchI18n): S
 
 export const loadBalancingIndexer: SearchIndexer = {
   id: "load-balancing",
-  index: async (i18n) =>
-    safeIndex("haproxy", async () => {
-      const config = await lbService.getConfig();
+  index: async (i18n, canRead) =>
+    safeIndex("haproxy", canRead(FeatureGroup.LOAD_BALANCING), async () => {
+      const config = await apiClient.whenFree(() => lbService.getConfig());
       const reverseProxy = config.reverse_proxy;
       if (!reverseProxy) return [];
       return buildLocalized(i18n, (l) => indexHaproxy(reverseProxy, l));

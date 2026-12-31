@@ -95,9 +95,11 @@ def test_capabilities_follow_the_device(monkeypatch, commit, version, supported)
     assert features["check_target_vrf"]["supported"] is supported
     assert features["check_policy"]["values"] == ["any-available", "all-available"]
     assert features["check_type"]["values"] == ["arp", "icmp", "tcp"]
-    assert (features["check_port"]["min"], features["check_port"]["max"]) == (1, 65535)
-    assert (features["check_timeout"]["min"], features["check_timeout"]["max"]) == (1, 255)
-    assert (features["metric"]["min"], features["metric"]["max"]) == (1, 255)
+    assert body["ranges"] == {
+        "check_port": {"min": 1, "max": 65535},
+        "check_timeout": {"min": 1, "max": 255},
+        "metric": {"min": 1, "max": 255},
+    }
     assert "version_info" not in body
 
 
@@ -275,3 +277,16 @@ def test_routes_pass_a_session_http_exception_through(monkeypatch, commit, metho
     resp = getattr(test_client, method)(path, **({"json": body} if body else {}))
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "No active VyOS session"
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_next_hop_interface", "value": "192.0.2.1,eth 0"},
+    {"op": "set_dhcp_interface", "value": "eth'0"},
+    {"op": "delete_dhcp_interface_metric", "value": "eth 0"},
+])
+def test_batch_bad_interface_name_is_400(client, operation):
+    test_client, executed = client
+    resp = _batch(test_client, [{"op": "set_route"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"].endswith("interface must be an interface name")
+    assert executed == []

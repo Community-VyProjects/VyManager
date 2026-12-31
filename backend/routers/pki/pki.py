@@ -63,9 +63,6 @@ _CONVERTIBLE_KEY_LABELS = ("RSA PRIVATE KEY", "EC PRIVATE KEY")
 # One armor line; the label is anything up to the closing dashes.
 _ARMOR_LINE = re.compile(r"-----(?P<kind>BEGIN|END) (?P<label>[^\n]*?)-----")
 
-# Lab tag syntax for every `pki <kind> <name>` node (same on 1.4 and 1.5).
-NAME_PATTERN = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
-
 _OPENVPN_BLOCK = re.compile(
     r"-----BEGIN OpenVPN Static key V(?P<version>\d+)-----(?P<body>.*?)-----END OpenVPN Static key V(?P=version)-----",
     re.DOTALL,
@@ -75,7 +72,8 @@ _RSA_SIZES = (2048, 3072, 4096)
 _EC_CURVES = {256: ec.SECP256R1, 384: ec.SECP384R1, 521: ec.SECP521R1}
 _COUNTRY = re.compile(r"[A-Za-z]{2}")
 MAX_DAYS = 36500
-MAX_COMMON_NAME = 64
+MAX_COMMON_NAME = 64  # UTF-8 bytes, as x509.NameAttribute counts them
+MAX_PASSPHRASE_BYTES = 1023  # UTF-8 bytes; serialization.BestAvailableEncryption refuses more when the key is written
 
 
 def _block_body(body: str) -> str:
@@ -178,17 +176,6 @@ def _openssh_public_key_data(value: str) -> str:
     return _bare_value(value)
 
 
-def _check_name(value: str) -> str:
-    if not value.strip():
-        raise ValueError("name must not be blank")
-    if not NAME_PATTERN.fullmatch(value):
-        raise ValueError(
-            "name must start with a letter, digit, '-' or '_' and contain only "
-            "letters, digits, '_', '-', '.' or '+'"
-        )
-    return value
-
-
 def _mapper(version: str) -> PKIMapper:
     return cast(PKIMapper, CommandMapperRegistry.get_mapper("pki", version))
 
@@ -202,6 +189,8 @@ def _reject_existing(mapper: PKIMapper, full_config: Any, kind: str, name: str) 
 def _check_key(key_type: str, key_size: int, encrypt_key: bool, passphrase: Optional[str]) -> None:
     if encrypt_key and not passphrase:
         raise HTTPException(status_code=400, detail="Passphrase required when encrypt_key is True")
+    if encrypt_key and passphrase and len(passphrase.encode()) > MAX_PASSPHRASE_BYTES:
+        raise HTTPException(status_code=400, detail=f"Passphrase must be at most {MAX_PASSPHRASE_BYTES} bytes")
     if key_type == "rsa" and key_size not in _RSA_SIZES:
         raise HTTPException(status_code=400, detail="RSA key size must be 2048, 3072, or 4096")
     if key_type == "ec" and key_size not in _EC_CURVES:
@@ -213,8 +202,8 @@ def _check_subject(country: Optional[str], common_name: str, days: int) -> None:
         raise HTTPException(status_code=400, detail=f"days must be between 1 and {MAX_DAYS}")
     if country and not _COUNTRY.fullmatch(country):
         raise HTTPException(status_code=400, detail="country must be a 2-letter code")
-    if not common_name.strip() or len(common_name) > MAX_COMMON_NAME:
-        raise HTTPException(status_code=400, detail=f"common_name must be 1 to {MAX_COMMON_NAME} characters")
+    if not common_name.strip() or len(common_name.encode()) > MAX_COMMON_NAME:
+        raise HTTPException(status_code=400, detail=f"common_name must be 1 to {MAX_COMMON_NAME} bytes")
 
 
 # A DNS SAN: optional leading "*.", labels of 1-63 [A-Za-z0-9-] chars that do
@@ -335,7 +324,7 @@ class PKIBatchRequest(BaseModel):
     @field_validator("item_name")
     @classmethod
     def _item_name_valid(cls, value: Optional[str]) -> Optional[str]:
-        return None if value is None else _check_name(value)
+        return None if value is None else PKIMapper.object_name(value)
 
 
 class _NamedRequest(BaseModel):
@@ -345,7 +334,7 @@ class _NamedRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def _name_valid(cls, value: str) -> str:
-        return _check_name(value)
+        return PKIMapper.object_name(value)
 
 
 class VyOSResponse(BaseModel):
@@ -536,7 +525,7 @@ class GenerateCARequest(_NamedRequest):
     state: Optional[str] = Field(None, description="State or province")
     locality: Optional[str] = Field(None, description="Locality or city")
     organization: Optional[str] = Field(None, description="Organization name")
-    common_name: str = Field(..., description="Common Name (CN), 1 to 64 characters")
+    common_name: str = Field(..., description="Common Name (CN), 1 to 64 bytes")
     days: int = Field(3650, description="Validity period in days (1 to 36500)")
     encrypt_key: bool = Field(False, description="Encrypt the private key with a passphrase")
     passphrase: Optional[str] = Field(None, description="Passphrase for key encryption (required if encrypt_key is True)")
@@ -713,7 +702,7 @@ class GenerateCertificateRequest(_NamedRequest):
     state: Optional[str] = Field(None, description="State or province")
     locality: Optional[str] = Field(None, description="Locality or city")
     organization: Optional[str] = Field(None, description="Organization name")
-    common_name: str = Field(..., description="Common Name (CN), 1 to 64 characters")
+    common_name: str = Field(..., description="Common Name (CN), 1 to 64 bytes")
     days: int = Field(365, description="Validity period in days (1 to 36500)")
     subject_alt_names: Optional[List[str]] = Field(None, description="Subject Alternative Names (DNS names or IPs)")
     encrypt_key: bool = Field(False, description="Encrypt the private key with a passphrase")

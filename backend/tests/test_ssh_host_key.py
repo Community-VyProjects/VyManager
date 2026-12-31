@@ -13,6 +13,7 @@ import routers.container.container as container_router
 import routers.system.system as system_router
 import utils.archive_url as archive_url
 import utils.ssh as ssh
+from stream_auth import SignedIn
 
 
 def _run(coro):
@@ -83,6 +84,18 @@ def _opener(conn):
                 conn.held -= 1
         return _cm()
     return open_conn
+
+
+def _archive_host_answers(monkeypatch):
+    """Stand in for the archive address check and its TCP connect; the tests here fake the SSH layer."""
+    async def addresses(hostname, port, *, private_allowed):
+        return ["192.0.2.10"]
+
+    async def connected(addresses, port):
+        return SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setattr(archive_url, "_archive_addresses", addresses)
+    monkeypatch.setattr(archive_url, "_connected_socket", connected)
 
 
 def test_rejection_is_not_an_ssh_error():
@@ -328,6 +341,7 @@ def test_sftp_archive_does_not_hide_a_changed_host_key(monkeypatch):
         raise ssh.SshHostKeyRejected()
 
     monkeypatch.setattr(archive_url, "connect_ssh", reject)
+    _archive_host_answers(monkeypatch)
     with pytest.raises(ssh.SshHostKeyRejected):
         _run(archive_url.list_archive_files(
             "sftp://vyos:secret@backup.example/cfg/",
@@ -338,6 +352,7 @@ def test_sftp_archive_does_not_hide_a_changed_host_key(monkeypatch):
         _run(archive_url.fetch_archive_file_content(
             "sftp://vyos:secret@backup.example/cfg/",
             "config.boot",
+            max_bytes=1024,
             open_conn=lambda: None,
             instance_id="inst",
         ))
@@ -348,7 +363,7 @@ def test_sftp_archive_without_instance_does_not_connect(monkeypatch):
         raise AssertionError("unpinned SSH connect")
 
     monkeypatch.setattr(archive_url.asyncssh, "connect", fail_connect)
-    with pytest.raises(ValueError, match="active instance"):
+    with pytest.raises(RuntimeError, match="active instance"):
         _run(archive_url.list_archive_files("scp://backup.example/cfg/"))
 
 
@@ -398,8 +413,7 @@ def test_container_ssh_passes_instance_and_hides_key_material(monkeypatch):
         raise ssh.SshHostKeyRejected()
 
     monkeypatch.setattr(container_router, "request_scoped_conn", scoped)
-    monkeypatch.setattr(container_router, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(container_router.asyncssh, "import_private_key", lambda pem: "client-key")
+    monkeypatch.setattr(container_router, "open_private_key", lambda *args: "client-key")
     monkeypatch.setattr(container_router, "connect_ssh", reject)
 
     request = SimpleNamespace(state=SimpleNamespace(
@@ -435,14 +449,15 @@ def _patch_archive_endpoint(monkeypatch, error):
             return "1.4"
 
     class _Mapper:
-        def parse_config_management(self, system_cfg):
-            return {"archive_locations": ["sftp://backup.example/cfg/"]}
+        def archive_locations(self, system_cfg):
+            return ["sftp://backup.example/cfg/"]
 
     async def fail(*args, **kwargs):
         raise error
 
     monkeypatch.setattr(system_router, "require_read_permission", allow)
     monkeypatch.setattr(system_router, "get_session_vyos_service", lambda request: _Service())
+    monkeypatch.setattr(system_router, "get_live_vyos_service", lambda request: _Service())
     monkeypatch.setattr(system_router.CommandMapperRegistry, "get_mapper", lambda *args: _Mapper())
     monkeypatch.setattr(system_router, "_list_archive_files", fail)
     monkeypatch.setattr(system_router, "fetch_archive_file_content", fail)
@@ -473,7 +488,7 @@ def test_archive_endpoints_reject_a_missing_instance(monkeypatch):
         _run(system_router.list_archive_files_endpoint(
             request, "sftp://backup.example/cfg/",
         ))
-    assert raised.value.status_code == 400
+    assert raised.value.status_code == 404
 
 
 def test_console_and_monitoring_pin_and_report_a_changed_key(monkeypatch):
@@ -525,13 +540,12 @@ def test_console_and_monitoring_pin_and_report_a_changed_key(monkeypatch):
     monkeypatch.setattr(console_router, "websocket_origin_allowed", lambda origin: True)
     monkeypatch.setattr(
         console_router,
-        "_authenticate_websocket",
-        lambda websocket: _done({"user_id": "user", "instance_id": "inst-9"}),
+        "sign_in_websocket",
+        lambda websocket: _done(SignedIn(user_id="user", instance_id="inst-9")),
     )
     monkeypatch.setattr(console_router, "ws_org_conn", org_conn)
     monkeypatch.setattr(console_router, "check_permission", allow)
-    monkeypatch.setattr(console_router, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(console_router.asyncssh, "import_private_key", lambda pem: "client-key")
+    monkeypatch.setattr(console_router, "open_private_key", lambda *args: "client-key")
     monkeypatch.setattr(console_router, "connect_ssh", reject)
     _run(console_router.websocket_console(console_socket))
     assert calls[0]["instance_id"] == "inst-9"
@@ -551,15 +565,12 @@ def test_console_and_monitoring_pin_and_report_a_changed_key(monkeypatch):
     monkeypatch.setattr(monitoring_router, "websocket_origin_allowed", lambda origin: True)
     monkeypatch.setattr(
         monitoring_router,
-        "_authenticate_websocket",
-        lambda websocket: _done({"user_id": "user", "instance_id": "inst-9"}),
+        "sign_in_websocket",
+        lambda websocket: _done(SignedIn(user_id="user", instance_id="inst-9")),
     )
     monkeypatch.setattr(monitoring_router, "ws_org_conn", org_conn)
     monkeypatch.setattr(monitoring_router, "check_permission", allow)
-    monkeypatch.setattr(monitoring_router, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(
-        monitoring_router.asyncssh, "import_private_key", lambda pem: "client-key",
-    )
+    monkeypatch.setattr(monitoring_router, "open_private_key", lambda *args: "client-key")
     monkeypatch.setattr(monitoring_router, "build_command", lambda name, params: "show interfaces")
     monkeypatch.setattr(monitoring_router, "connect_ssh", reject)
     _run(monitoring_router.websocket_monitor(monitor_socket))
@@ -578,6 +589,77 @@ def _done(value):
     async def inner(*args, **kwargs):
         return value
     return inner()
+
+
+def test_a_stored_key_that_does_not_open_is_refused_before_any_login(monkeypatch, caplog):
+    """The three SSH users of the stored key say the same thing when it does not open (#2197)."""
+    import routers.console.console as console_router
+    import routers.monitoring.monitoring as monitoring_router
+
+    # Not a ciphertext of this server's SSH_ENCRYPTION_KEY: open_private_key gives None.
+    monkeypatch.setenv("SSH_ENCRYPTION_KEY", "11" * 32)
+    row = {
+        "host": "10.1.1.1", "sshPort": 2222, "sshUsername": "vyos",
+        "sshEncryptedPrivKey": "ZW5j", "sshKeyNonce": "bm9uY2Vub25jZTEy", "sshKeyConfigured": True,
+    }
+
+    class _Row:
+        async def fetchrow(self, *args):
+            return row
+
+    @asynccontextmanager
+    async def conn(*args):
+        yield _Row()
+
+    async def allow(*args, **kwargs):
+        return True
+
+    async def never(**kwargs):
+        raise AssertionError("no login is tried with a key that does not open")
+
+    class _Socket:
+        def __init__(self):
+            self.sent = []
+            self.closed = False
+            self.headers = {"origin": "https://app.example"}
+
+        async def accept(self):
+            return None
+
+        async def send_json(self, payload):
+            self.sent.append(payload)
+
+        async def close(self, code=None):
+            self.closed = True
+
+        async def receive_json(self):
+            return {"command": "monitor_interfaces", "params": {}}
+
+    message = "SSH key could not be loaded. Regenerate the SSH key in instance settings."
+    for router, key in ((console_router, "message"), (monitoring_router, "data")):
+        socket = _Socket()
+        monkeypatch.setattr(router, "websocket_origin_allowed", lambda origin: True)
+        monkeypatch.setattr(
+            router, "sign_in_websocket", lambda websocket: _done(SignedIn(user_id="user", instance_id="inst-9")),
+        )
+        monkeypatch.setattr(router, "ws_org_conn", conn)
+        monkeypatch.setattr(router, "check_permission", allow)
+        monkeypatch.setattr(router, "connect_ssh", never)
+        if router is monitoring_router:
+            monkeypatch.setattr(router, "build_command", lambda name, params: "show interfaces")
+        with caplog.at_level("WARNING"):
+            _run(router.websocket_console(socket) if router is console_router else router.websocket_monitor(socket))
+        assert {"type": "error", key: message} in socket.sent and socket.closed is True
+        assert "the stored SSH key of instance inst-9 does not open" in caplog.text
+        caplog.clear()
+
+    monkeypatch.setattr(container_router, "request_scoped_conn", conn)
+    monkeypatch.setattr(container_router, "connect_ssh", never)
+    request = SimpleNamespace(state=SimpleNamespace(user={"id": "user"}, instance={"id": "inst-9"}))
+    for gate in (container_router._get_ssh_connection, container_router._require_ssh_key_configured):
+        with pytest.raises(HTTPException) as raised:
+            _run(gate(request))
+        assert (raised.value.status_code, raised.value.detail) == (409, "SSH key could not be loaded.")
 
 
 def test_message_says_how_to_reset():
@@ -630,22 +712,20 @@ def test_pin_survives_a_later_sftp_failure(monkeypatch):
         def close(self):
             return None
 
-        async def __aenter__(self):
-            return self
+        def abort(self):
+            return None
 
-        async def __aexit__(self, *args):
-            return False
-
-        def start_sftp_client(self):
-            raise ValueError("archive read failed")
+        def start_sftp_client(self, **kwargs):
+            raise RuntimeError("archive read failed")
 
     async def fake_connect(*args, **kwargs):
         assert conn.held == 0
         return _SSH()
 
     monkeypatch.setattr(ssh.asyncssh, "connect", fake_connect)
+    _archive_host_answers(monkeypatch)
     conn = _Conn(row=None)
-    with pytest.raises(ValueError, match="archive read failed"):
+    with pytest.raises(RuntimeError, match="archive read failed"):
         _run(archive_url.list_archive_files(
             "sftp://vyos:secret@backup.example/cfg/",
             open_conn=_opener(conn),
@@ -688,8 +768,7 @@ def test_archive_and_container_pins_do_not_join_the_handler_transaction(monkeypa
 
     monkeypatch.setattr(container_router, "request_scoped_conn", row_conn)
     monkeypatch.setattr(container_router, "independent_org_conn", independent)
-    monkeypatch.setattr(container_router, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(container_router.asyncssh, "import_private_key", lambda pem: "key")
+    monkeypatch.setattr(container_router, "open_private_key", lambda *args: "key")
     monkeypatch.setattr(container_router, "connect_ssh", capture_ssh)
     request = SimpleNamespace(
         state=SimpleNamespace(user={"id": "u"}, instance={"id": "inst"}, org_conn=handler),
@@ -717,11 +796,12 @@ def test_archive_and_container_pins_do_not_join_the_handler_transaction(monkeypa
             return "1.4"
 
     class _Mapper:
-        def parse_config_management(self, system_cfg):
-            return {"archive_locations": ["sftp://backup.example/cfg/"]}
+        def archive_locations(self, system_cfg):
+            return ["sftp://backup.example/cfg/"]
 
     monkeypatch.setattr(system_router, "require_read_permission", allow)
     monkeypatch.setattr(system_router, "get_session_vyos_service", lambda request: _Service())
+    monkeypatch.setattr(system_router, "get_live_vyos_service", lambda request: _Service())
     monkeypatch.setattr(system_router.CommandMapperRegistry, "get_mapper", lambda *args: _Mapper())
     monkeypatch.setattr(system_router, "independent_org_conn", independent)
     monkeypatch.setattr(system_router, "_list_archive_files", capture_list)
@@ -927,57 +1007,56 @@ def test_replaced_router_pin_is_dropped_only_when_the_endpoint_changes():
     assert changed.queries[0][1] == ("inst", "10.0.0.1", 22)
 
 
-def test_reset_refuses_a_caller_who_is_not_site_admin(monkeypatch):
+class _HostKeyConn:
+    """The instance row of the host-key reset, and the pins it deletes."""
+
+    def __init__(self, org_id="org-mine"):
+        self.org_id = org_id
+        self.deleted = []
+
+    async def fetchrow(self, query, *args):
+        return {"instance_id": args[0], "site_id": "site-1", "org_id": self.org_id}
+
+    async def fetchval(self, query, *args):
+        assert query == "SELECT 1 FROM instances WHERE id = $1 FOR UPDATE"
+        return 1
+
+    async def execute(self, query, *args):
+        self.deleted.append((query, args))
+
+
+def _host_key_reset(monkeypatch, conn, admin=True):
     import fastapi_permissions
     import routers.monitoring.monitoring as monitoring_router
 
-    class _Conn:
-        async def fetchval(self, query, *args):
-            return "org-other"
-
-        async def execute(self, query, *args):
-            raise AssertionError("must not delete pins")
-
     @asynccontextmanager
     async def scoped(request):
-        yield _Conn()
+        yield conn
 
-    async def not_admin(conn, user_id):
-        return False
+    async def is_admin(db, user_id):
+        return admin
 
-    monkeypatch.setattr(fastapi_permissions, "request_scoped_conn", scoped)
-    monkeypatch.setattr(fastapi_permissions, "is_super_admin", not_admin)
+    monkeypatch.setattr(fastapi_permissions, "is_super_admin", is_admin)
+    monkeypatch.setattr(monitoring_router, "request_scoped_conn", scoped)
+    return monitoring_router
+
+
+def test_reset_refuses_a_caller_who_is_not_site_admin(monkeypatch):
+    conn = _HostKeyConn()
+    monitoring_router = _host_key_reset(monkeypatch, conn, admin=False)
     request = SimpleNamespace(state=SimpleNamespace(user={"id": "viewer"}))
     with pytest.raises(HTTPException) as raised:
         _run(monitoring_router.reset_ssh_host_key("inst-1", request))
     assert raised.value.status_code == 403
+    assert conn.deleted == []
 
 
 def test_reset_refuses_a_cross_org_instance(monkeypatch):
-    import fastapi_permissions
     import org_scope
-    import routers.monitoring.monitoring as monitoring_router
 
-    deleted = []
-
-    class _Conn:
-        async def fetchval(self, query, *args):
-            return "org-other"
-
-        async def execute(self, query, *args):
-            deleted.append(query)
-
-    @asynccontextmanager
-    async def scoped(request):
-        yield _Conn()
-
-    async def is_admin(conn, user_id):
-        return True
-
+    conn = _HostKeyConn(org_id="org-other")
+    monitoring_router = _host_key_reset(monkeypatch, conn)
     monkeypatch.setattr(org_scope, "ORG_ENFORCEMENT", True)
-    monkeypatch.setattr(fastapi_permissions, "request_scoped_conn", scoped)
-    monkeypatch.setattr(fastapi_permissions, "is_super_admin", is_admin)
-    monkeypatch.setattr(monitoring_router, "request_scoped_conn", scoped)
     request = SimpleNamespace(state=SimpleNamespace(
         user={"id": "admin"},
         user_role="VIEWER",
@@ -986,33 +1065,19 @@ def test_reset_refuses_a_cross_org_instance(monkeypatch):
     with pytest.raises(HTTPException) as raised:
         _run(monitoring_router.reset_ssh_host_key("inst-foreign", request))
     assert raised.value.status_code == 404
-    assert deleted == []
+    assert conn.deleted == []
 
 
 def test_reset_endpoint_forgets_pins_for_an_admin_in_the_org(monkeypatch):
-    import fastapi_permissions
-    import routers.monitoring.monitoring as monitoring_router
-
+    conn = _HostKeyConn()
+    monitoring_router = _host_key_reset(monkeypatch, conn)
     deleted = {}
 
-    class _Conn:
-        async def fetchval(self, query, *args):
-            return "org-mine"
+    async def record(query, *args):
+        deleted["query"] = query
+        deleted["args"] = args
 
-        async def execute(self, query, *args):
-            deleted["query"] = query
-            deleted["args"] = args
-
-    @asynccontextmanager
-    async def scoped(request):
-        yield _Conn()
-
-    async def is_admin(conn, user_id):
-        return True
-
-    monkeypatch.setattr(fastapi_permissions, "request_scoped_conn", scoped)
-    monkeypatch.setattr(fastapi_permissions, "is_super_admin", is_admin)
-    monkeypatch.setattr(monitoring_router, "request_scoped_conn", scoped)
+    conn.execute = record
     request = SimpleNamespace(state=SimpleNamespace(user={"id": "admin"}))
     result = _run(monitoring_router.reset_ssh_host_key("inst-1", request))
     assert result.success is True
@@ -1072,10 +1137,9 @@ def test_update_instance_drops_the_old_router_pin(monkeypatch):
         return None
 
     monkeypatch.setattr(session_router, "assert_row_in_acting_org", allow)
-    monkeypatch.setattr(session_router, "clear_session_cache", lambda instance_id: None)
     conn = _Conn()
     request = SimpleNamespace(state=SimpleNamespace(user={"id": "admin"}))
-    body = session_router.InstanceUpdateRequest(host="10.0.0.9", ssh_port=2222)
+    body = session_router.InstanceUpdateRequest(host="10.0.0.9", ssh_port=2222, api_key="k")
     result = _run(session_router.update_instance(request, "inst", body, conn))
     assert result.host == "10.0.0.9"
     assert result.ssh_port == 2222
@@ -1140,6 +1204,7 @@ def test_openssh_key_type_change_is_a_host_key_refusal(monkeypatch):
         raise asyncssh.HostKeyNotVerifiable("Host key is not trusted")
 
     monkeypatch.setattr(ssh.asyncssh, "connect", openssh_connect)
+    _archive_host_answers(monkeypatch)
     db = _Conn(row={"hostKey": stored})
     with pytest.raises(ssh.SshHostKeyRejected) as raised:
         _run(ssh.connect(

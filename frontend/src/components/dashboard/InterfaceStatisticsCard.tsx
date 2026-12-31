@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   X,
   Network,
-  RefreshCw,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -19,9 +18,16 @@ import {
 } from "lucide-react";
 import { InterfaceCounter } from "@/lib/api/show";
 import { getInterfaceType, formatBytes } from "@/lib/utils";
+import { interfaceDescription, parseInterfaceName } from "@/lib/interface-description";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { ethernetService } from "@/lib/api/ethernet";
+import type { EthernetConfigResponse } from "@/lib/api/types/ethernet";
 
 // ============================================================================
 // Types & Constants
@@ -259,10 +265,44 @@ function IfaceRow({ iface, expanded, onToggle, maxRx, maxTx, indent = false }: I
 // Helpers
 // ============================================================================
 
-const parseInterfaceName = (name: string) => {
-  const [parentName, vlanId] = name.split(".");
-  return { parentName, vlanId, isVif: !!vlanId && !isNaN(parseInt(vlanId)) };
-};
+/** The counters with each VLAN under its parent interface, and the descriptions of the config. */
+function groupInterfaces(raw: InterfaceCounter[], cfg: EthernetConfigResponse | null): InterfaceWithType[] {
+  const all = raw.map((iface) => {
+    const { parentName, vlanId } = parseInterfaceName(iface.interface);
+    const isVif = vlanId !== null;
+    return {
+      ...iface,
+      type: getInterfaceType(iface.interface),
+      description: interfaceDescription(iface.interface, cfg),
+      isVif,
+      parentInterface: isVif ? parentName : undefined,
+    };
+  });
+
+  const byName = new Map<string, InterfaceWithType>();
+  const vifs: InterfaceWithType[] = [];
+
+  all.forEach((iface) => {
+    if (iface.isVif && iface.parentInterface) {
+      vifs.push(iface);
+    } else {
+      byName.set(iface.interface, { ...iface, vifs: [] });
+    }
+  });
+
+  vifs.forEach((vif) => {
+    const parent = byName.get(vif.parentInterface!);
+    if (parent) parent.vifs!.push(vif);
+    else byName.set(vif.interface, { ...vif, vifs: [] });
+  });
+
+  return Array.from(byName.values())
+    .map((i) => ({
+      ...i,
+      vifs: i.vifs?.sort((a, b) => a.interface.localeCompare(b.interface)),
+    }))
+    .sort((a, b) => a.interface.localeCompare(b.interface));
+}
 
 // ============================================================================
 // Main Component
@@ -277,9 +317,6 @@ export function InterfaceStatisticsCard({
 }: InterfaceStatisticsCardProps) {
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
-  const [interfaces, setInterfaces] = useState<InterfaceWithType[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [sortKey, setSortKey] = useState<SortKey>("interface");
@@ -287,78 +324,22 @@ export function InterfaceStatisticsCard({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [currentPage, setCurrentPage] = useState(0);
 
-  const { status: sseStatus, data: sseData, error: sseError } = useDashboardData();
-  const ethernetConfigRef = useRef<Awaited<ReturnType<typeof ethernetService.getConfig>> | null>(null);
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("interface-counters");
+  const snapshot = useStreamSnapshot(sseData.interfaceCounters, autoRefresh);
+  const [ethernetConfig, setEthernetConfig] = useState<EthernetConfigResponse | null>(null);
 
   useEffect(() => {
     ethernetService
       .getConfig()
-      .then((cfg) => { ethernetConfigRef.current = cfg; })
+      .then(setEthernetConfig)
       .catch(() => {});
   }, []);
 
-  const buildGroupedInterfaces = (raw: InterfaceCounter[]): InterfaceWithType[] => {
-    const cfg = ethernetConfigRef.current;
-
-    const all = raw.map((iface) => {
-      const { parentName, vlanId, isVif } = parseInterfaceName(iface.interface);
-      let description: string | undefined;
-
-      const direct = cfg?.interfaces?.find((i) => i.name === iface.interface);
-      if (direct) {
-        description = direct.description ?? undefined;
-      } else if (isVif && parentName) {
-        const parent = cfg?.interfaces?.find((i) => i.name === parentName);
-        const vif = parent?.vif?.find((v) => v.vlan_id === vlanId);
-        description = vif?.description ?? undefined;
-      }
-
-      return {
-        ...iface,
-        type: getInterfaceType(iface.interface),
-        description,
-        isVif,
-        parentInterface: isVif ? parentName : undefined,
-      };
-    });
-
-    const byName = new Map<string, InterfaceWithType>();
-    const vifs: InterfaceWithType[] = [];
-
-    all.forEach((iface) => {
-      if (iface.isVif && iface.parentInterface) {
-        vifs.push(iface);
-      } else {
-        byName.set(iface.interface, { ...iface, vifs: [] });
-      }
-    });
-
-    vifs.forEach((vif) => {
-      const parent = byName.get(vif.parentInterface!);
-      if (parent) parent.vifs!.push(vif);
-      else byName.set(vif.interface, { ...vif, vifs: [] });
-    });
-
-    return Array.from(byName.values())
-      .map((i) => ({
-        ...i,
-        vifs: i.vifs?.sort((a, b) => a.interface.localeCompare(b.interface)),
-      }))
-      .sort((a, b) => a.interface.localeCompare(b.interface));
-  };
-
-  useEffect(() => {
-    if (!sseData.interfaceCounters || !autoRefresh) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync live SSE counters into state
-    setInterfaces(buildGroupedInterfaces(sseData.interfaceCounters.interfaces));
-    setLoading(false);
-    setError(null);
-  }, [sseData.interfaceCounters, autoRefresh]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- surface SSE stream error
-    if (sseError) { setError(sseError); setLoading(false); }
-  }, [sseError]);
+  const interfaces = useMemo(
+    () => groupInterfaces(snapshot?.interfaces ?? [], ethernetConfig),
+    [snapshot, ethernetConfig],
+  );
 
   // Reset to first page when filter changes
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reset to first page when the filter changes
@@ -412,8 +393,9 @@ export function InterfaceStatisticsCard({
     });
 
   const pageCount = Math.ceil(filtered.length / PAGE_SIZE);
-  const paged = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
-  const isConnected = sseStatus === "connected";
+  // The live list can shrink below the chosen page.
+  const page = Math.min(currentPage, Math.max(pageCount - 1, 0));
+  const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   return (
     <Card className="flex flex-col h-full">
@@ -425,21 +407,12 @@ export function InterfaceStatisticsCard({
         <div className="flex items-center gap-1.5">
           <Input
             placeholder={t("interfaceStatistics.filterPlaceholder")}
+            aria-label={t("interfaceStatistics.filterPlaceholder")}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             className="h-7 w-28 text-xs"
           />
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.streaming", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-1 ${autoRefresh && isConnected ? "animate-spin" : ""}`}
-            />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -449,23 +422,23 @@ export function InterfaceStatisticsCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {error ? (
-          <div className="px-4 py-6 text-destructive text-sm text-center">{error}</div>
-        ) : loading ? (
-          <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.connecting")}</div>
+        {snapshot === null ? (
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : (
           <>
             {/* Sort + count bar — pinned */}
             <div className="flex items-center gap-2 px-3 py-1.5 border-b border-t bg-muted/20 text-xs shrink-0">
-              <span className="text-muted-foreground shrink-0">{t("interfaceStatistics.sort")}</span>
+              <span className="text-muted-foreground shrink-0">{tc("inlineLabel", { label: t("interfaceStatistics.sort") })}</span>
               {(["interface", "rx_bytes", "tx_bytes"] as SortKey[]).map((key) => {
                 const labels: Record<SortKey, string> = {
                   interface: tc("name"),
@@ -526,21 +499,21 @@ export function InterfaceStatisticsCard({
                   variant="ghost"
                   size="sm"
                   className="h-6 px-2 text-xs"
-                  disabled={currentPage === 0}
-                  onClick={() => setCurrentPage((p) => p - 1)}
+                  disabled={page === 0}
+                  onClick={() => setCurrentPage(page - 1)}
                 >
                   <ChevronLeft className="h-3 w-3 mr-1" />
                   {t("interfaceStatistics.prev")}
                 </Button>
                 <span>
-                  {t("interfaceStatistics.page", { current: currentPage + 1, total: pageCount })}
+                  {t("interfaceStatistics.page", { current: page + 1, total: pageCount })}
                 </span>
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-6 px-2 text-xs"
-                  disabled={currentPage === pageCount - 1}
-                  onClick={() => setCurrentPage((p) => p + 1)}
+                  disabled={page === pageCount - 1}
+                  onClick={() => setCurrentPage(page + 1)}
                 >
                   {t("interfaceStatistics.next")}
                   <ChevronRight className="h-3 w-3 ml-1" />

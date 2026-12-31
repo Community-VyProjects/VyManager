@@ -9,71 +9,28 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { LineLoading } from "@/components/ui/part-loading";
 import {
-  ArrowUpCircle,
-  CheckCircle2,
-  Loader2,
   RefreshCw,
-  AlertTriangle,
-  MinusCircle,
   PackageSearch,
   Search,
 } from "lucide-react";
-import {
-  InstanceUpdateStatus,
-  SiteUpdatesSummary,
-} from "@/lib/api/system-updates";
+import { UpdateStatusBadge } from "@/components/system/UpdateStatusBadge";
+import { SiteUpdatesSummary } from "@/lib/api/system-updates";
 import { cn } from "@/lib/utils";
+
+/** Between the parts of one line; the same mark in every language. */
+const PART_SEPARATOR = " · ";
 
 interface SiteUpdatesPanelProps {
   summary: SiteUpdatesSummary | null;
   loading: boolean;
   error: string | null;
   onRefresh: () => void;
-}
-
-function statusBadge(
-  inst: InstanceUpdateStatus,
-  t: ReturnType<typeof useTranslations<"sites">>
-) {
-  switch (inst.status) {
-    case "ok":
-      return inst.update_available ? (
-        <Badge variant="secondary" className="bg-amber-500/15 text-amber-600 dark:text-amber-400">
-          <ArrowUpCircle className="h-3 w-3" />
-          {inst.available_version ?? t("updates.updateAvailable")}
-        </Badge>
-      ) : (
-        <Badge variant="secondary" className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-          <CheckCircle2 className="h-3 w-3" />
-          {t("updates.upToDate")}
-        </Badge>
-      );
-    case "not_configured":
-      return (
-        <Badge variant="outline" className="text-muted-foreground">
-          <MinusCircle className="h-3 w-3" />
-          {t("updates.notConfigured")}
-        </Badge>
-      );
-    case "inactive":
-      return (
-        <Badge variant="outline" className="text-muted-foreground">
-          <MinusCircle className="h-3 w-3" />
-          {t("inactive")}
-        </Badge>
-      );
-    default: // unreachable | error
-      return (
-        <Badge variant="secondary" className="bg-destructive/15 text-destructive">
-          <AlertTriangle className="h-3 w-3" />
-          {t("unreachable")}
-        </Badge>
-      );
-  }
 }
 
 export function SiteUpdatesPanel({
@@ -83,7 +40,6 @@ export function SiteUpdatesPanel({
   onRefresh,
 }: SiteUpdatesPanelProps) {
   const t = useTranslations("sites");
-  const tc = useTranslations("common");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -100,29 +56,15 @@ export function SiteUpdatesPanel({
     );
   }, [summary, query]);
 
-  // Nothing to show until we have a first result (avoid layout jump on empty sites).
-  if (!summary && loading) {
+  if (error && !summary) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {t("updates.checking")}
-      </div>
+      <LoadFailedLine message={error} onRetry={onRefresh} busy={loading} />
     );
   }
 
-  if (error && !summary) {
-    return (
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5">
-        <div className="flex items-center gap-2 text-sm text-destructive">
-          <AlertTriangle className="h-4 w-4" />
-          {error}
-        </div>
-        <Button variant="ghost" size="sm" onClick={onRefresh} disabled={loading}>
-          <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+  // Nothing to show until we have a first result (avoid layout jump on empty sites).
+  if (!summary && loading) {
+    return <LineLoading message={t("updates.checking")} />;
   }
 
   if (!summary || summary.total === 0) {
@@ -134,20 +76,17 @@ export function SiteUpdatesPanel({
       {/* Compact summary bar — opens the modal for the full, searchable list. */}
       <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5">
         <button
+          type="button"
           className="flex items-center gap-3 text-left min-w-0"
           onClick={() => setOpen(true)}
         >
           <PackageSearch className="h-4 w-4 text-muted-foreground shrink-0" />
           <span className="text-sm font-medium truncate">
-            {summary.with_updates > 0 ? (
-              <>
-                {t("updates.summary", { withUpdates: summary.with_updates, total: summary.total })}
-              </>
-            ) : (
-              <>{t("updates.allUpToDate")}</>
-            )}
+            {summary.up_to_date === summary.total
+              ? t("updates.allUpToDate")
+              : t("updates.summary", { withUpdates: summary.with_updates, total: summary.total })}
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <span className="flex items-center gap-1.5 shrink-0">
             {summary.with_updates > 0 && (
               <Badge variant="secondary" className="bg-amber-500/15 text-amber-600 dark:text-amber-400">
                 {t("updates.updatesBadge", { count: summary.with_updates })}
@@ -158,7 +97,12 @@ export function SiteUpdatesPanel({
                 {t("updates.unreachableBadge", { count: summary.unreachable })}
               </Badge>
             )}
-          </div>
+            {summary.check_failed > 0 && (
+              <Badge variant="secondary" className="bg-destructive/15 text-destructive">
+                {t("updates.checkFailedCount", { count: summary.check_failed })}
+              </Badge>
+            )}
+          </span>
         </button>
         <div className="flex items-center gap-1 shrink-0">
           <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
@@ -170,11 +114,13 @@ export function SiteUpdatesPanel({
             onClick={onRefresh}
             disabled={loading}
             title={t("updates.recheckTitle")}
+            aria-label={t("updates.recheckTitle")}
           >
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
           </Button>
         </div>
       </div>
+      {!open && <LoadFailedLine message={error} onRetry={onRefresh} busy={loading} />}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[640px]">
@@ -184,20 +130,26 @@ export function SiteUpdatesPanel({
               {t("updates.dialogTitle")}
             </DialogTitle>
             <DialogDescription>
-              {t("updates.dialogDescription", { withUpdates: summary.with_updates, total: summary.total })}
-              {summary.unreachable > 0 ? t("updates.unreachableSuffix", { count: summary.unreachable }) : ""}
-              {summary.not_configured > 0
-                ? t("updates.notConfiguredSuffix", { count: summary.not_configured })
-                : ""}
+              {[
+                t("updates.dialogDescription", { withUpdates: summary.with_updates, total: summary.total }),
+                ...(summary.unreachable > 0 ? [t("updates.unreachableBadge", { count: summary.unreachable })] : []),
+                ...(summary.not_configured > 0
+                  ? [t("updates.notConfiguredCount", { count: summary.not_configured })]
+                  : []),
+                ...(summary.check_failed > 0 ? [t("updates.checkFailedCount", { count: summary.check_failed })] : []),
+              ].join(PART_SEPARATOR)}
             </DialogDescription>
           </DialogHeader>
+
+          <LoadFailedLine message={error} onRetry={onRefresh} busy={loading} />
 
           {/* Search */}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               autoFocus
-              placeholder={t("updates.searchPlaceholder")}
+              aria-label={t("page.searchInstances")}
+              placeholder={t("page.searchInstances")}
               className="pl-9"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -219,12 +171,11 @@ export function SiteUpdatesPanel({
                   <div className="min-w-0">
                     <p className="text-sm font-medium truncate">{inst.name}</p>
                     <p className="text-xs text-muted-foreground truncate">
-                      {inst.host}
-                      {inst.current_version ? ` · v${inst.current_version}` : ""}
+                      {[inst.host, ...(inst.current_version ? [`v${inst.current_version}`] : [])].join(PART_SEPARATOR)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {statusBadge(inst, t)}
+                    <UpdateStatusBadge update={inst} />
                   </div>
                 </div>
               ))

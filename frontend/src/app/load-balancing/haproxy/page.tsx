@@ -1,12 +1,18 @@
 "use client";
 
-import { AppLayout } from "@/components/layout/AppLayout";
+import { Suspense } from "react";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { HAProxyContent } from "@/components/load-balancing/HAProxyContent";
 
 export default function HAProxyPage() {
+  const navTitle = useNavTitle();
   return (
-    <AppLayout>
-      <HAProxyContent />
-    </AppLayout>
+    <ReadGate feature={FeatureGroup.LOAD_BALANCING} page={navTitle("HAProxy")}>
+      <Suspense>
+        <HAProxyContent />
+      </Suspense>
+    </ReadGate>
   );
 }

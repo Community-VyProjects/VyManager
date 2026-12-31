@@ -13,85 +13,30 @@ import type {
   IPoERadiusSettings,
   IPoEClientIPPool,
   IPoEClientIPv6Pool,
+  IPoERanges,
 } from "./ipoe-server";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
+import { isMacAddress } from "../validators/mac-address";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
+import {
+  firstDuplicate,
+  flag,
+  leaf,
+  multi,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+} from "../save-ops";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "ipoe";
-
-/** Text leaf as both the save checks and the emit read it. */
-export function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/**
- * Secret as both the save checks and the emit read it: never trimmed, and a
- * blank one counts as not typed (the router rejects a blank value).
- */
-function secret(value: string | null | undefined): string {
-  const v = value ?? "";
-  return v.trim() ? v : "";
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: (string | null | undefined)[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const value of values ?? []) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
-/**
- * Single-value leaf: set when changed, delete when cleared. `prefix` is the
- * leading value part an op takes before the leaf value (a MAC address); the
- * delete then takes only that part.
- */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string | null | undefined,
-  prefix?: string,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  if (a) ops.push({ op: setOp, value: prefix ? `${prefix}|${a}` : a });
-  else ops.push(prefix ? { op: deleteOp, value: prefix } : { op: deleteOp });
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: BatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
-
-/**
- * `multi:` leaf: delete each removed value and set each added one. With
- * `deleteAllOp`, an emptied list deletes the node once instead.
- */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string[] | null | undefined,
-  after: string[],
-  deleteAllOp?: string,
-): void {
-  const b = list(before);
-  const a = list(after);
-  const removed = b.filter((v) => !a.includes(v));
-  if (deleteAllOp && a.length === 0 && b.length > 0) {
-    ops.push({ op: deleteAllOp });
-  } else {
-    for (const v of removed) ops.push({ op: deleteOp, value: v });
-  }
-  for (const v of a) {
-    if (!b.includes(v)) ops.push({ op: setOp, value: v });
-  }
-}
 
 /**
  * A plain section whose bare node turns a module on (shaper, limits, snmp, extended-scripts).
@@ -141,8 +86,8 @@ export function generalOps(
   leaf(ops, "set_description", "delete_description", current.description, draft.description);
   leaf(ops, "set_default_pool", "delete_default_pool", current.default_pool, draft.default_pool);
   leaf(ops, "set_default_ipv6_pool", "delete_default_ipv6_pool", current.default_ipv6_pool, draft.default_ipv6_pool);
-  multi(ops, "set_gateway_address", "delete_gateway_address", current.gateway_addresses, draft.gateway_addresses,
-    "delete_all_gateway_addresses");
+  multi(ops, "set_gateway_address", "delete_gateway_address",
+    current.gateway_addresses, draft.gateway_addresses, { clearOp: "delete_all_gateway_addresses" });
   multi(ops, "set_name_server", "delete_name_server", current.name_servers, draft.name_servers);
   leaf(ops, "set_max_concurrent_sessions", "delete_max_concurrent_sessions",
     current.max_concurrent_sessions, draft.max_concurrent_sessions);
@@ -170,14 +115,52 @@ export function luaUsernameInUse(interfaces: IPoEInterface[] | null | undefined)
   return (interfaces ?? []).some((iface) => !!text(iface.lua_username));
 }
 
-/** Lab verify: lua-file cannot be cleared while an interface uses lua-username. */
-export function generalProblem(current: IPoEConfigResponse, draft: { lua_file: string }): "luaFileInUse" | null {
-  return !text(draft.lua_file) && luaUsernameInUse(current.interfaces) ? "luaFileInUse" : null;
+/** Fields of the general-settings draft the save check reads. */
+export interface IPoEGeneralCheckDraft {
+  description: string;
+  lua_file: string;
+  max_concurrent_sessions: string;
+  thread_count: string;
+  idle_timeout: string;
+}
+
+export type IPoEGeneralProblem =
+  | DescriptionProblemKey
+  | "maxSessionsRange"
+  | "threadCountInvalid"
+  | "idleTimeoutRange"
+  | "luaFileInUse";
+
+/** How a thread-count message lists the keywords. */
+const KEYWORD_SEPARATOR = ", ";
+
+/**
+ * Values the lab commit rejects: a description the lab refuses, numbers outside their served range, a thread count that is
+ * neither a keyword nor in its range, and (verify) lua-file cleared while an interface uses lua-username.
+ */
+export function generalProblem(
+  current: IPoEConfigResponse,
+  draft: IPoEGeneralCheckDraft,
+  ranges: IPoERanges,
+  threadCountKeywords: string[],
+): SaveIssue<IPoEGeneralProblem> | null {
+  const described = descriptionIssue(text(draft.description));
+  if (described) return described;
+  const sessions = rangeIssue("maxSessionsRange", draft.max_concurrent_sessions, ranges.max_concurrent_sessions);
+  if (sessions) return sessions;
+  const threads = text(draft.thread_count);
+  if (!threadCountKeywords.includes(threads)) {
+    const outside = rangeIssue("threadCountInvalid", threads, ranges.thread_count, { keywords: threadCountKeywords.join(KEYWORD_SEPARATOR) });
+    if (outside) return outside;
+  }
+  const idle = rangeIssue("idleTimeoutRange", draft.idle_timeout, ranges.idle_timeout);
+  if (idle) return idle;
+  return !text(draft.lua_file) && luaUsernameInUse(current.interfaces) ? saveIssue("luaFileInUse") : null;
 }
 
 /** Lab verify: lua-username works only with radius mode (the unset mode is local). */
-export function authModeProblem(draft: string, luaInUse: boolean): "luaUsernameNeedsRadius" | null {
-  return luaInUse && text(draft) !== "radius" ? "luaUsernameNeedsRadius" : null;
+export function authModeProblem(draft: string, luaInUse: boolean): SaveIssue<"luaUsernameNeedsRadius"> | null {
+  return luaInUse && text(draft) !== "radius" ? saveIssue("luaUsernameNeedsRadius") : null;
 }
 
 // ============================================================================
@@ -200,11 +183,23 @@ export interface IPoEInterfaceDraft {
 export type IPoEInterfaceProblem =
   | "interfaceRequired"
   | "interfaceExists"
+  | "vlanInvalid"
   | "subnetWithVlan"
   | "vlanMonWithoutVlan"
   | "relayWithoutGiaddr"
   | "luaUsernameWithoutLuaFile"
   | "luaUsernameWithoutRadius";
+
+/** The first VLAN entry that is not an id or a start-end range inside the lab range, or null. */
+export function invalidVlan(vlans: string[], range: NumberRange): string | null {
+  for (const vlan of textList(vlans)) {
+    const parts = vlan.split("-");
+    // Digits only: the lab validator rejects spaces around the dash, which inRange would trim away.
+    const ok = parts.length <= 2 && parts.every((part) => /^\d+$/.test(part) && inRange(part, range));
+    if (!ok) return vlan;
+  }
+  return null;
+}
 
 /** Global settings the lab verify reads for an interface's lua-username. */
 export interface IPoEInterfaceContext {
@@ -217,19 +212,22 @@ export interface IPoEInterfaceContext {
 export function interfaceProblem(
   current: IPoEInterface | null,
   draft: IPoEInterfaceDraft,
+  ranges: IPoERanges,
   configured: string[],
   context: IPoEInterfaceContext,
-): IPoEInterfaceProblem | null {
+): SaveIssue<IPoEInterfaceProblem> | null {
   const name = text(draft.interface);
-  if (!name) return "interfaceRequired";
-  if (!current && configured.includes(name)) return "interfaceExists";
-  const vlans = list(draft.vlans);
-  if (text(draft.client_subnet) && vlans.length > 0) return "subnetWithVlan";
-  if (draft.vlan_mon && vlans.length === 0) return "vlanMonWithoutVlan";
-  if (text(draft.dhcp_relay) && !text(draft.giaddr)) return "relayWithoutGiaddr";
+  if (!name) return saveIssue("interfaceRequired");
+  if (!current && configured.includes(name)) return saveIssue("interfaceExists");
+  const vlans = textList(draft.vlans);
+  const badVlan = invalidVlan(vlans, ranges.vlan);
+  if (badVlan !== null) return saveIssue("vlanInvalid", { vlan: badVlan, ...ranges.vlan });
+  if (text(draft.client_subnet) && vlans.length > 0) return saveIssue("subnetWithVlan");
+  if (draft.vlan_mon && vlans.length === 0) return saveIssue("vlanMonWithoutVlan");
+  if (text(draft.dhcp_relay) && !text(draft.giaddr)) return saveIssue("relayWithoutGiaddr");
   if (text(draft.lua_username)) {
-    if (!text(context.luaFile)) return "luaUsernameWithoutLuaFile";
-    if (context.authMode !== "radius") return "luaUsernameWithoutRadius";
+    if (!text(context.luaFile)) return saveIssue("luaUsernameWithoutLuaFile");
+    if (context.authMode !== "radius") return saveIssue("luaUsernameWithoutRadius");
   }
   return null;
 }
@@ -249,7 +247,8 @@ export function interfaceOps(
   if (vlanMonSupported) {
     flag(ops, "set_interface_vlan_mon", "delete_interface_vlan_mon", !!current?.vlan_mon, draft.vlan_mon);
   }
-  multi(ops, "set_interface_vlan", "delete_interface_vlan", current?.vlans, draft.vlans, "delete_interface_all_vlans");
+  multi(ops, "set_interface_vlan", "delete_interface_vlan",
+    current?.vlans, draft.vlans, { clearOp: "delete_interface_all_vlans" });
   leaf(ops, "set_interface_lua_username", "delete_interface_lua_username", current?.lua_username, draft.lua_username);
   const relay = current?.external_dhcp?.dhcp_relay;
   const giaddr = current?.external_dhcp?.giaddr;
@@ -275,18 +274,30 @@ export interface IPoEAuthMacDraft {
   rate_upload: string;
 }
 
-export type IPoEAuthMacProblem = "interfaceRequired" | "macRequired" | "macExists";
+export type IPoEAuthMacProblem =
+  | "interfaceRequired"
+  | "macRequired"
+  | "macInvalid"
+  | "macExists"
+  | "vlanRange"
+  | "rateDownloadRange"
+  | "rateUploadRange";
 
 export function authMacProblem(
   current: IPoEAuthMac | null,
   draft: IPoEAuthMacDraft,
+  ranges: IPoERanges,
   configured: string[],
-): IPoEAuthMacProblem | null {
-  if (!text(draft.interface)) return "interfaceRequired";
+): SaveIssue<IPoEAuthMacProblem> | null {
+  if (!text(draft.interface)) return saveIssue("interfaceRequired");
   const mac = text(draft.mac);
-  if (!mac) return "macRequired";
-  if (!current && configured.some((m) => m.toLowerCase() === mac.toLowerCase())) return "macExists";
-  return null;
+  if (!mac) return saveIssue("macRequired");
+  // Lab validator `mac-address`; it also keeps a `|` out of the `mac|value` batch values.
+  if (!isMacAddress(mac)) return saveIssue("macInvalid", { mac });
+  if (!current && configured.some((m) => m.toLowerCase() === mac.toLowerCase())) return saveIssue("macExists");
+  return rangeIssue("vlanRange", draft.vlan, ranges.vlan)
+    ?? rangeIssue("rateDownloadRange", draft.rate_download, ranges.rate_limit)
+    ?? rangeIssue("rateUploadRange", draft.rate_upload, ranges.rate_limit);
 }
 
 /** Ops for one MAC entry; `current` null creates it. The item is the interface. */
@@ -294,17 +305,17 @@ export function authMacOps(current: IPoEAuthMac | null, draft: IPoEAuthMacDraft)
   const mac = current ? current.mac : text(draft.mac);
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "set_auth_interface_mac", value: mac });
-  leaf(ops, "set_auth_mac_ip_address", "delete_auth_mac_ip_address", current?.ip_address, draft.ip_address, mac);
-  leaf(ops, "set_auth_mac_vlan", "delete_auth_mac_vlan", current?.vlan, draft.vlan, mac);
+  leaf(ops, "set_auth_mac_ip_address", "delete_auth_mac_ip_address", current?.ip_address, draft.ip_address, mac, "|");
+  leaf(ops, "set_auth_mac_vlan", "delete_auth_mac_vlan", current?.vlan, draft.vlan, mac, "|");
   const rate = current?.rate_limit;
   if (!text(draft.rate_download) && !text(draft.rate_upload)) {
     // Both cleared: drop the rate-limit node instead of leaving it empty.
     if (text(rate?.download) || text(rate?.upload)) ops.push({ op: "delete_auth_mac_rate_limit", value: mac });
   } else {
     leaf(ops, "set_auth_mac_rate_limit_download", "delete_auth_mac_rate_limit_download",
-      rate?.download, draft.rate_download, mac);
+      rate?.download, draft.rate_download, mac, "|");
     leaf(ops, "set_auth_mac_rate_limit_upload", "delete_auth_mac_rate_limit_upload",
-      rate?.upload, draft.rate_upload, mac);
+      rate?.upload, draft.rate_upload, mac, "|");
   }
   return ops;
 }
@@ -326,26 +337,39 @@ export interface IPoERadiusServerDraft {
   disable_accounting: boolean;
 }
 
-export type IPoERadiusServerProblem = "addressRequired" | "addressExists" | "keyRequired";
+export type IPoERadiusServerProblem =
+  | SecretMaskProblem
+  | "addressRequired"
+  | "addressExists"
+  | "keyRequired"
+  | "portRange"
+  | "acctPortRange"
+  | "priorityRange"
+  | "failTimeRange";
 
 export function radiusServerProblem(
   current: IPoERadiusServer | null,
   draft: IPoERadiusServerDraft,
+  ranges: IPoERanges,
   configured: string[],
-): IPoERadiusServerProblem | null {
+): SaveIssue<IPoERadiusServerProblem> | null {
   const address = text(draft.address);
-  if (!address) return "addressRequired";
-  if (!current && configured.includes(address)) return "addressExists";
-  if (!current?.key && !secret(draft.key)) return "keyRequired";
-  return null;
+  if (!address) return saveIssue("addressRequired");
+  if (!current && configured.includes(address)) return saveIssue("addressExists");
+  const mask = secretMaskProblem(null, draft.key);
+  if (mask) return saveIssue(mask);
+  if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
+  return rangeIssue("portRange", draft.port, ranges.port)
+    ?? rangeIssue("acctPortRange", draft.acct_port, ranges.port)
+    ?? rangeIssue("priorityRange", draft.priority, ranges.radius_priority)
+    ?? rangeIssue("failTimeRange", draft.fail_time, ranges.radius_fail_time);
 }
 
 /** Ops for one server; `current` null creates it. The item is the address. */
 export function radiusServerOps(current: IPoERadiusServer | null, draft: IPoERadiusServerDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "set_radius_server" });
-  const key = secret(draft.key);
-  if (key) ops.push({ op: "set_radius_server_key", value: key });
+  requiredSecretLeaf(ops, "set_radius_server_key", secretText(draft.key));
   leaf(ops, "set_radius_server_port", "delete_radius_server_port", current?.port, draft.port);
   leaf(ops, "set_radius_server_acct_port", "delete_radius_server_acct_port", current?.acct_port, draft.acct_port);
   leaf(ops, "set_radius_server_priority", "delete_radius_server_priority", current?.priority, draft.priority);
@@ -381,15 +405,39 @@ export interface IPoERadiusSettingsDraft {
   rate_limit_multiplier: string;
 }
 
-export type IPoERadiusSettingsProblem = "daeKeyRequired" | "daeServerRequired";
+export type IPoERadiusSettingsProblem =
+  | SecretMaskProblem
+  | "timeoutRange"
+  | "maxTryRange"
+  | "interimIntervalRange"
+  | "interimJitterRange"
+  | "acctTimeoutRange"
+  | "daePortRange"
+  | "daeKeyRequired"
+  | "daeServerRequired"
+  | "multiplierRange";
 
 export function radiusSettingsProblem(
   current: IPoERadiusSettings,
   draft: IPoERadiusSettingsDraft,
-): IPoERadiusSettingsProblem | null {
-  if (text(draft.dae_server) && !current.dynamic_author?.key && !secret(draft.dae_key)) return "daeKeyRequired";
+  ranges: IPoERanges,
+): SaveIssue<IPoERadiusSettingsProblem> | null {
+  const ranged = rangeIssue("timeoutRange", draft.timeout, ranges.radius_timeout)
+    ?? rangeIssue("maxTryRange", draft.max_try, ranges.radius_max_try)
+    ?? rangeIssue("interimIntervalRange", draft.accounting_interim_interval, ranges.radius_acct_interim_interval)
+    ?? rangeIssue("interimJitterRange", draft.acct_interim_jitter, ranges.radius_acct_interim_jitter)
+    ?? rangeIssue("acctTimeoutRange", draft.acct_timeout, ranges.radius_acct_timeout)
+    ?? rangeIssue("daePortRange", draft.dae_port, ranges.port);
+  if (ranged) return ranged;
+  const mask = secretMaskProblem(null, draft.dae_key);
+  if (mask) return saveIssue(mask);
+  if (text(draft.dae_server) && !current.dynamic_author?.key && !secretText(draft.dae_key)) return saveIssue("daeKeyRequired");
   // The key only serves the DAE server; a save without a server drops it.
-  if (!text(draft.dae_server) && secret(draft.dae_key)) return "daeServerRequired";
+  if (!text(draft.dae_server) && secretText(draft.dae_key)) return saveIssue("daeServerRequired");
+  const multiplier = ranges.radius_rate_limit_multiplier;
+  if (!decimalInRange(draft.rate_limit_multiplier, multiplier)) {
+    return saveIssue("multiplierRange", { min: multiplier.min, max: multiplier.max });
+  }
   return null;
 }
 
@@ -408,7 +456,7 @@ export function radiusSettingsOps(current: IPoERadiusSettings, draft: IPoERadius
   leaf(ops, "set_radius_acct_timeout", "delete_radius_acct_timeout", current.acct_timeout, draft.acct_timeout);
 
   const dae = current.dynamic_author;
-  const daeKey = secret(draft.dae_key);
+  const daeKey = secretText(draft.dae_key);
   // The key only serves the DAE server: with no server in the draft (cleared
   // now, or a stored key that never had one) the key is dropped too.
   const serverAfter = !!text(draft.dae_server);
@@ -421,8 +469,8 @@ export function radiusSettingsOps(current: IPoERadiusSettings, draft: IPoERadius
   } else {
     leaf(ops, "set_radius_dynamic_author_server", "delete_radius_dynamic_author_server", dae?.server, draft.dae_server);
     leaf(ops, "set_radius_dynamic_author_port", "delete_radius_dynamic_author_port", dae?.port, draft.dae_port);
-    if (daeKey) ops.push({ op: "set_radius_dynamic_author_key", value: daeKey });
-    else if (!keyAfter && dae?.key) ops.push({ op: "delete_radius_dynamic_author_key" });
+    // A blank key beside a server keeps the stored one.
+    secretLeaf(ops, "set_radius_dynamic_author_key", "delete_radius_dynamic_author_key", keyAfter ? null : dae?.key, daeKey);
   }
 
   const rl = current.rate_limit;
@@ -456,13 +504,13 @@ export function ipPoolProblem(
   current: IPoEClientIPPool | null,
   draft: IPoEIPPoolDraft,
   configured: string[],
-): IPoEIPPoolProblem | null {
+): SaveIssue<IPoEIPPoolProblem> | null {
   const name = text(draft.name);
-  if (!name) return "poolNameRequired";
-  if (!current && configured.includes(name)) return "poolExists";
-  if (text(draft.next_pool) === name) return "nextPoolSelf";
+  if (!name) return saveIssue("poolNameRequired");
+  if (!current && configured.includes(name)) return saveIssue("poolExists");
+  if (text(draft.next_pool) === name) return saveIssue("nextPoolSelf");
   // Lab verify: a pool with next-pool must contain a range.
-  if (text(draft.next_pool) && list(draft.ranges).length === 0) return "nextPoolWithoutRange";
+  if (text(draft.next_pool) && textList(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
   return null;
 }
 
@@ -499,10 +547,14 @@ export type IPoEIPv6PoolProblem =
   | "poolNameRequired"
   | "poolExists"
   | "prefixRequired"
+  | "prefixPipe"
+  | "maskRange"
   | "duplicatePrefix"
   | "delegateWithoutPrefix"
   | "delegatePrefixRequired"
+  | "delegatePipe"
   | "delegationPrefixRequired"
+  | "delegationPrefixRange"
   | "duplicateDelegate";
 
 /** A row the user added and never filled is dropped; any other row counts. */
@@ -510,37 +562,43 @@ function filled(a: string, b: string): boolean {
   return !!text(a) || !!text(b);
 }
 
-/** First trimmed value that appears twice, or null. */
-function firstDuplicate(values: string[]): string | null {
-  return values.find((value, index) => values.indexOf(value) !== index) ?? null;
-}
-
-/** A failed check and the prefix of the row it names ("" when none). */
-export interface IPoEIPv6PoolIssue {
-  problem: IPoEIPv6PoolProblem;
-  prefix: string;
-}
-
 export function ipv6PoolProblem(
   current: IPoEClientIPv6Pool | null,
   draft: IPoEIPv6PoolDraft,
+  ranges: IPoERanges,
   configured: string[],
-): IPoEIPv6PoolIssue | null {
+): SaveIssue<IPoEIPv6PoolProblem> | null {
   const name = text(draft.name);
-  if (!name) return { problem: "poolNameRequired", prefix: "" };
-  if (!current && configured.includes(name)) return { problem: "poolExists", prefix: "" };
+  if (!name) return saveIssue("poolNameRequired");
+  if (!current && configured.includes(name)) return saveIssue("poolExists");
   const prefixes = draft.prefixes.filter((row) => filled(row.prefix, row.mask));
-  if (prefixes.some((row) => !text(row.prefix))) return { problem: "prefixRequired", prefix: "" };
+  if (prefixes.some((row) => !text(row.prefix))) return saveIssue("prefixRequired");
+  // The router splits `prefix|mask` on the bar, so a prefix cannot hold one.
+  const pipedPrefix = prefixes.find((row) => text(row.prefix).includes("|"));
+  if (pipedPrefix) return saveIssue("prefixPipe", { prefix: text(pipedPrefix.prefix) });
+  for (const row of prefixes) {
+    const mask = rangeIssue("maskRange", row.mask, ranges.ipv6_prefix_mask, { prefix: text(row.prefix) });
+    if (mask) return mask;
+  }
   const duplicatePrefix = firstDuplicate(prefixes.map((row) => text(row.prefix)));
-  if (duplicatePrefix) return { problem: "duplicatePrefix", prefix: duplicatePrefix };
+  if (duplicatePrefix) return saveIssue("duplicatePrefix", { prefix: duplicatePrefix });
   const delegates = draft.delegates.filter((row) => filled(row.prefix, row.delegation_prefix));
   // Lab verify: a delegate needs at least one prefix in the same pool.
-  if (delegates.length > 0 && prefixes.length === 0) return { problem: "delegateWithoutPrefix", prefix: "" };
-  if (delegates.some((row) => !text(row.prefix))) return { problem: "delegatePrefixRequired", prefix: "" };
+  if (delegates.length > 0 && prefixes.length === 0) return saveIssue("delegateWithoutPrefix");
+  if (delegates.some((row) => !text(row.prefix))) return saveIssue("delegatePrefixRequired");
+  // The router splits `prefix|length` on the bar, so a delegate prefix cannot hold one.
+  const pipedDelegate = delegates.find((row) => text(row.prefix).includes("|"));
+  if (pipedDelegate) return saveIssue("delegatePipe", { prefix: text(pipedDelegate.prefix) });
   const noLength = delegates.find((row) => !text(row.delegation_prefix));
-  if (noLength) return { problem: "delegationPrefixRequired", prefix: text(noLength.prefix) };
+  if (noLength) return saveIssue("delegationPrefixRequired", { prefix: text(noLength.prefix) });
+  for (const row of delegates) {
+    const length = rangeIssue(
+      "delegationPrefixRange", row.delegation_prefix, ranges.ipv6_delegation_prefix, { prefix: text(row.prefix) },
+    );
+    if (length) return length;
+  }
   const duplicateDelegate = firstDuplicate(delegates.map((row) => text(row.prefix)));
-  if (duplicateDelegate) return { problem: "duplicateDelegate", prefix: duplicateDelegate };
+  if (duplicateDelegate) return saveIssue("duplicateDelegate", { prefix: duplicateDelegate });
   return null;
 }
 
@@ -577,9 +635,7 @@ export function ipv6PoolOps(current: IPoEClientIPv6Pool | null, draft: IPoEIPv6P
     if (!delegatesAfter.has(prefix)) ops.push({ op: "delete_ipv6_pool_delegate", value: prefix });
   }
   for (const [prefix, length] of delegatesAfter) {
-    if (delegatesBefore.get(prefix) !== length) {
-      ops.push({ op: "set_ipv6_pool_delegate", value: `${prefix}|${length}` });
-    }
+    requiredLeaf(ops, "set_ipv6_pool_delegate", delegatesBefore.get(prefix), length, prefix, "|");
   }
   return ops;
 }
@@ -603,6 +659,27 @@ export interface IPoEAdvancedDraft {
   scripts_on_down: string;
   scripts_on_pre_up: string;
   scripts_on_up: string;
+}
+
+export type IPoEAdvancedProblem = "connectionLimitFormat" | "fwmarkRange";
+
+/** Fields of the advanced draft the save check reads. */
+export type IPoEAdvancedCheckDraft = Pick<
+  IPoEAdvancedDraft,
+  "limits_enabled" | "limits_connection_limit" | "shaper_enabled" | "shaper_fwmark"
+>;
+
+/**
+ * Values the lab commit rejects. Limits burst and timeout have no lab validator; the connection
+ * limit is a rate. A section turned off deletes its children, so only an enabled one is checked.
+ */
+export function advancedProblem(draft: IPoEAdvancedCheckDraft, ranges: IPoERanges): SaveIssue<IPoEAdvancedProblem> | null {
+  const connectionLimit = text(draft.limits_connection_limit);
+  if (draft.limits_enabled && connectionLimit && !CONNECTION_LIMIT_PATTERN.test(connectionLimit)) {
+    return saveIssue("connectionLimitFormat", { value: connectionLimit });
+  }
+  if (draft.shaper_enabled) return rangeIssue("fwmarkRange", draft.shaper_fwmark, ranges.shaper_fwmark);
+  return null;
 }
 
 export function advancedOps(current: IPoEConfigResponse, draft: IPoEAdvancedDraft): BatchOperation[] {

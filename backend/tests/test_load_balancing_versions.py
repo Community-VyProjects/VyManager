@@ -92,6 +92,9 @@ def test_capability_reads_the_mapper(monkeypatch):
         "wan_rule_groups",
         "global_timeout",
         "service_timeout",
+        "http_server_close",
+        "backend_tunnel_timeout",
+        "wan_only_default_route",
     ):
         assert caps["features"][key]["supported"] is False
     builder = LoadBalancingBatchBuilder(version="1.5")
@@ -111,3 +114,41 @@ def test_rolling_capabilities_do_not_read_a_version_string():
     assert '"1.5"' not in text
     assert '"1.4"' not in text
     assert "supports_http_compression" not in text
+
+
+def test_ranges_match_the_lab_validators():
+    old = get_load_balancing_mapper("1.4").ranges()
+    assert old == {
+        "rp_max_connections": {"min": 1, "max": 2000000},
+        "rp_timeout": {"min": 1, "max": 3600},
+        "rp_inspect_delay": {"min": 1, "max": 65535},
+        "rp_rule_id": {"min": 1, "max": 10000},
+        "rp_server_port": {"min": 1, "max": 65535},
+        "rp_expect_status": {"min": 200, "max": 399},
+        "rp_service_port": {"min": 1, "max": 65535},
+        "wan_failure_count": {"min": 1, "max": 10},
+        "wan_success_count": {"min": 1, "max": 10},
+        "wan_test_id": {"min": 0, "max": 4294967295},
+        "wan_resp_time": {"min": 1, "max": 30},
+        "wan_ttl_limit": {"min": 1, "max": 254},
+        "wan_rule_id": {"min": 1, "max": 9999},
+        "wan_protocol": {"min": 0, "max": 255},
+        "wan_weight": {"min": 1, "max": 255},
+        "wan_burst": {"min": 0, "max": 4294967295},
+        "wan_rate": {"min": 0, "max": 4294967295},
+    }
+    # The 1.5-only leaves.
+    assert get_load_balancing_mapper("1.5").ranges() == {
+        **old,
+        "rp_server_check_port": {"min": 1, "max": 65535},
+        "rp_timeout_tunnel": {"min": 1, "max": 86400},
+    }
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    for version in ("1.4", "1.5"):
+        mapper = type(get_load_balancing_mapper(version))
+        monkeypatch.setattr(mapper, "ranges", lambda self: {"wan_weight": {"min": 7, "max": 9}})
+        assert LoadBalancingBatchBuilder(version=version).get_capabilities()["ranges"] == {
+            "wan_weight": {"min": 7, "max": 9},
+        }

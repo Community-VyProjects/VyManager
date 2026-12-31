@@ -99,8 +99,7 @@ def test_logout_auth_deletes_current_session_row(monkeypatch):
         async def execute(self, sql, *args):
             self.calls.append((sql, args))
 
-    monkeypatch.setattr("routers.session.session.get_session_cookie", lambda _req: "signed")
-    monkeypatch.setattr("routers.session.session.verify_session_cookie", lambda _v: "tok123")
+    monkeypatch.setattr("routers.session.session.login_token", lambda _req: "tok123")
 
     class _Req:
         def __init__(self):

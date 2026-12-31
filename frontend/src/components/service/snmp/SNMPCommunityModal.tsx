@@ -11,170 +11,151 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
+import { listEditor } from "@/lib/multi-value-drafts";
+import { Loader2 } from "lucide-react";
+import { snmpService, SNMPCapabilities, SNMPCommunity } from "@/lib/api/snmp";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { snmpService, SNMPCommunity, SNMPCapabilities } from "@/lib/api/snmp";
-import { SNMPMultiValueField, isValidIP } from "./SNMPMultiValueField";
+  normalizeCommunityDraft,
+  snmpCommunityDraft,
+  snmpCommunitySaveOps,
+  snmpCommunityTypedCheck,
+  type SNMPCommunityDraft,
+  NO_COMMUNITY_DRAFTS,
+  type SNMPCommunityDrafts,
+} from "@/lib/api/snmp-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
-interface SNMPCommunityModalProps {
+interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  existing: SNMPCommunity | null;
+  /** null for Add. */
+  entry: SNMPCommunity | null;
+  /** The configured community names (Add rejects a taken one). */
   existingNames: string[];
   capabilities: SNMPCapabilities;
   onSuccess: () => void;
 }
 
-const DEFAULT_AUTH = "__default__";
-
-export function SNMPCommunityModal({
-  open,
-  onOpenChange,
-  existing,
-  existingNames,
-  capabilities,
-  onSuccess,
-}: SNMPCommunityModalProps) {
+export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, capabilities, onSuccess }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
-  const isEdit = existing !== null;
-  const comm = capabilities.features.community;
-
-  const [name, setName] = useState(existing?.name ?? "");
-  const [authorization, setAuthorization] = useState(
-    existing?.authorization ?? DEFAULT_AUTH
-  );
-  const [clients, setClients] = useState<string[]>(existing?.clients ?? []);
-  const [networks, setNetworks] = useState<string[]>(existing?.networks ?? []);
-
-  const [submitting, setSubmitting] = useState(false);
+  const isEdit = entry !== null;
+  const community = capabilities.features.community;
+  const accessLabels: Record<string, string> = { ro: t("values.ro"), rw: t("values.rw") };
+  const [draft, setDraft] = useState<SNMPCommunityDraft>(() => snmpCommunityDraft(entry));
+  // A client or network typed into its add box but not added is saved too.
+  const [drafts, setDrafts] = useState<SNMPCommunityDrafts>(NO_COMMUNITY_DRAFTS);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const update = (patch: Partial<SNMPCommunityDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const editList = listEditor(() => setError(null));
+
+  // An error only the unfinished add-box text causes waits for Save.
+  const { submitted, onSave, shown: issue } = snmpCommunityTypedCheck(entry, draft, drafts, existingNames, capabilities);
+  const hasChanges = snmpCommunitySaveOps(entry, normalizeCommunityDraft(submitted)).length > 0;
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
   const handleSubmit = async () => {
-    const n = name.trim();
-    if (!n) {
-      setError(t("community.nameRequired"));
+    if (issue || !hasChanges) return;
+    if (onSave) {
+      setError(t(`community.errors.${onSave.problem}`, onSave.params));
       return;
     }
-    if (!isEdit && existingNames.includes(n)) {
-      setError(t("community.exists", { name: n }));
-      return;
-    }
-    setSubmitting(true);
+    setSaving(true);
     setError(null);
     try {
-      await snmpService.saveCommunity(existing, {
-        name: n,
-        authorization: authorization === DEFAULT_AUTH ? "" : authorization,
-        clients,
-        networks,
-      });
+      await snmpService.saveCommunity(entry, normalizeCommunityDraft(submitted));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, t("community.saveFailed")));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("community.editTitle") : t("community.addTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("community.description")}
-          </DialogDescription>
+          <DialogDescription>{t("community.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-5 py-1">
-            <div className="space-y-1.5">
-              <Label htmlFor="community-name">{t("community.name")}</Label>
-              <Input
-                id="community-name"
-                placeholder={t("community.namePlaceholder")}
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError(null);
-                }}
-                disabled={isEdit}
-                className={isEdit ? "font-mono bg-muted" : "font-mono"}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">{t("content.authorization")}</Label>
-              <Select value={authorization} onValueChange={setAuthorization}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={DEFAULT_AUTH}>
-                    {t("community.defaultAuth", { value: comm.default_authorization === "ro" ? t("content.readOnlyAuth") : t("content.readWrite") })}
-                  </SelectItem>
-                  {comm.authorization_values.map((v) => (
-                    <SelectItem key={v} value={v}>
-                      {v === "ro" ? t("community.readOnlyRo") : t("community.readWriteRw")}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <Separator />
-
-            <SNMPMultiValueField
-              label={t("community.allowedClients")}
-              description={t("community.allowedClientsHelp")}
-              placeholder={t("community.clientPlaceholder")}
-              values={clients}
-              onChange={setClients}
-              validate={(v) =>
-                isValidIP(v) ? null : t("validation.invalidIp")
-              }
-            />
-
-            <Separator />
-
-            <SNMPMultiValueField
-              label={t("community.allowedNetworks")}
-              description={t("community.allowedNetworksHelp")}
-              placeholder={t("community.networkPlaceholder")}
-              values={networks}
-              onChange={setNetworks}
-              validate={(v) =>
-                isValidIP(v, true) ? null : t("validation.invalidCidr")
-              }
+        <fieldset disabled={saving} className="space-y-5 py-1 min-w-0">
+          <div className="space-y-1.5">
+            <Label htmlFor="community-name">{t("community.name")}</Label>
+            <Input
+              id="community-name"
+              placeholder={t("community.namePlaceholder")}
+              value={draft.name}
+              onChange={(e) => update({ name: e.target.value })}
+              disabled={isEdit}
+              className={isEdit ? "font-mono bg-muted" : "font-mono"}
             />
           </div>
-        </ScrollArea>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
+          <div className="space-y-1.5">
+            <Label htmlFor="community-authorization">{t("content.authorization")}</Label>
+            <NamedListSelect
+              id="community-authorization"
+              value={draft.authorization}
+              names={community.authorization_values || []}
+              labels={accessLabels}
+              onValueChange={(authorization) => update({ authorization })}
+              noneLabel={tc("defaultPlaceholder", {
+                value: accessLabels[community.default_authorization] ?? community.default_authorization,
+              })}
+              disabled={saving}
+            />
           </div>
-        )}
+
+          <MultiValueInput
+            label={t("community.allowedClients")}
+            values={draft.clients}
+            onChange={(clients) => update({ clients })}
+            draft={drafts.clients}
+            onDraftChange={editList((clients: string) => setDrafts((prev) => ({ ...prev, clients })))}
+            compareKey={canonicalPrefix}
+            placeholder={t("community.clientPlaceholder")}
+            disabled={saving}
+          />
+
+          <MultiValueInput
+            label={t("community.allowedNetworks")}
+            values={draft.networks}
+            onChange={(networks) => update({ networks })}
+            draft={drafts.networks}
+            onDraftChange={editList((networks: string) => setDrafts((prev) => ({ ...prev, networks })))}
+            compareKey={canonicalPrefix}
+            placeholder={t("community.networkPlaceholder")}
+            disabled={saving}
+          />
+        </fieldset>
+
+        <FormErrorLine message={issue ? t(`community.errors.${issue.problem}`, issue.params) : error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>
         </DialogFooter>

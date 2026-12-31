@@ -44,7 +44,9 @@ const ROUTE_MAP_CALLERS = [
   "src/components/isis/IsisRedistributeModal.tsx",
   "src/components/bgp/BgpContent.tsx",
   "src/components/bgp/BgpNeighborModal.tsx",
-  "src/components/bgp/BgpPeerGroupModal.tsx",
+  "src/components/bgp/BgpPeerAfFields.tsx",
+  "src/components/bgp/BgpAfCards.tsx",
+  "src/components/bgp/BgpEvpnCard.tsx",
 ];
 
 describe("named list select options", () => {
@@ -92,7 +94,7 @@ describe("named list select", () => {
     const modal = readFileSync(join(FRONTEND, "src/components/rip/RipRedistributeModal.tsx"), "utf8");
     assert.doesNotMatch(modal, /ALL_PROTOCOLS|"nhrp"/);
     const page = readFileSync(join(FRONTEND, "src/components/rip/RipContent.tsx"), "utf8");
-    assert.match(page, /protocols=\{capabilities\?\.features\.redistribute\.protocols \|\| \[\]\}/);
+    assert.match(page, /protocols=\{capabilities\.features\.redistribute\.protocols\}/);
   });
 
   it("does not keep a route-map copy in RIP, RIPng, OSPF, OSPFv3, IS-IS or BGP", () => {
@@ -116,114 +118,124 @@ describe("named list select", () => {
     }
   });
 
+  it("uses the shared control for the service monitoring value picks", () => {
+    for (const file of [
+      "src/components/service/monitoring/ZabbixModal.tsx",
+      "src/components/service/monitoring/TelegrafPrometheusClientModal.tsx",
+      "src/components/service/monitoring/PrometheusExporterModal.tsx",
+      "src/components/service/monitoring/BlackboxModuleModal.tsx",
+      "src/components/service/monitoring/NetworkEventModal.tsx",
+      "src/components/service/monitoring/TelegrafAzureModal.tsx",
+    ]) {
+      const src = readFileSync(join(FRONTEND, file), "utf8");
+      assert.match(src, /<NamedListSelect/, file);
+      assert.doesNotMatch(src, /NONE_SENTINEL|"__none__"|<SelectItem/, file);
+    }
+  });
+
   it("uses the shared control for the BGP peer-group and BFD profile picks", () => {
     const neighbor = readFileSync(join(FRONTEND, "src/components/bgp/BgpNeighborModal.tsx"), "utf8");
-    assert.match(neighbor, /<NamedListSelect id="bgp-neighbor-peer-group" value=\{peerGroup\} names=\{peerGroups\}/);
-    assert.match(neighbor, /<NamedListSelect id="bgp-neighbor-bfd-profile" value=\{bfdProfile\} names=\{bfdProfileNames\}/);
+    assert.match(neighbor, /<NamedListSelect\s+id="bgp-neighbor-peer-group"\s+value=\{draft\.peer_group\}\s+names=\{peerGroups\}/);
     assert.doesNotMatch(neighbor, /(peerGroups|bfdProfileNames)\.map/);
-    const peerGroup = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerGroupModal.tsx"), "utf8");
-    assert.match(peerGroup, /<NamedListSelect id="bgp-pg-bfd-profile" value=\{bfdProfile\} names=\{bfdProfileNames\}/);
-    assert.doesNotMatch(peerGroup, /bfdProfileNames\.map/);
+    // Both modals render the shared fields, which hold the BFD profile pick.
+    const fields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerFields.tsx"), "utf8");
+    assert.match(fields, /<NamedListSelect\s+id=\{id\("bfd-profile"\)\}\s+value=\{draft\.bfd\.profile\}\s+names=\{bfdProfileNames\}/);
+    assert.doesNotMatch(fields, /bfdProfileNames\.map/);
   });
 
   it("keeps the BGP dialogs open during a save and the page mounted on refresh", () => {
     for (const file of ["src/components/bgp/BgpNeighborModal.tsx", "src/components/bgp/BgpPeerGroupModal.tsx"]) {
       const src = readFileSync(join(FRONTEND, file), "utf8");
-      assert.match(src, /if \(!next && !loading\) handleClose\(\);/, file);
+      assert.match(src, /if \(!next && loading\) return;/, file);
       assert.match(src, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, file);
-      assert.match(src, /type="password"\s+autoComplete="new-password"/, file);
-    }
-    for (const file of ["src/components/bgp/DeleteBgpNeighborModal.tsx", "src/components/bgp/DeleteBgpPeerGroupModal.tsx"]) {
-      const src = readFileSync(join(FRONTEND, file), "utf8");
-      assert.match(src, /if \(loading\) return;/, file);
-      assert.match(src, /<AlertDialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, file);
+      assert.match(src, /<BgpPeerFields\s/, file);
+      // Seeded once per mount (the page remounts the modal per open), never by an effect (#1912).
       assert.doesNotMatch(src, /useEffect/, file);
     }
+    const fields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerFields.tsx"), "utf8");
+    assert.match(fields, /<SecretInput\s+id=\{id\("password"\)\}/);
     const page = readFileSync(join(FRONTEND, "src/components/bgp/BgpContent.tsx"), "utf8");
     assert.match(page, /if \(loading && !config\)/);
-    assert.match(page, /onClick=\{\(\) => loadData\(true\)\}\s+disabled=\{loading\}/);
-    assert.match(page, /if \(!open && !pageConfirmSaving\)/);
-    assert.equal((page.match(/if \(!open && !bmpSaving\)/g) ?? []).length, 2);
+    assert.match(page, /onClick=\{\(\) => void reload\(\)\}\s+disabled=\{refreshing\}/);
+    assert.match(page, /key=\{`neighbor-\$\{modalKey\}`\}/);
+    assert.match(page, /key=\{`peer-group-\$\{modalKey\}`\}/);
   });
 
-  it("offers the lab graceful-restart values and rejects a BGP neighbor or peer group that exists", () => {
+  it("offers the lab graceful-restart values and checks a BGP neighbor or peer group with the save-ops helpers", () => {
     const neighbor = readFileSync(join(FRONTEND, "src/components/bgp/BgpNeighborModal.tsx"), "utf8");
     const peerGroup = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerGroupModal.tsx"), "utf8");
-    for (const src of [neighbor, peerGroup]) {
-      assert.match(src, /<SelectItem value="restart-helper">/);
-      assert.doesNotMatch(src, /<SelectItem value="restart">/);
+    const fields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerFields.tsx"), "utf8");
+    assert.match(fields, /names=\{features\?\.graceful_restart\?\.values \|\| \[\]\}/);
+    assert.match(fields, /"restart-helper": t\("form\.grRestartHelper"\)/);
+    assert.match(fields, /names=\{features\.local_role\.values \|\| \[\]\}/);
+    for (const src of [neighbor, peerGroup, fields]) {
+      assert.doesNotMatch(src, /<SelectItem value="(enable|disable|restart|restart-helper)">/);
+      assert.doesNotMatch(src, /type="number"/);
     }
-    assert.match(neighbor, /!isEditMode && configuredAddresses\.some\(\(a\) => sameNeighborAddress\(a, trimmed\)\)/);
-    assert.match(neighbor, /!isEditMode && !isIPAddress\(trimmed\)/);
-    assert.match(neighbor, /peerProblem\(\{[\s\S]*?neighbor: \{\s*address: trimmed,\s*peerGroup,\s*peerGroupRemoteAs: peerGroupRemoteAs\[peerGroup\],\s*memberRemoteAs: \(peerGroupMembers\[peerGroup\] \?\? \[\]\)/);
-    assert.match(neighbor, /labeledUnicastConflict\(Object\.keys\(addressFamilies\)\)/);
+    assert.match(neighbor, /bgpNeighborProblem\(existingNeighbor, draft, \{/);
+    assert.match(peerGroup, /bgpPeerGroupProblem\(existingPeerGroup, draft, \{/);
     assert.match(peerGroup, /members: existingPeerGroup \? \(peerGroupMembers\[existingPeerGroup\.name\] \?\? \[\]\) : \[\]/);
-    assert.match(peerGroup, /labeledUnicastConflict\(enabledAFs\)/);
-    assert.match(neighbor, /routeReflectorClient: Object\.values\(addressFamilies\)\.some\(\(af\) => af\.route_reflector_client\)/);
-    assert.match(peerGroup, /routeReflectorClient: \[\.\.\.enabledAFs\]\.some\(\(afi\) => afConfigs\[afi\]\?\.route_reflector_client\)/);
-    assert.match(neighbor, /remoteAs: remoteAsNumber\(remoteAs\)/);
-    assert.match(peerGroup, /peerProblem\(\{/);
-    assert.match(peerGroup, /remoteAs: remoteAsNumber\(remoteAs\)/);
-    assert.match(neighbor, /firstRangeProblem\(/);
-    assert.match(neighbor, /NEIGHBOR_AF_RANGES/);
-    assert.match(peerGroup, /PEER_GROUP_RANGES/);
-    assert.match(peerGroup, /!isEditMode && configuredNames\.includes\(name\.trim\(\)\)/);
-    assert.doesNotMatch(peerGroup, /localAsRequired|localRoleRequired/);
   });
 
   it("keeps the BGP edit target while the modal saves and rejects duplicate page adds", () => {
     const page = readFileSync(join(FRONTEND, "src/components/bgp/BgpContent.tsx"), "utf8");
-    for (const handler of ["handleUpdateNeighbor", "handleDeleteNeighbor", "handleUpdatePeerGroup", "handleDeletePeerGroup"]) {
+    for (const handler of ["handleSubmitNeighbor", "handleSubmitPeerGroup"]) {
       const body = page.slice(page.indexOf(`const ${handler}`), page.indexOf("};", page.indexOf(`const ${handler}`)));
-      assert.doesNotMatch(body, /set(Editing|Deleting)(Neighbor|PeerGroup)\(null\)/, handler);
+      assert.doesNotMatch(body, /setEditing(Neighbor|PeerGroup)\(null\)/, handler);
     }
-    assert.match(page, /\}, \[t\]\);/);
-    assert.match(page, /content\.networkExists/);
-    assert.match(page, /content\.aggregateExists/);
-    assert.match(page, /staticRoutesService\.getConfig\(\)/);
-    assert.match(page, /names=\{staticTableIds\.filter\(/);
-    assert.doesNotMatch(page, /<Input type="number" value=\{afRedistTable\}/);
-    assert.match(page, /setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);\n\s*\}, \[selectedAfi\]\);/);
-    assert.match(page, /content\.bmpTargetExists/);
-    assert.match(page, /const bmpTargetOk = [^\n]*\n\s*if \(!isIPAddress\(address\)\) \{/);
-    assert.equal(page.match(/isNetworkPrefix\(prefix, afiFamily\(selectedAfi\)\)/g)?.length, 2);
-    assert.match(page, /content\.systemAsRequired/);
+    assert.match(page, /\}, \[scoped, pickListText, t, loads\]\);/);
+    assert.match(page, /bgpNetworkProblem\(selectedAfi, afLeaves, currentAf\?\.networks \|\| \[\], networkDraft, ranges\)/);
+    assert.match(page, /bgpAggregateProblem\(selectedAfi, currentAf\?\.aggregate_addresses \|\| \[\], prefix\)/);
+    assert.match(page, /names=\{lists\.routingTables\.filter\(/);
+    assert.doesNotMatch(page, /type="number"/);
+    assert.match(page, /setPickedAfi\(afi\);\n\s*setRedistributeProtocolDraft\(""\);\n\s*setRedistributeTableDraft\(""\);/);
+    assert.match(page, /bgpBmpTargetProblem\(null, bmpTargetDraft, \{ ranges, configuredNames: bmpNames \}\)/);
+    assert.match(page, /overview\.save\(bgpOverviewProblem\(form, ranges\), async \(\) => \{/);
     assert.match(page, /\.filter\(\(p\) => !currentAf\?\.redistribute\.some\(\(r\) => r\.protocol === p\)\)/);
-    const neighbor = readFileSync(join(FRONTEND, "src/components/bgp/BgpNeighborModal.tsx"), "utf8");
-    assert.match(neighbor, /existingNeighbor\?\.address_families\[afi\]/);
-    assert.match(page, /const afLeaves = capabilities\?\.address_family_leaves\?\.global\?\.\[selectedAfi\] \?\? \[\];/);
+    const peerFields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerFields.tsx"), "utf8");
+    assert.match(peerFields, /stored\?\.address_families\[afi\]/);
+    assert.match(page, /const afLeaves = capabilities\?\.address_family_leaves\?\.global\?\.\[selectedAfi\] \|\| \[\];/);
     assert.match(page, /\{afLeaves\.includes\("network"\) && \(/);
-    assert.match(page, /hasWritePermission && afLeaves\.includes\("network route-map"\) && \(/);
     assert.match(page, /\{afLeaves\.includes\("aggregate-address"\) && \(/);
     assert.match(page, /\{afRedistributeAll\.length > 0 && \(/);
-    assert.match(neighbor, /capabilities\?\.address_family_leaves\?\.neighbor\?\.\[afi\]/);
-    for (const leaf of ["nexthop-self", "default-originate", "as-override", "remove-private-as", "maximum-prefix", "allowas-in", "weight"]) {
-      assert.ok(neighbor.includes(`{afHasLeaf(afi, "${leaf}") && (`), leaf);
+    assert.match(peerFields, /leaves=\{capabilities\?\.address_family_leaves\?\.\[kind\]\?\.\[afi\] \|\| \[\]\}/);
+    // Both modals render the shared fields; each control is gated on its leaf.
+    const fields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerAfFields.tsx"), "utf8");
+    for (const leaf of [
+      "nexthop-self", "default-originate", "as-override", "remove-private-as", "maximum-prefix", "allowas-in", "weight",
+      "prefix-list", "filter-list", "distribute-list", "capability", "conditionally-advertise", "nexthop-local",
+    ]) {
+      assert.ok(fields.includes(`{has("${leaf}") && `), leaf);
     }
   });
 
   it("hides BGP write controls from read-only users", () => {
     const page = readFileSync(join(FRONTEND, "src/components/bgp/BgpContent.tsx"), "utf8");
-    assert.match(page, /const hasWritePermission = canWrite\(FeatureGroup\.BGP\);/);
+    assert.match(page, /const hasWritePermission = scope \? scope\.canWrite : canWrite\(FeatureGroup\.BGP\);/);
     assert.doesNotMatch(page, /^\s*<TableHead className="text-right">\{tc\("actions"\)\}<\/TableHead>$/m);
-    assert.match(page, /!hasWritePermission \? null : !overviewEditing/);
-    assert.match(page, /!hasWritePermission \? null : !paramsEditing/);
-    assert.match(page, /disabled=\{afSaving \|\| !hasWritePermission\}/);
+    // The overview and parameters Edit/Save buttons are the shared section actions, rendered for writers only.
+    assert.equal(page.match(/\{hasWritePermission && \(\n\s*<SectionActions/g)?.length, 2);
+    assert.match(page, /disabled=\{writeBusy \|\| !hasWritePermission\}/);
     const bmpTab = page.slice(page.indexOf('<TabsContent value="bmp">'), page.indexOf("</TabsContent>", page.indexOf('<TabsContent value="bmp">')));
     assert.doesNotMatch(bmpTab, /<Button[^>]*disabled=\{!hasWritePermission/);
     assert.equal(bmpTab.match(/\{hasWritePermission && \(\n\s*<Button/g)?.length, 3);
     assert.doesNotMatch(page, /onClick=\{handleSaveMaximumPaths\}\n\s*disabled=\{!hasWritePermission/);
     assert.match(bmpTab, /\{hasWritePermission && \(\n\s*<div className="flex flex-wrap items-end gap-3">/);
+    // Every card of the screen takes the scope's write permission.
+    for (const card of page.matchAll(/<Bgp(?:Listen|Srv6|Interfaces|Evpn|LocalInstall|AfDistance|AfVpn)Card\b[\s\S]*?\/>/g)) {
+      assert.match(card[0], /canEdit=\{hasWritePermission\}/);
+    }
   });
+
 
   it("loads the IPv6 access and prefix lists that RIPng and OSPFv3 reference", () => {
     for (const file of ["src/components/ripng/RipngContent.tsx", "src/components/ospfv3/Ospfv3Content.tsx"]) {
       const src = readFileSync(join(FRONTEND, file), "utf8");
-      assert.doesNotMatch(src, /ipv4_lists/, file);
-      assert.match(src, /accessListService\.getConfig\(\)\.then\(\(c\) => c\.ipv6_lists/, file);
+      assert.doesNotMatch(src, /(?:access|prefix)Lists\.ipv4/, file);
+      assert.match(src, /accessListNames=\{lists\.accessLists\.ipv6\}/, file);
     }
     const ripng = readFileSync(join(FRONTEND, "src/components/ripng/RipngContent.tsx"), "utf8");
-    assert.match(ripng, /prefixListService\.getConfig\(\)\.then\(\(c\) => c\.ipv6_lists/);
+    assert.match(ripng, /prefixListNames=\{lists\.prefixLists\.ipv6\}/);
   });
 
   it("uses InterfaceSelect for the RIPng distribute-list and passive interfaces", () => {
@@ -255,14 +267,7 @@ describe("named list select", () => {
     }
   });
 
-  it("keeps the RIP delete dialog open with the device error", () => {
-    const src = readFileSync(join(FRONTEND, "src/components/rip/DeleteRipModal.tsx"), "utf8");
-    assert.match(src, /event\.preventDefault\(\)/);
-    assert.match(src, /\(err as ApiError\)\.message/);
-    assert.match(src, /if \(loading\) return;/);
-  });
-
-  it("keeps the RIP modals open during a save and shows the ApiError detail", () => {
+  it("keeps the RIP modals open during a save and shows the device error", () => {
     for (const file of [
       "src/components/rip/RipInterfaceModal.tsx",
       "src/components/rip/RipRedistributeModal.tsx",
@@ -272,7 +277,12 @@ describe("named list select", () => {
       const src = readFileSync(join(FRONTEND, file), "utf8");
       assert.match(src, /if \(!next && loading\) return;/, file);
       assert.match(src, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, file);
-      assert.match(src, /\(err as ApiError\)\.message/, file);
+      assert.match(src, /setError\(caughtMessage\(err, tc\("operationFailed"\)\)\);/, file);
+      assert.match(src, /<FormErrorLine message=\{error\} \/>/, file);
+      assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
+      assert.doesNotMatch(src, /ScrollArea/, file);
+      // Every field waits while the commit runs.
+      assert.match(src, /disabled=\{isEditMode \|\| loading\}/, file);
       assert.doesNotMatch(src, /instanceof Error/, file);
       // Seeded from props; the page remounts the modal with a new key instead of an effect reset.
       assert.doesNotMatch(src, /useEffect/, file);
@@ -286,20 +296,34 @@ describe("named list select", () => {
     assert.match(src, /onClick=\{cancelEditOverview\} disabled=\{overviewSaving\}/);
     assert.match(src, /onClick=\{cancelEditDlGlobal\} disabled=\{dlGlobalSaving\}/);
     const save = src.slice(src.indexOf("const saveOverview"), src.indexOf("// Networks tab handlers"));
-    assert.match(save, /overviewProblem\(/);
+    assert.match(save, /ripOverviewProblem\(/);
     assert.match(save, /ripService\.updateSettings\(/);
     assert.doesNotMatch(save, /updateTimers|updateGlobalSettings/);
-    assert.match(src, /onClick=\{\(\) => void reload\(\)\} disabled=\{refreshing\}/);
-    assert.match(src, /disabled=\{busy \|\| !inputValue\.trim\(\)\}/);
+    assert.match(src, /onClick=\{\(\) => void reload\(\)\} disabled=\{writeBusy\}/);
+    assert.match(src, /disabled=\{busy \|\| !draft\.trim\(\)\}/);
     // A list remove opens the confirm dialog instead of committing at once.
     assert.match(src, /onClick=\{\(\) => openDelete\(kind, item\)\}/);
+    assert.match(src, /const PICKS = \["routeMaps", "accessLists", "prefixLists"\] as const;/);
+    assert.match(src, /readPickLists\(PICKS, pickListText\)/);
+    assert.doesNotMatch(src, /\.catch\(\(\) => \[\]/);
+    assert.match(src, /<FormErrorLine message=\{listErrors\.join\("\\n"\)\} \/>/);
+    // Every write control waits for any running commit, so two commits never run at once.
+    assert.match(src, /const writeBusy = refreshing \|\| listBusy !== null \|\| overviewSaving \|\| dlGlobalSaving;/);
+    assert.match(src, /const busy = writeBusy;/);
+    assert.doesNotMatch(src, /disabled=\{refreshing\}/);
+    assert.match(src, /onClick=\{saveOverview\} disabled=\{writeBusy\}/);
+    assert.match(src, /onClick=\{saveDlGlobal\} disabled=\{writeBusy\}/);
+    assert.doesNotMatch(src, /disabled=\{!overviewEditing\}|disabled=\{!dlGlobalEditing\}/);
+    // A section's add error goes when its draft changes or one of its items is deleted.
+    assert.match(src, /const change = \(v: string\) => \{\n\s*onDraftChange\(v\);\n\s*clearListError\(kind\);/);
+    assert.match(src, /await DELETE_ACTIONS\[subject\.kind\]\(subject\.name\);\n\s*clearListError\(subject\.kind\);/);
   });
 
   it("validates RIP metric and distance with the shared lab ranges", () => {
     const redist = readFileSync(join(FRONTEND, "src/components/rip/RipRedistributeModal.tsx"), "utf8");
-    assert.match(redist, /inRange\(metric, METRIC_RANGE\)/);
+    assert.match(redist, /ripRedistributeProblem\(/);
     const nd = readFileSync(join(FRONTEND, "src/components/rip/RipNetworkDistanceModal.tsx"), "utf8");
-    assert.match(nd, /inRange\(distance, DISTANCE_RANGE\)/);
+    assert.match(nd, /ripNetworkDistanceProblem\(/);
     for (const src of [redist, nd]) assert.doesNotMatch(src, /parseInt\([^)]*\)[^;]*(<|>) ?\d/);
   });
 

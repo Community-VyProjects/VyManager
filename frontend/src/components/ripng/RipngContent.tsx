@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import { PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -34,7 +36,6 @@ import {
   GitMerge,
   Lock,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   ripNgService,
   RipNgConfig,
@@ -45,22 +46,37 @@ import {
   RipNgDistributeListInterface,
 } from "@/lib/api/ripng";
 import {
+  ripngDeleteSubjectPresent,
   ripngListWithDraft,
-  ripngProblemArgs,
   ripngRange,
   ripngSettingsProblem,
+  type RipNgDeleteKind,
+  type RipNgDeleteSubject,
   type RipNgListKind,
+  type RipNgSettingsProblem,
 } from "@/lib/api/ripng-save-ops";
-import { routeMapService } from "@/lib/api/route-map";
-import { accessListService } from "@/lib/api/access-list";
-import { prefixListService } from "@/lib/api/prefix-list";
-import type { ApiError } from "@/lib/types/api";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { RipngInterfaceModal } from "./RipngInterfaceModal";
 import { RipngRedistributeModal } from "./RipngRedistributeModal";
 import { RipngDistributeListInterfaceModal } from "./RipngDistributeListInterfaceModal";
-import { DeleteRipngModal, type RipNgDeleteKind } from "./DeleteRipngModal";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { RIPNG_TABS } from "@/lib/query-tabs";
+import { useRipngProblemText } from "./useRipngProblemText";
+
+/** The label of each overview field a range error names. */
+const OVERVIEW_LABELS = {
+  default_metric: "overview.defaultMetric",
+  update: "overview.updateInterval",
+  timeout: "overview.timeoutInterval",
+  garbage_collection: "overview.garbageCollection",
+} as const satisfies Record<RipNgSettingsProblem["problem"], string>;
 
 const LIST_KINDS: readonly RipNgListKind[] = ["network", "aggregateAddress", "route", "passiveInterface"];
 const isListKind = (kind: RipNgDeleteKind): kind is RipNgListKind =>
@@ -78,9 +94,13 @@ const DELETE_ACTIONS: Record<RipNgDeleteKind, (name: string) => Promise<unknown>
   ripng: () => ripNgService.deleteRipng(),
 };
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["routeMaps", "accessLists", "prefixLists"] as const;
+
 export function RipngContent() {
   const t = useTranslations("ripng");
   const tc = useTranslations("common");
+  const problemText = useRipngProblemText();
   const { canWrite } = usePermissions();
   const hasWritePermission = canWrite(FeatureGroup.RIPNG);
 
@@ -90,13 +110,11 @@ export function RipngContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState("overview");
-
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  const [accessListNames, setAccessListNames] = useState<string[]>([]);
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
+  const [activeTab, setActiveTab] = useLinkedSection(RIPNG_TABS, { of: { protocol: "ripng" } });
 
   // ============================================================
   // Overview / Timers editing
@@ -135,8 +153,9 @@ export function RipngContent() {
   const [editingRedist, setEditingRedist] = useState<RipNgRedistribute | null>(null);
   const [dlIfaceModalOpen, setDlIfaceModalOpen] = useState(false);
   const [editingDlIface, setEditingDlIface] = useState<RipNgDistributeListInterface | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: RipNgDeleteKind; name: string } | null>(null);
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<RipNgDeleteSubject | null>(null);
 
   // ============================================================
   // Distribute list global editing
@@ -150,55 +169,43 @@ export function RipngContent() {
   // Load
   // ============================================================
 
+  const [loads] = useState(() => new Loads());
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capData] = await Promise.all([
-      ripNgService.getConfig(refresh),
-      ripNgService.getCapabilities(),
-    ]);
-    // Picker names come from features with their own permissions. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const names = (load: Promise<string[]>, message: string) =>
-      load.catch((err: unknown) => {
-        if ((err as ApiError).status !== 403) failed.push(message);
-        return [] as string[];
-      });
-    const [routeMaps, accessLists, prefixLists] = await Promise.all([
-      names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("errors.loadRouteMapsFailed")),
-      names(accessListService.getConfig().then((c) => c.ipv6_lists.map((al) => al.number)), t("errors.loadAccessListsFailed")),
-      names(prefixListService.getConfig().then((c) => c.ipv6_lists.map((pl) => pl.name)), t("errors.loadPrefixListsFailed")),
-    ]);
-    setConfig(configData);
-    setCapabilities(capData);
-    setRouteMapNames(routeMaps);
-    setAccessListNames(accessLists);
-    setPrefixListNames(prefixLists);
-    setListErrors(failed);
-    setError(null);
-  }, [t]);
+    const overtaken = loads.begin();
+    try {
+      const [configData, capData, picks] = await Promise.all([
+        ripNgService.getConfig(refresh),
+        ripNgService.getCapabilities(),
+        readPickLists(PICKS, pickListText),
+      ]);
+      if (overtaken()) return;
+      setConfig(configData);
+      setCapabilities(capData);
+      setLists(picks.lists);
+      setListErrors(picks.errors);
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) setError(answeredMessage(err, t("errors.loadFailed")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [pickListText, t, loads]);
 
   useEffect(() => {
-    fetchData(false)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadFailed")))
-      .finally(() => setLoading(false));
-  }, [fetchData, t]);
+    void fetchData(false);
+  }, [fetchData]);
 
   const retry = () => {
     setLoading(true);
-    fetchData(true)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadFailed")))
-      .finally(() => setLoading(false));
+    void fetchData(true);
   };
 
-  const reload = async () => {
+  const reload = () => {
     setRefreshing(true);
-    try {
-      await fetchData(true);
-    } catch (err) {
-      setError((err as ApiError).message || t("errors.loadFailed"));
-    } finally {
-      setRefreshing(false);
-    }
+    return fetchData(true);
   };
 
   // ============================================================
@@ -230,9 +237,9 @@ export function RipngContent() {
       default_information_originate: ovOriginate,
       timers: { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc },
     };
-    const problem = ripngSettingsProblem(draft, capabilities);
-    if (problem) {
-      setOverviewError(t(`validation.${problem.key}`, ripngProblemArgs(problem)));
+    const issue = ripngSettingsProblem(draft, capabilities);
+    if (issue) {
+      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[issue.problem]), ...issue.params }));
       return;
     }
     try {
@@ -243,7 +250,7 @@ export function RipngContent() {
       await reload();
       setOverviewEditing(false);
     } catch (err) {
-      setOverviewError((err as ApiError).message || t("errors.saveSettingsFailed"));
+      setOverviewError(caughtMessage(err, t("errors.saveSettingsFailed")));
     } finally {
       setOverviewSaving(false);
     }
@@ -267,7 +274,7 @@ export function RipngContent() {
     // The typed value is checked and folded in the same way a save would.
     const { items: next, problem } = ripngListWithDraft(kind, items, listDrafts[kind]);
     if (problem) {
-      setListError(kind, t(`validation.${problem.key}`, ripngProblemArgs(problem)));
+      setListError(kind, problemText(problem));
       return;
     }
     try {
@@ -276,7 +283,7 @@ export function RipngContent() {
       setListDrafts((prev) => ({ ...prev, [kind]: "" }));
       await reload();
     } catch (err) {
-      setListError(kind, (err as ApiError).message || LIST_ADD_FAILED[kind]);
+      setListError(kind, caughtMessage(err, LIST_ADD_FAILED[kind]));
     }
   };
 
@@ -321,18 +328,35 @@ export function RipngContent() {
   };
 
   const openDelete = (kind: RipNgDeleteKind, name: string) => {
-    setDeleteTarget({ kind, name });
-    setModalKey((k) => k + 1);
-    setDeleteOpen(true);
+    if (!hasWritePermission) return;
+    setConfirmSubject({ kind, name });
+    setConfirmOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    await DELETE_ACTIONS[deleteTarget.kind](deleteTarget.name);
-    if (isListKind(deleteTarget.kind)) setListError(deleteTarget.kind, null);
-    setDeleteOpen(false);
-    void reload();
-  };
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: RipNgDeleteSubject): PageConfirmAction => ({
+    title: t("deleteModal.title", { type: subject.kind }),
+    description:
+      subject.kind === "ripng"
+        ? t("deleteModal.ripngDescription")
+        : t.rich("deleteModal.description", {
+            type: subject.kind,
+            name: subject.name,
+            mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+          }),
+    confirmLabel: t("deleteModal.confirm", { type: subject.kind }),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: async () => {
+      await DELETE_ACTIONS[subject.kind](subject.name);
+      if (isListKind(subject.kind)) setListError(subject.kind, null);
+    },
+    onSuccess: () => void reload(),
+  });
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && ripngDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ============================================================
   // Distribute List Global handlers
@@ -362,7 +386,7 @@ export function RipngContent() {
       await reload();
       setDlGlobalEditing(false);
     } catch (err) {
-      setDlGlobalError((err as ApiError).message || t("errors.saveFiltersFailed"));
+      setDlGlobalError(caughtMessage(err, t("errors.saveFiltersFailed")));
     } finally {
       setDlGlobalSaving(false);
     }
@@ -408,8 +432,8 @@ export function RipngContent() {
     isDropdown?: boolean,
   ) => {
     const inputId = `ripng-list-${kind}`;
-    const inputValue = listDrafts[kind];
-    const onInputChange = (v: string) => {
+    const draft = listDrafts[kind];
+    const onDraftChange = (v: string) => {
       setListDrafts((prev) => ({ ...prev, [kind]: v }));
       setListError(kind, null);
     };
@@ -418,7 +442,7 @@ export function RipngContent() {
     const busy = writeBusy;
     const running = listBusy === kind;
     const add = () => {
-      if (inputValue.trim() && !busy) runListAction(kind, () => addListItem(kind, items));
+      if (draft.trim() && !busy) runListAction(kind, () => addListItem(kind, items));
     };
     return (
     <Card>
@@ -435,8 +459,8 @@ export function RipngContent() {
             {isDropdown ? (
               <InterfaceSelect
                 id={inputId}
-                value={inputValue}
-                onValueChange={onInputChange}
+                value={draft}
+                onValueChange={onDraftChange}
                 disabled={busy}
                 placeholder={inputPlaceholder}
                 className="flex-1"
@@ -447,20 +471,22 @@ export function RipngContent() {
               <Input
                 id={inputId}
                 placeholder={inputPlaceholder}
-                value={inputValue}
+                value={draft}
                 disabled={busy}
-                onChange={(e) => onInputChange(e.target.value)}
+                onChange={(e) => onDraftChange(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") add(); }}
                 className="flex-1 font-mono text-sm"
               />
             )}
-            <Button size="sm" onClick={add} disabled={busy || !inputValue.trim()} aria-label={tc("add")}>
+            <Button size="sm" onClick={add} disabled={busy || !draft.trim()} aria-label={tc("add")}>
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             </Button>
           </div>
         )}
         {err && (
-          <p className="text-sm text-destructive mb-2 whitespace-pre-wrap">{err}</p>
+          <div className="mb-2">
+            <FormErrorLine message={err} />
+          </div>
         )}
         {items.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t("networks.noneConfigured")}</p>
@@ -495,20 +521,11 @@ export function RipngContent() {
   // ============================================================
 
   if (loading && !config) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PaneLoading />;
   }
 
   if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
-      </div>
-    );
+    return <PaneLoadFailed message={error} onRetry={retry} />;
   }
 
   // ============================================================
@@ -548,7 +565,7 @@ export function RipngContent() {
                   {t("header.deleteRipng")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
                 <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
@@ -556,16 +573,14 @@ export function RipngContent() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
           {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {listErrors.map((message) => (
-                <p key={message}>{message}</p>
-              ))}
+            <div className="mb-4">
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -663,7 +678,7 @@ export function RipngContent() {
                   ) : (
                     <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={cancelEditOverview} disabled={overviewSaving}>{tc("cancel")}</Button>
-                      <Button size="sm" onClick={saveOverview} disabled={overviewSaving || writeBusy}>
+                      <Button size="sm" onClick={saveOverview} disabled={writeBusy}>
                         {overviewSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
                         {tc("save")}
                       </Button>
@@ -673,8 +688,8 @@ export function RipngContent() {
               </div>
 
               {overviewError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                  <pre className="whitespace-pre-wrap">{overviewError}</pre>
+                <div className="mb-4">
+                  <FormErrorLine message={overviewError} />
                 </div>
               )}
 
@@ -684,19 +699,14 @@ export function RipngContent() {
                     <h3 className="font-semibold mb-4">{t("overview.globalSettings")}</h3>
                     <div className="space-y-4">
                       {/* Default Metric */}
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-default-metric">{t("overview.defaultMetric")}</Label>
-                        <Input
-                          id="ripng-default-metric"
-                          type="number"
-                          min={metricRange?.min}
-                          max={metricRange?.max}
-                          placeholder={metricRange ? `${metricRange.min}–${metricRange.max}` : ""}
-                          value={overviewEditing ? ovDefaultMetric : (config?.default_metric ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvDefaultMetric(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="ripng-default-metric"
+                        label={t("overview.defaultMetric")}
+                        value={overviewEditing ? ovDefaultMetric : String(config?.default_metric ?? "")}
+                        onChange={setOvDefaultMetric}
+                        range={metricRange}
+                        disabled={!overviewEditing || overviewSaving}
+                      />
 
                       {/* Route Map */}
                       <div className="space-y-2">
@@ -704,7 +714,7 @@ export function RipngContent() {
                         <NamedListSelect
                           id="ripng-route-map"
                           value={overviewEditing ? ovRouteMap : (config?.route_map ?? "")}
-                          names={routeMapNames}
+                          names={lists.routeMaps}
                           disabled={!overviewEditing || overviewSaving}
                           onValueChange={setOvRouteMap}
                         />
@@ -730,45 +740,33 @@ export function RipngContent() {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("overview.timers")}</h3>
                     <div className="space-y-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-update-interval">{t("overview.updateInterval")}</Label>
-                        <Input
-                          id="ripng-update-interval"
-                          type="number"
-                          min={timerRange?.min}
-                          max={timerRange?.max}
-                          placeholder="30"
-                          value={overviewEditing ? ovTimerUpdate : (config?.timers.update ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerUpdate(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-timeout-interval">{t("overview.timeoutInterval")}</Label>
-                        <Input
-                          id="ripng-timeout-interval"
-                          type="number"
-                          min={timerRange?.min}
-                          max={timerRange?.max}
-                          placeholder="180"
-                          value={overviewEditing ? ovTimerTimeout : (config?.timers.timeout ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerTimeout(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-gc-interval">{t("overview.garbageCollection")}</Label>
-                        <Input
-                          id="ripng-gc-interval"
-                          type="number"
-                          min={timerRange?.min}
-                          max={timerRange?.max}
-                          placeholder="120"
-                          value={overviewEditing ? ovTimerGc : (config?.timers.garbage_collection ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerGc(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="ripng-update-interval"
+                        label={t("overview.updateInterval")}
+                        value={overviewEditing ? ovTimerUpdate : String(config?.timers.update ?? "")}
+                        onChange={setOvTimerUpdate}
+                        range={timerRange}
+                        placeholder="30"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="ripng-timeout-interval"
+                        label={t("overview.timeoutInterval")}
+                        value={overviewEditing ? ovTimerTimeout : String(config?.timers.timeout ?? "")}
+                        onChange={setOvTimerTimeout}
+                        range={timerRange}
+                        placeholder="180"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="ripng-gc-interval"
+                        label={t("overview.garbageCollection")}
+                        value={overviewEditing ? ovTimerGc : String(config?.timers.garbage_collection ?? "")}
+                        onChange={setOvTimerGc}
+                        range={timerRange}
+                        placeholder="120"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -999,7 +997,7 @@ export function RipngContent() {
                         ) : (
                           <div className="flex gap-2">
                             <Button size="sm" variant="outline" onClick={cancelEditDlGlobal} disabled={dlGlobalSaving}>{tc("cancel")}</Button>
-                            <Button size="sm" onClick={saveDlGlobal} disabled={dlGlobalSaving || writeBusy}>
+                            <Button size="sm" onClick={saveDlGlobal} disabled={writeBusy}>
                               {dlGlobalSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
                               {tc("save")}
                             </Button>
@@ -1009,8 +1007,8 @@ export function RipngContent() {
                     </div>
 
                     {dlGlobalError && (
-                      <div className="mb-3 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                        <pre className="whitespace-pre-wrap">{dlGlobalError}</pre>
+                      <div className="mb-3">
+                        <FormErrorLine message={dlGlobalError} />
                       </div>
                     )}
 
@@ -1023,7 +1021,7 @@ export function RipngContent() {
                               : field === "prefix_list_in" ? t("filters.prefixListIn")
                               : t("filters.prefixListOut");
                             const isAcl = field.startsWith("access");
-                            const names = isAcl ? accessListNames : prefixListNames;
+                            const names = isAcl ? lists.accessLists.ipv6 : lists.prefixLists.ipv6;
                             const currentVal = dlGlobalEditing
                               ? (dlGlobalDraft[field] ?? "")
                               : (config?.distribute_list.global_filters[field] ?? "");
@@ -1137,7 +1135,7 @@ export function RipngContent() {
         onOpenChange={setRedistModalOpen}
         existingEntry={editingRedist}
         existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
-        routeMapNames={routeMapNames}
+        routeMapNames={lists.routeMaps}
         protocols={capabilities?.features.redistribute.protocols || []}
         capabilities={capabilities}
         onSubmit={submitRedist}
@@ -1149,18 +1147,15 @@ export function RipngContent() {
         onOpenChange={setDlIfaceModalOpen}
         existingEntry={editingDlIface}
         existingInterfaces={config?.distribute_list.interface_filters.map((f) => f.interface) ?? []}
-        accessListNames={accessListNames}
-        prefixListNames={prefixListNames}
+        accessListNames={lists.accessLists.ipv6}
+        prefixListNames={lists.prefixLists.ipv6}
         onSubmit={submitDlIface}
       />
 
-      <DeleteRipngModal
-        key={`delete-${modalKey}`}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        itemType={deleteTarget?.kind ?? "interface"}
-        itemName={deleteTarget?.name ?? ""}
-        onConfirm={confirmDelete}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

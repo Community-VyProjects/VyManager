@@ -7,6 +7,7 @@ builder already called ``require_node``.
 """
 from typing import List
 
+from ...rule_tree import RuleNumber
 from ..nat66 import NAT66Mapper
 
 
@@ -18,28 +19,28 @@ class NAT66MapperV1_5(NAT66Mapper):
 
     # ==================== Source rule - groups ====================
 
-    def get_source_rule_source_group(self, rule_number: int, group_type: str, value: str) -> List[str]:
+    def get_source_rule_source_group(self, rule_number: RuleNumber, group_type: str, value: str) -> List[str]:
         return ["nat66", "source", "rule", str(rule_number), "source", "group", group_type, value]
 
-    def get_source_rule_source_group_path(self, rule_number: int, group_type: str) -> List[str]:
+    def get_source_rule_source_group_path(self, rule_number: RuleNumber, group_type: str) -> List[str]:
         return ["nat66", "source", "rule", str(rule_number), "source", "group", group_type]
 
-    def get_source_rule_destination_group(self, rule_number: int, group_type: str, value: str) -> List[str]:
+    def get_source_rule_destination_group(self, rule_number: RuleNumber, group_type: str, value: str) -> List[str]:
         return ["nat66", "source", "rule", str(rule_number), "destination", "group", group_type, value]
 
-    def get_source_rule_destination_group_path(self, rule_number: int, group_type: str) -> List[str]:
+    def get_source_rule_destination_group_path(self, rule_number: RuleNumber, group_type: str) -> List[str]:
         return ["nat66", "source", "rule", str(rule_number), "destination", "group", group_type]
 
     # ==================== Destination rule - groups ====================
 
-    def get_destination_rule_source_group(self, rule_number: int, group_type: str, value: str) -> List[str]:
+    def get_destination_rule_source_group(self, rule_number: RuleNumber, group_type: str, value: str) -> List[str]:
         return ["nat66", "destination", "rule", str(rule_number), "source", "group", group_type, value]
 
-    def get_destination_rule_source_group_path(self, rule_number: int, group_type: str) -> List[str]:
+    def get_destination_rule_source_group_path(self, rule_number: RuleNumber, group_type: str) -> List[str]:
         return ["nat66", "destination", "rule", str(rule_number), "source", "group", group_type]
 
-    def get_destination_rule_destination_group(self, rule_number: int, group_type: str, value: str) -> List[str]:
+    def get_destination_rule_destination_group(self, rule_number: RuleNumber, group_type: str, value: str) -> List[str]:
         return ["nat66", "destination", "rule", str(rule_number), "destination", "group", group_type, value]
 
-    def get_destination_rule_destination_group_path(self, rule_number: int, group_type: str) -> List[str]:
+    def get_destination_rule_destination_group_path(self, rule_number: RuleNumber, group_type: str) -> List[str]:
         return ["nat66", "destination", "rule", str(rule_number), "destination", "group", group_type]

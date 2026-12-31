@@ -1,14 +1,20 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { ScreenLoading } from "./PageStates";
 import { Sidebar } from "./Sidebar";
+import { SplitPage, SplitPageContent } from "./SplitPage";
 import { UnsavedChangesBanner } from "../config/UnsavedChangesBanner";
+import { PendingChangesBanner } from "../config/PendingChangesBanner";
+import { CommitNotices } from "../config/CommitNotices";
 import { PowerActionBanner } from "../system/PowerActionBanner";
 import { Toaster } from "../ui/toaster";
 import { useSessionStore } from "@/store/session-store";
+import { usePermissionsStore } from "@/store/permissions-store";
+import { useSession } from "@/lib/auth-client";
+import { isPublicRoute } from "@/lib/public-routes";
 import { shouldRedirectToSites } from "@/lib/appliance";
-import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { UnifiedView } from "../ui/unified-view";
 import { useUnifiedView } from "@/contexts/UnifiedViewContext";
@@ -29,25 +35,27 @@ interface AppLayoutProps {
 
 const AppLayoutContext = createContext(false);
 
-function isPublicRoute(pathname: string) {
-  // The Sites area (site manager, site dashboards) has its own layout and works
-  // without an active instance.
-  return (
-    pathname === "/login" ||
-    pathname.startsWith("/onboarding") ||
-    pathname === "/sites" ||
-    pathname.startsWith("/sites/")
-  );
+/** Pages drawn without the app frame: the ones that need no login, and the site manager. */
+function hasNoAppFrame(pathname: string) {
+  return isPublicRoute(pathname) || pathname === "/sites";
 }
 
 function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutProps) {
   const router = useRouter();
   const t = useTranslations("sharedUi");
-  const tc = useTranslations("common");
-  const { activeSession, loadSession, appliance } = useSessionStore();
+  const pathname = usePathname();
+  const { activeSession, isLoading, loadSession, appliance } = useSessionStore();
+  const readPermissions = usePermissionsStore((state) => state.read);
+  const resetPermissions = usePermissionsStore((state) => state.reset);
+  const instanceKey = activeSession?.instance_id ?? "";
+  // A session made again for the same router (the appliance reconnecting) is a new one to ask for.
+  const sessionSince = activeSession?.connected_at ?? "";
+  const userId = useSession().data?.user?.id ?? "";
   const [isChecking, setIsChecking] = useState(true);
   const { unifiedViewData, closeUnifiedView } = useUnifiedView();
-  const bannerEvents = useBannerEvents();
+  // Names the router session the banners are about: what they show and ask ends with it.
+  const bannerSession = `${instanceKey} ${sessionSince}`;
+  const bannerEvents = useBannerEvents(isChecking ? null : bannerSession);
 
   // Start capturing uncaught errors/rejections so the bug reporter can attach them.
   useEffect(() => {
@@ -64,67 +72,70 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
     checkSession();
   }, [loadSession]);
 
-  // Redirect to sites if no active instance (VPS). Appliance stays put.
+  // The one permission read for the sidebar, the banners and the page: once the session is known,
+  // when the active router, its session or the login changes, and again for each page opened, so a
+  // changed grant shows without a reload. The last answer for this router and user stays on
+  // screen while it is asked again.
+  useEffect(() => {
+    if (!isChecking) void readPermissions(instanceKey, userId);
+  }, [isChecking, instanceKey, sessionSince, userId, pathname, readPermissions]);
+
+  // The frame goes with the login (and on the site manager): the next one starts without an answer.
+  useEffect(() => resetPermissions, [resetPermissions]);
+
+  // Redirect to sites if no active instance (VPS), once a running read has said so. Appliance stays put.
   useEffect(() => {
     if (
       !isChecking &&
+      !isLoading &&
       !allowWithoutInstance &&
       shouldRedirectToSites(appliance, !!activeSession)
     ) {
       router.push("/sites");
     }
-  }, [isChecking, activeSession, allowWithoutInstance, appliance, router]);
+  }, [isChecking, isLoading, activeSession, allowWithoutInstance, appliance, router]);
 
   // Show loading while checking session
   if (isChecking) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">{tc("loading")}</p>
-        </div>
-      </div>
-    );
+    return <ScreenLoading />;
   }
 
   // Show nothing while redirecting (when no active session on VPS)
   if (!activeSession && !allowWithoutInstance && shouldRedirectToSites(appliance, false)) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">{t("appLayout.redirecting")}</p>
-        </div>
-      </div>
-    );
+    return <ScreenLoading message={isLoading ? undefined : t("appLayout.redirecting")} />;
   }
 
   // Render the layout only if user has an active session
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <SplitPage className="h-screen overflow-y-hidden bg-background">
       <Sidebar />
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <SplitPageContent className="flex flex-col overflow-hidden">
         {/* Main Content */}
         <main className="flex-1 flex flex-col overflow-hidden relative">
-          <PowerActionBanner powerStatus={bannerEvents.data.powerStatus} />
-          <UnsavedChangesBanner configDiff={bannerEvents.data.configDiff} commitConfirm={bannerEvents.data.commitConfirm} />
+          <Fragment key={bannerSession}>
+            <PowerActionBanner powerStatus={bannerEvents.data.powerStatus} />
+            <UnsavedChangesBanner configDiff={bannerEvents.data.configDiff} commitConfirm={bannerEvents.data.commitConfirm} onConfirmed={bannerEvents.setCommitConfirm} />
+            <PendingChangesBanner commitConfirm={bannerEvents.data.commitConfirm} />
+          </Fragment>
+          <CommitNotices />
           <div className="flex-1 min-h-0 overflow-y-auto">
             <ErrorBoundary>{children}</ErrorBoundary>
           </div>
         </main>
-      </div>
+      </SplitPageContent>
       <Toaster />
 
       {/* Unified View Dialog */}
       {unifiedViewData && (
         <UnifiedView
+          key={unifiedViewData.opening}
           isOpen={!!unifiedViewData}
           onClose={closeUnifiedView}
           type={unifiedViewData.type}
           data={unifiedViewData.data}
         />
       )}
-    </div>
+    </SplitPage>
   );
 }
 
@@ -132,7 +143,7 @@ export function AppLayout({ children, allowWithoutInstance }: AppLayoutProps) {
   const pathname = usePathname();
   const isNestedLayout = useContext(AppLayoutContext);
 
-  if (isNestedLayout || isPublicRoute(pathname)) {
+  if (isNestedLayout || hasNoAppFrame(pathname)) {
     return <>{children}</>;
   }
 

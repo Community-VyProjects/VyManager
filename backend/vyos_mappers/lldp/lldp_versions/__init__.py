@@ -1,29 +1,20 @@
-"""Factory for version-specific LLDP mappers."""
+"""Factory for LLDP mappers.
+
+Each version has one leaf the other lacks (1.4 ``disable``, 1.5 ``mode``), so
+both get a subclass of the shared class. A rolling string is 1.5. Only a
+string that contains ``1.4`` is 1.4.
+"""
+
 from ..lldp import LLDPMapper
 from .v1_4 import LLDPMapperV1_4
 from .v1_5 import LLDPMapperV1_5
 
 
-def get_lldp_mapper(version: str):
-    """Return a version-merged LLDP mapper."""
-    base = LLDPMapper(version)
-
+def get_lldp_mapper(version: str) -> LLDPMapper:
+    """Return the LLDP mapper for this device."""
     if "1.4" in version:
-        version_specific = LLDPMapperV1_4()
-    else:
-        version_specific = LLDPMapperV1_5()
+        return LLDPMapperV1_4(version)
+    return LLDPMapperV1_5(version)
 
-    class MergedMapper:
-        # parse_config must live here. A method on LLDPMapper is bound to
-        # `base`, so mapper.version would not fall through on the call.
-        def parse_config(self, full_config):
-            from ..config_parse import parse_config as parse_lldp_config
 
-            return parse_lldp_config(self, full_config)
-
-        def __getattr__(self, name):
-            if hasattr(version_specific, name):
-                return getattr(version_specific, name)
-            return getattr(base, name)
-
-    return MergedMapper()
+__all__ = ["LLDPMapperV1_4", "LLDPMapperV1_5", "get_lldp_mapper"]

@@ -9,10 +9,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, ArrowLeft, CheckCircle2, FileText, Loader2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, FileText, Loader2 } from "lucide-react";
 import { containerService } from "@/lib/api/container";
-import type { ApiError } from "@/lib/types/api";
 import type { AppDef } from "@/lib/apps-catalog";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PartLoading } from "@/components/ui/part-loading";
 
 interface Props {
   open: boolean;
@@ -39,6 +41,8 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
   const [content, setContent] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** The file was read: an unread one is not empty, and is not edited or saved over. */
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
@@ -53,16 +57,14 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
     setContent("");
     setError(null);
     setSaveSuccess(false);
+    setLoaded(false);
     setLoading(true);
     try {
       const result = await containerService.readContainerFile(path);
-      if (!result.success) {
-        setError(result.error || t("filesModal.readFailed"));
-      } else {
-        setContent(result.content ?? "");
-      }
+      setContent(result.content ?? "");
+      setLoaded(true);
     } catch (err: unknown) {
-      setError((err as ApiError).message || t("filesModal.readFailed"));
+      setError(caughtMessage(err, t("filesModal.readFailed")));
     } finally {
       setLoading(false);
     }
@@ -74,14 +76,10 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
     setSaveSuccess(false);
     setError(null);
     try {
-      const result = await containerService.writeContainerFile(resolvedPath, content);
-      if (!result.success) {
-        setError(result.error || t("filesModal.saveFailed"));
-      } else {
-        setSaveSuccess(true);
-      }
+      await containerService.writeContainerFile(resolvedPath, content);
+      setSaveSuccess(true);
     } catch (err: unknown) {
-      setError((err as ApiError).message || t("filesModal.saveFailed"));
+      setError(caughtMessage(err, t("filesModal.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -108,7 +106,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
             {view === "editor" && (
               <button
                 onClick={backToList}
-                disabled={saving}
+                disabled={saving || loading}
                 className="mr-1 rounded p-1 hover:bg-muted transition-colors"
                 aria-label={t("filesModal.backToList")}
               >
@@ -159,12 +157,11 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
               <p className="text-xs text-muted-foreground font-mono break-all">{resolvedPath}</p>
 
               {loading ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
-              ) : (
+                <PartLoading />
+              ) : loaded && (
                 <textarea
                   value={content}
+                  disabled={saving}
                   aria-label={selectedFile?.label ?? t("filesModal.editFile")}
                   onChange={(e) => { setContent(e.target.value); setSaveSuccess(false); }}
                   className="flex-1 min-h-[320px] w-full rounded-md border bg-background px-3 py-2 text-sm font-mono resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -172,12 +169,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
                 />
               )}
 
-              {error && (
-                <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 px-3 py-2">
-                  <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                  <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-                </div>
-              )}
+              <FormErrorLine message={error} />
 
               {saveSuccess && (
                 <div className="flex items-center gap-2 rounded-lg bg-green-500/10 border border-green-500/20 px-3 py-2">
@@ -193,7 +185,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
         {view === "editor" && !loading && (
           <div className="flex justify-end gap-2 pt-2 border-t">
             <Button variant="outline" onClick={backToList} disabled={saving}>{tr("wizard.back")}</Button>
-            <Button onClick={save} disabled={saving}>
+            <Button onClick={save} disabled={saving || !loaded}>
               {saving ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{tc("saving")}</> : tc("save")}
             </Button>
           </div>

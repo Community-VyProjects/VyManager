@@ -7,11 +7,14 @@ oauth_role_mappings itself, then reconciles user_instance_roles /
 user_feature_permissions. Any claims in the request body are ignored by
 construction — the body carries none.
 
-This is a port of the frontend's sso-role-mapping.resolveRoleMapping and
-auth.ts reconcileGrants, with claim extraction moved server-side.
+The mapped site role and the grants are resolved and stored only here. The
+frontend's sso-role-mapping.ts matches claims to rules the same way to deny a
+login that matches none: a change to extract_claim_values or
+_normalize_claim_value belongs in that file too.
 """
 
 import base64
+import hmac
 import json
 import logging
 import os
@@ -22,6 +25,7 @@ import asyncpg
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
+from rbac_permissions import grant_feature_rows, highest_grant_role
 from sso_jwt_verify import (
     TokenInvalid,
     VerificationUnavailable,
@@ -36,7 +40,6 @@ router = APIRouter(prefix="/internal", tags=["internal"])
 SSO_ASSIGNED_BY = "sso"
 DEFAULT_GROUPS_CLAIM = "groups"
 SITE_ROLE_RANK = {"ADMIN": 2, "VIEWER": 1}
-INSTANCE_ROLE_RANK = {"ADMIN": 3, "OPERATOR": 2, "EDITOR": 2, "VIEWER": 1}
 
 
 class SsoReconcileRequest(BaseModel):
@@ -49,13 +52,12 @@ def _internal_secret() -> str:
 
 
 def _require_internal_auth(x_internal_auth: Optional[str]) -> None:
-    import hmac
-
     expected = _internal_secret()
     if not expected:
         raise HTTPException(status_code=500,
                             detail="Server is not configured for internal requests")
-    if not x_internal_auth or not hmac.compare_digest(x_internal_auth, expected):
+    # Bytes: compare_digest raises on a str with non-ASCII characters, which a header can hold.
+    if not x_internal_auth or not hmac.compare_digest(x_internal_auth.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
@@ -85,7 +87,7 @@ def extract_claim_values(profile: Dict[str, Any], claim_name: str) -> List[str]:
 
 
 # ---------------------------------------------------------------------------
-# Mapping resolution (port of resolveRoleMapping / buildGrants)
+# Mapping resolution
 # ---------------------------------------------------------------------------
 
 def _merge_perms(base: List[dict], extra: List[dict]) -> List[dict]:
@@ -108,14 +110,15 @@ def _build_grants(matched: List[dict], key: str) -> List[dict]:
         role = rule.get("instanceRole")
         if not ident or not role:
             continue
-        perms = rule.get("featurePermissions") or []
+        # As a grant of this rule's own role holds them, before the rules of one target are
+        # merged: the edit rows of a read-only rule must not become write under another's role.
+        perms = grant_feature_rows(role, rule.get("featurePermissions"))
         cur = by_id.get(ident)
         if not cur:
             by_id[ident] = {"id": ident, "instanceRole": role,
                             "featurePermissions": _merge_perms([], perms)}
             continue
-        if INSTANCE_ROLE_RANK.get(role, 0) > INSTANCE_ROLE_RANK.get(cur["instanceRole"], 0):
-            cur["instanceRole"] = role
+        cur["instanceRole"] = highest_grant_role([cur["instanceRole"], role])
         cur["featurePermissions"] = _merge_perms(cur["featurePermissions"], perms)
     return list(by_id.values())
 
@@ -167,7 +170,7 @@ def resolve_role_mapping(enabled: bool, rules: List[dict],
 
 
 # ---------------------------------------------------------------------------
-# Grant reconciliation (port of auth.ts reconcileGrants), server-side
+# Grant reconciliation
 # ---------------------------------------------------------------------------
 
 async def _reconcile_grants(conn: asyncpg.Connection, user_id: str,
@@ -181,8 +184,7 @@ async def _reconcile_grants(conn: asyncpg.Connection, user_id: str,
             desired[instance_id] = {"instanceRole": role,
                                     "featurePermissions": _merge_perms([], perms)}
             return
-        if INSTANCE_ROLE_RANK.get(role, 0) > INSTANCE_ROLE_RANK.get(cur["instanceRole"], 0):
-            cur["instanceRole"] = role
+        cur["instanceRole"] = highest_grant_role([cur["instanceRole"], role])
         cur["featurePermissions"] = _merge_perms(cur["featurePermissions"], perms)
 
     if site_grants:

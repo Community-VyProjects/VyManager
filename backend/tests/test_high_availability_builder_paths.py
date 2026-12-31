@@ -201,7 +201,7 @@ def test_every_builder_op_has_a_golden_row():
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_forward_method_dr_is_rejected(version):
     builder = HighAvailabilityBatchBuilder(version=version)
-    with pytest.raises(ValueError, match="forward-method dr is not a valid value"):
+    with pytest.raises(ValueError, match="^forward-method must be one of: direct, nat, tunnel$"):
         builder.set_virtual_server_forward_method("G0", "dr")
     assert builder.get_operations() == []
 
@@ -264,4 +264,41 @@ def test_capabilities_follow_the_version_subclass(version, expected):
         "sync_group_health_check_timeout": expected,
     }
     # persistence-timeout validator: 1-86400 on 1.4, 0-86400 on 1.5.
-    assert caps["persistence_timeout"] == {"min": 0 if expected else 1, "max": 86400}
+    assert caps["ranges"]["persistence_timeout"] == {"min": 0 if expected else 1, "max": 86400}
+
+
+HA_RANGES_1_4 = {
+    "vrid": {"min": 1, "max": 255},
+    "priority": {"min": 1, "max": 255},
+    "advertise_interval": {"min": 1, "max": 255},
+    "preempt_delay": {"min": 0, "max": 1000},
+    "startup_delay": {"min": 1, "max": 600},
+    "garp_interval": {"min": 0, "max": 1000},
+    "garp_master_delay": {"min": 1, "max": 1000},
+    "garp_master_refresh": {"min": 1, "max": 255},
+    "garp_master_refresh_repeat": {"min": 1, "max": 255},
+    "garp_master_repeat": {"min": 1, "max": 255},
+    "health_check_failure_count": {"min": 1, "max": 4294967295},
+    "health_check_interval": {"min": 1, "max": 4294967295},
+    "port": {"min": 0, "max": 65535},
+    "delay_loop": {"min": 1, "max": 3600},
+    "fwmark": {"min": 1, "max": 2147483647},
+    "connection_timeout": {"min": 1, "max": 86400},
+    "persistence_timeout": {"min": 1, "max": 86400},
+}
+
+
+def test_ranges_match_the_lab_validators():
+    assert HighAvailabilityBatchBuilder(version="1.4").m.ranges() == HA_RANGES_1_4
+    assert HighAvailabilityBatchBuilder(version="1.5").m.ranges() == {
+        **HA_RANGES_1_4,
+        "health_check_timeout": {"min": 1, "max": 4294967295},
+        "persistence_timeout": {"min": 0, "max": 86400},
+    }
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    monkeypatch.setattr(HighAvailabilityMapper, "ranges", lambda self: {"vrid": {"min": 7, "max": 9}})
+    caps = HighAvailabilityBatchBuilder(version="1.4").get_capabilities()
+    assert caps["ranges"] == {"vrid": {"min": 7, "max": 9}}
+    assert "persistence_timeout" not in caps

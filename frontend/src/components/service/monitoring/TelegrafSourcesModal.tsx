@@ -11,10 +11,11 @@ import {
 } from "@/components/ui/dialog";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
 import {
   PrometheusFrrExporter,
   TelegrafConfig,
@@ -22,7 +23,8 @@ import {
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { isPlainName } from "@/lib/validators/tag-name";
 
 interface TelegrafSourcesModalProps {
   open: boolean;
@@ -42,9 +44,6 @@ const SOURCE_LABELS: Record<string, "telegraf.sources.all" | "telegraf.sources.h
   system: "telegraf.sources.system",
   telegraf: "telegraf.sources.telegraf",
 };
-
-// The lab's global-tag name regex.
-const TAG_NAME = /^[-_a-zA-Z0-9]+$/;
 
 export function TelegrafSourcesModal({
   open,
@@ -85,7 +84,7 @@ export function TelegrafSourcesModal({
     const seen = new Set<string>();
     for (const tag of tags) {
       if (!tag.name) return t("telegraf.globalTags.nameRequired");
-      if (!TAG_NAME.test(tag.name)) return t("telegraf.globalTags.nameInvalid", { name: tag.name });
+      if (!isPlainName(tag.name)) return t("telegraf.globalTags.nameInvalid", { name: tag.name });
       if (seen.has(tag.name)) return t("telegraf.globalTags.nameDuplicate", { name: tag.name });
       if (!tag.value) return t("telegraf.globalTags.valueRequired", { name: tag.name });
       seen.add(tag.name);
@@ -114,7 +113,7 @@ export function TelegrafSourcesModal({
       });
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -124,14 +123,14 @@ export function TelegrafSourcesModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("telegraf.generalSettingsTitle")}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           <div className="space-y-3">
-            <Label className="text-sm font-medium">{t("telegraf.sourcesLabel")}</Label>
+            <p className="text-sm font-medium">{t("telegraf.sourcesLabel")}</p>
             <div className="grid grid-cols-2 gap-2">
               {sourceValues.map((source) => (
                 <div key={source} className="flex items-center gap-2">
@@ -149,8 +148,9 @@ export function TelegrafSourcesModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="telegraf-vrf">VRF</Label>
+            <Label htmlFor="telegraf-vrf">{tc("vrf")}</Label>
             <VrfSelect
+              disabled={submitting}
               id="telegraf-vrf"
               value={vrf}
               onValueChange={setVrf}
@@ -174,7 +174,7 @@ export function TelegrafSourcesModal({
           {caps.features.telegraf.global_tag.supported && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label className="text-sm font-medium">{t("telegraf.globalTags.title")}</Label>
+                <p className="text-sm font-medium">{t("telegraf.globalTags.title")}</p>
                 <Button
                   type="button"
                   size="sm"
@@ -206,6 +206,7 @@ export function TelegrafSourcesModal({
                     size="icon"
                     className="h-8 w-8 shrink-0 text-destructive"
                     onClick={() => setGlobalTags((prev) => prev.filter((_, i) => i !== index))}
+                    aria-label={tc("removeValue", { value: tag.name.trim() || t("telegraf.globalTags.title") })}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
@@ -213,14 +214,9 @@ export function TelegrafSourcesModal({
               ))}
             </div>
           )}
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>

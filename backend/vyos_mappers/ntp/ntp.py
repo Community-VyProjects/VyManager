@@ -1,28 +1,68 @@
-"""NTP Service Command Mapper."""
-from typing import Any, Dict, FrozenSet, List
-from ..base import BaseFeatureMapper
+"""NTP Service Command Mapper.
+
+One class holds the commands both VyOS versions have. ``local-stratum``,
+``ptp``, ``source-address``, ``source-interface``, ``timestamp`` and the
+server ``interleave``/``ptp`` flags exist only on 1.5; those path methods
+live on ``ntp_versions.v1_5.NTPMapperV1_5``.
+"""
+from typing import Any, Dict, List, Tuple
+
+from vyos_builders.value_checks import interface_name
+
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "ntp"]
 
+# Lab `allowed:` line, the same on 1.4 and 1.5.
+LEAP_SECOND_VALUES = ["ignore", "smear", "system", "timezone"]
 
-class NTPMapper(BaseFeatureMapper):
-    def __init__(self, version: str):
-        super().__init__(version)
 
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """1.5-only NTP leaves this device has.
+class NTPMapper(VersionedNodeMapper):
+    # Version-only CLI node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "local_stratum": ("get_local_stratum", "get_local_stratum_delete"),
+        "ptp": (
+            "get_ptp",
+            "get_ptp_delete",
+            "get_ptp_port",
+            "get_ptp_port_delete",
+        ),
+        "server_interleave": ("get_server_interleave",),
+        "server_ptp": ("get_server_ptp",),
+        "source_address": (
+            "get_source_address",
+            "get_source_address_delete",
+            "get_all_source_addresses_delete",
+        ),
+        "source_interface": ("get_source_interface", "get_source_interface_delete"),
+        "timestamp": (
+            "get_timestamp_delete",
+            "get_timestamp_interface",
+            "get_timestamp_interface_delete",
+            "get_timestamp_interface_receive_filter",
+            "get_timestamp_interface_receive_filter_delete",
+        ),
+    }
+    _NODE_LABEL = "ntp {node}"
 
-        Timestamp receive-filter lives on the 1.5 subclass as path methods.
-        Capabilities and builders read this set instead of the version string.
-        """
-        nodes = []
-        if callable(getattr(self, "get_timestamp_interface_receive_filter", None)):
-            nodes.append("timestamp_receive_filter")
-        return frozenset(nodes)
+    # ========================================================================
+    # Value lists and ranges
+    # ========================================================================
 
-    def _require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"ntp {node} is not supported on this device")
+    def leap_second_values(self) -> List[str]:
+        return list(LEAP_SECOND_VALUES)
+
+    def receive_filter_values(self) -> List[str]:
+        """``timestamp interface <if> receive-filter`` values; none on 1.4."""
+        return []
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        """Lab ``val_help`` bounds of numeric leaves; none on 1.4."""
+        return {}
+
+    # ========================================================================
+    # Config read
+    # ========================================================================
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_ntp_config
@@ -34,7 +74,7 @@ class NTPMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_ntp_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Allow-client address (multi-value)
@@ -50,16 +90,13 @@ class NTPMapper(BaseFeatureMapper):
         return BASE + ["allow-client"]
 
     # ========================================================================
-    # Interface (multi-value)
+    # Interface (single value on both labs)
     # ========================================================================
 
     def get_interface(self, name: str) -> List[str]:
-        return BASE + ["interface", name]
+        return BASE + ["interface", interface_name("interface", name)]
 
-    def get_interface_delete(self, name: str) -> List[str]:
-        return BASE + ["interface", name]
-
-    def get_all_interfaces_delete(self) -> List[str]:
+    def get_interface_delete(self) -> List[str]:
         return BASE + ["interface"]
 
     # ========================================================================

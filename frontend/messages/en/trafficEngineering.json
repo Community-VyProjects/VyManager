@@ -55,27 +55,15 @@
     "bitRequired": "Bit position is required",
     "bitTaken": "Admin group {name} already uses this bit position",
     "interfaceRequired": "Interface is required",
-    "interfaceExists": "Interface {name} already has Traffic Engineering parameters",
-    "numberInvalid": {
-      "bit_position": "Bit position must be a whole number",
-      "max_bandwidth": "Max bandwidth must be a whole number",
-      "max_reservable_bandwidth": "Max reservable bandwidth must be a whole number",
-      "metric": "Metric must be a whole number"
-    },
-    "range": {
-      "bit_position": "Bit position must be between {min} and {max}",
-      "max_bandwidth": "Max bandwidth must be between {min} and {max}",
-      "max_reservable_bandwidth": "Max reservable bandwidth must be between {min} and {max}",
-      "metric": "Metric must be between {min} and {max}"
-    }
+    "interfaceExists": "Interface {name} already has Traffic Engineering parameters"
   },
   "deleteGroup": {
     "title": "Delete Admin Group",
-    "description": "Remove admin group <mono>{name}</mono>? Interfaces referencing this group will lose the assignment."
+    "description": "Remove admin group <mono>{name}</mono>?"
   },
   "deleteInterface": {
     "title": "Delete Interface Configuration",
-    "description": "Remove Traffic Engineering parameters for interface <mono>{name}</mono>? All TE settings for this interface will be cleared.",
+    "description": "Remove Traffic Engineering parameters for interface <mono>{name}</mono>?",
     "confirm": "Delete Interface Config"
   },
   "deleteAll": {

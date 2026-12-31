@@ -14,7 +14,9 @@ from vyos_mappers.high_availability.high_availability_versions import HighAvaila
 
 V15_ONLY_METHODS = [
     "get_vrrp_group_health_check_timeout_path",
+    "get_vrrp_group_health_check_timeout_delete_path",
     "get_vrrp_sync_group_health_check_timeout_path",
+    "get_vrrp_sync_group_health_check_timeout_delete_path",
     "get_vrrp_snmp_trap_path",
 ]
 
@@ -56,8 +58,14 @@ def test_v15_paths():
     assert mapper.get_vrrp_group_health_check_timeout_path("G0", "5") == [
         "high-availability", "vrrp", "group", "G0", "health-check", "timeout", "5",
     ]
+    assert mapper.get_vrrp_group_health_check_timeout_delete_path("G0") == [
+        "high-availability", "vrrp", "group", "G0", "health-check", "timeout",
+    ]
     assert mapper.get_vrrp_sync_group_health_check_timeout_path("S0", "5") == [
         "high-availability", "vrrp", "sync-group", "S0", "health-check", "timeout", "5",
+    ]
+    assert mapper.get_vrrp_sync_group_health_check_timeout_delete_path("S0") == [
+        "high-availability", "vrrp", "sync-group", "S0", "health-check", "timeout",
     ]
     assert mapper.get_vrrp_snmp_trap_path() == ["high-availability", "vrrp", "snmp", "trap"]
 

@@ -1,4 +1,6 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   authenticationOps,
   cachePeerOps,
@@ -134,6 +136,27 @@ export interface WebProxyConfig {
   url_filtering: UrlFiltering;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type WebProxyRangeKey =
+  | "auth_children"
+  | "auth_credentials_ttl"
+  | "ldap_port"
+  | "cache_peer_http_port"
+  | "cache_peer_icp_port"
+  | "default_port"
+  | "listen_port"
+  | "cache_size"
+  | "mem_cache_size"
+  | "maximum_object_size"
+  | "minimum_object_size"
+  | "reply_body_max_size"
+  | "safe_port"
+  | "ssl_safe_port"
+  | "auto_update_hour"
+  | "rule_number";
+
+export type WebProxyRanges = Record<WebProxyRangeKey, NumberRange>;
+
 export interface WebProxyCapabilities {
   version: string;
   features: {
@@ -150,6 +173,12 @@ export interface WebProxyCapabilities {
     auth_method: string[];
     time_period_days: string[];
     reply_block_mime: string[];
+  };
+  ranges: WebProxyRanges;
+  /** The ports squid allows by default; the device refuses them in the port lists. */
+  defaults: {
+    safe_ports: number[];
+    ssl_safe_ports: number[];
   };
 }
 
@@ -183,10 +212,7 @@ class WebProxyService {
     const result = await apiClient.post<VyOSResponse>("/vyos/webproxy/batch", {
       operations,
     });
-    if (!result.success) {
-      throw new Error(result.error || "Operation failed");
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** An edit that changes nothing sends no batch; the router rejects an empty one. */

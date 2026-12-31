@@ -1,68 +1,46 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { X } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 
 interface MatchGroupSelectProps {
+  id: string;
   label: string;
-  available: string[]; // traffic-match-group names that can be referenced
+  /** Configured traffic-match-group names that may be referenced. */
+  names: string[];
   selected: string[];
   onChange: (selected: string[]) => void;
+  disabled?: boolean;
 }
 
-/** Pick traffic-match-group references from a dropdown; shows chosen as chips. */
-export function MatchGroupSelect({ label, available, selected, onChange }: MatchGroupSelectProps) {
+/**
+ * Multi pick of traffic-match-groups as a checkbox list. A loaded reference
+ * missing from `names` stays listed so it can be seen and cleared.
+ */
+export function MatchGroupSelect({ id, label, names, selected, onChange, disabled }: MatchGroupSelectProps) {
   const t = useTranslations("qos");
-  const options = available.filter((g) => !selected.includes(g));
-
+  const listed = [...names, ...selected.filter((name) => !names.includes(name))];
   return (
     <div className="space-y-2">
-      <Label className="text-xs font-medium">{label}</Label>
-      {available.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground">
-          {t("matchGroupSelect.none")}
-        </p>
+      <p id={`${id}-label`} className="text-xs font-medium">
+        {label}
+      </p>
+      {listed.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t("matchGroupSelect.none")}</p>
       ) : (
-        <Select
-          value=""
-          onValueChange={(v) => {
-            if (v && !selected.includes(v)) onChange([...selected, v]);
-          }}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder={options.length === 0 ? t("matchGroupSelect.allAdded") : t("matchGroupSelect.add")} />
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((g) => (
-              <SelectItem key={g} value={g}>
-                <span className="font-mono">{g}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-      {selected.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {selected.map((g) => (
-            <Badge key={g} variant="secondary" className="font-mono gap-1 pr-1">
-              {g}
-              <button
-                type="button"
-                onClick={() => onChange(selected.filter((x) => x !== g))}
-                className="ml-1 rounded-sm hover:bg-muted-foreground/20 p-0.5"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
+        <div role="group" aria-labelledby={`${id}-label`} className="grid grid-cols-2 gap-2 rounded-md border p-3">
+          {listed.map((name, index) => (
+            <label key={name} htmlFor={`${id}-${index}`} className="flex items-center gap-2 text-sm">
+              <Checkbox
+                id={`${id}-${index}`}
+                checked={selected.includes(name)}
+                onCheckedChange={(on) =>
+                  onChange(on ? [...selected, name] : selected.filter((x) => x !== name))
+                }
+                disabled={disabled}
+              />
+              <span className="font-mono">{name}</span>
+            </label>
           ))}
         </div>
       )}

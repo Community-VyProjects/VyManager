@@ -4,42 +4,50 @@ Shared ``service ipoe-server`` commands for VyOS 1.4 and 1.5. The 1.5-only
 ``idle-timeout`` and ``interface <x> vlan-mon`` leaves live on the 1.5
 subclass in ``ipoe_server_versions``.
 """
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from vyos_builders.value_checks import interface_name
+
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "ipoe-server"]
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, float]] = {
+    "max_concurrent_sessions": {"min": 0, "max": 65535},
+    # Besides the keywords.
+    "thread_count": {"min": 1, "max": 512},
+    # An interface VLAN (an id or each end of a range) and a MAC's VLAN.
+    "vlan": {"min": 1, "max": 4094},
+    # A MAC's rate-limit, download and upload each.
+    "rate_limit": {"min": 1, "max": 4294967295},
+    # RADIUS server port and acct-port, dynamic-author port.
+    "port": {"min": 1, "max": 65535},
+    "radius_fail_time": {"min": 0, "max": 600},
+    "radius_priority": {"min": 1, "max": 255},
+    "radius_timeout": {"min": 1, "max": 60},
+    "radius_max_try": {"min": 1, "max": 20},
+    "radius_acct_interim_interval": {"min": 1, "max": 3600},
+    "radius_acct_interim_jitter": {"min": 1, "max": 60},
+    "radius_acct_timeout": {"min": 0, "max": 60},
+    # A decimal (``--float``).
+    "radius_rate_limit_multiplier": {"min": 0.001, "max": 1000},
+    "shaper_fwmark": {"min": 1, "max": 2147483647},
+    # client-ipv6-pool prefix mask and delegate delegation-prefix.
+    "ipv6_prefix_mask": {"min": 48, "max": 128},
+    "ipv6_delegation_prefix": {"min": 32, "max": 64},
+}
 
-class IPoEServerMapper(BaseFeatureMapper):
+
+class IPoEServerMapper(VersionedNodeMapper):
     """Shared IPoE server commands."""
 
     # node -> path methods that only the version subclass defines
-    _VERSIONED_NODES = {
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "idle_timeout": ("get_idle_timeout", "get_idle_timeout_delete"),
         "vlan_mon": ("get_interface_vlan_mon",),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"ipoe-server {node} is not supported on this device")
+    _NODE_LABEL = "ipoe-server {node}"
 
     # ========================================================================
     # Allowed values (lab ``allowed:`` / ``val_help`` lists)
@@ -57,8 +65,15 @@ class IPoEServerMapper(BaseFeatureMapper):
     def start_session_values(self) -> List[str]:
         return ["auto", "dhcp", "unclassified-packet"]
 
+    def ranges(self) -> Dict[str, Dict[str, float]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
     def log_levels(self) -> List[str]:
         return ["0", "1", "2", "3", "4", "5"]
+
+    def thread_count_keywords(self) -> List[str]:
+        """``thread-count`` keywords (``allowed: echo "all half"``); a number 1-512 is the other form."""
+        return ["all", "half"]
 
     # ========================================================================
     # Global settings
@@ -218,41 +233,44 @@ class IPoEServerMapper(BaseFeatureMapper):
     # Authentication - local (interface/MAC static mappings)
     # ========================================================================
 
+    def _auth_interface(self, iface: str) -> List[str]:
+        return BASE + ["authentication", "interface", interface_name("authentication interface", iface)]
+
     def get_auth_interface_mac(self, iface: str, mac: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac]
+        return self._auth_interface(iface) + ["mac", mac]
 
     def get_auth_interface_mac_delete(self, iface: str, mac: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac]
+        return self._auth_interface(iface) + ["mac", mac]
 
     def get_auth_interface_delete(self, iface: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface]
+        return self._auth_interface(iface)
 
     def get_auth_mac_ip_address(self, iface: str, mac: str, ip: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac, "ip-address", ip]
+        return self._auth_interface(iface) + ["mac", mac, "ip-address", ip]
 
     def get_auth_mac_ip_address_delete(self, iface: str, mac: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac, "ip-address"]
+        return self._auth_interface(iface) + ["mac", mac, "ip-address"]
 
     def get_auth_mac_vlan(self, iface: str, mac: str, vlan: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac, "vlan", vlan]
+        return self._auth_interface(iface) + ["mac", mac, "vlan", vlan]
 
     def get_auth_mac_vlan_delete(self, iface: str, mac: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac, "vlan"]
+        return self._auth_interface(iface) + ["mac", mac, "vlan"]
 
     def get_auth_mac_rate_limit_download(self, iface: str, mac: str, value: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac, "rate-limit", "download", value]
+        return self._auth_interface(iface) + ["mac", mac, "rate-limit", "download", value]
 
     def get_auth_mac_rate_limit_download_delete(self, iface: str, mac: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac, "rate-limit", "download"]
+        return self._auth_interface(iface) + ["mac", mac, "rate-limit", "download"]
 
     def get_auth_mac_rate_limit_upload(self, iface: str, mac: str, value: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac, "rate-limit", "upload", value]
+        return self._auth_interface(iface) + ["mac", mac, "rate-limit", "upload", value]
 
     def get_auth_mac_rate_limit_upload_delete(self, iface: str, mac: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac, "rate-limit", "upload"]
+        return self._auth_interface(iface) + ["mac", mac, "rate-limit", "upload"]
 
     def get_auth_mac_rate_limit_delete(self, iface: str, mac: str) -> List[str]:
-        return BASE + ["authentication", "interface", iface, "mac", mac, "rate-limit"]
+        return self._auth_interface(iface) + ["mac", mac, "rate-limit"]
 
     # ========================================================================
     # Authentication - RADIUS servers
@@ -456,72 +474,75 @@ class IPoEServerMapper(BaseFeatureMapper):
     # Interfaces
     # ========================================================================
 
+    def _interface(self, iface: str) -> List[str]:
+        return BASE + ["interface", interface_name("interface", iface)]
+
     def get_interface(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_mode(self, iface: str, mode: str) -> List[str]:
-        return BASE + ["interface", iface, "mode", mode]
+        return self._interface(iface) + ["mode", mode]
 
     def get_interface_mode_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "mode"]
+        return self._interface(iface) + ["mode"]
 
     def get_interface_network(self, iface: str, network: str) -> List[str]:
-        return BASE + ["interface", iface, "network", network]
+        return self._interface(iface) + ["network", network]
 
     def get_interface_network_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "network"]
+        return self._interface(iface) + ["network"]
 
     def get_interface_start_session(self, iface: str, value: str) -> List[str]:
-        return BASE + ["interface", iface, "start-session", value]
+        return self._interface(iface) + ["start-session", value]
 
     def get_interface_start_session_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "start-session"]
+        return self._interface(iface) + ["start-session"]
 
     def get_interface_client_subnet(self, iface: str, subnet: str) -> List[str]:
-        return BASE + ["interface", iface, "client-subnet", subnet]
+        return self._interface(iface) + ["client-subnet", subnet]
 
     def get_interface_client_subnet_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "client-subnet"]
+        return self._interface(iface) + ["client-subnet"]
 
     def get_interface_vlan(self, iface: str, vlan: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan", vlan]
+        return self._interface(iface) + ["vlan", vlan]
 
     def get_interface_vlan_delete(self, iface: str, vlan: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan", vlan]
+        return self._interface(iface) + ["vlan", vlan]
 
     def get_interface_vlan_all_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan"]
+        return self._interface(iface) + ["vlan"]
 
     def get_interface_lua_username(self, iface: str, func: str) -> List[str]:
-        return BASE + ["interface", iface, "lua-username", func]
+        return self._interface(iface) + ["lua-username", func]
 
     def get_interface_lua_username_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "lua-username"]
+        return self._interface(iface) + ["lua-username"]
 
     def get_interface_external_dhcp_relay(self, iface: str, address: str) -> List[str]:
-        return BASE + ["interface", iface, "external-dhcp", "dhcp-relay", address]
+        return self._interface(iface) + ["external-dhcp", "dhcp-relay", address]
 
     def get_interface_external_dhcp_relay_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "external-dhcp", "dhcp-relay"]
+        return self._interface(iface) + ["external-dhcp", "dhcp-relay"]
 
     def get_interface_external_dhcp_giaddr(self, iface: str, address: str) -> List[str]:
-        return BASE + ["interface", iface, "external-dhcp", "giaddr", address]
+        return self._interface(iface) + ["external-dhcp", "giaddr", address]
 
     def get_interface_external_dhcp_giaddr_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "external-dhcp", "giaddr"]
+        return self._interface(iface) + ["external-dhcp", "giaddr"]
 
     def get_interface_external_dhcp_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "external-dhcp"]
+        return self._interface(iface) + ["external-dhcp"]
 
     # ========================================================================
     # Full delete
     # ========================================================================
 
     def get_ipoe_server_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Config parsing

@@ -1,29 +1,40 @@
 {
-  "deleteFailed": "Delete failed",
   "failedToLoad": "Failed to load configuration",
   "title": "WAN Load Balancing",
   "subtitle": "Multi-WAN traffic distribution and failover across uplinks",
   "globalSettings": "Global Settings",
   "disableSourceNat": "Disable Source NAT",
+  "onlyDefaultRoute": "Only Default Route",
   "healthTests": "Health Tests",
   "interface": "Interface",
   "nexthopGateway": "Nexthop (Gateway)",
   "addRule": "Add Rule",
   "outboundInterfaces": "Outbound Interfaces",
+  "remove": "Remove WAN load balancing",
+  "removeTitle": "Remove WAN load balancing?",
+  "removeDescription": "This removes every interface health check, rule and global setting of WAN load balancing.",
+  "issues": {
+    "healthRequired": "WAN load balancing needs an interface health check. Add one first.",
+    "nexthopRequired": "Nexthop is required.",
+    "nexthopInvalid": "The nexthop {value} is not an IPv4 address.",
+    "targetInvalid": "The target {value} is not an IPv4 address.",
+    "scriptRequired": "A user-defined test needs a script.",
+    "scriptInvalid": "The script cannot contain quotes or control characters.",
+    "ruleNumberRequired": "Rule ID is required.",
+    "inboundRequired": "Inbound interface is required.",
+    "outboundRequired": "A rule needs an outbound interface unless it is excluded.",
+    "protocolNotInvertible": "Protocol {value} cannot be inverted.",
+    "groupRequired": "Select a group.",
+    "addressInvalid": "{value} is not an IPv4 address, a prefix without host bits, or a range such as 192.0.2.1-192.0.2.9.",
+    "portInvalid": "{value} is not a list of ports, ranges or service names such as 22,http,1001-1005."
+  },
   "globals": {
-    "saveFailed": "Save failed",
     "title": "WAN Global Settings",
     "description": "Configure global options that apply to all WAN load balancing rules.",
-    "disableSourceNatHelp": "Disable MASQUERADE on outbound interfaces (use when upstream already handles NAT).",
     "enableLocalTraffic": "Enable Local Traffic",
-    "enableLocalTrafficHelp": "Apply load balancing to locally-generated traffic from the router itself.",
     "flushConnections": "Flush Connections on Failover",
-    "flushConnectionsHelp": "Reset existing connections when a WAN interface failover occurs.",
     "stickyInbound": "Sticky Connections (Inbound)",
-    "stickyInboundHelp": "Route inbound reply traffic back through the same interface as the outbound flow.",
-    "hookScript": "Hook script",
-    "hookScriptHelp": "Optional script run on WAN load-balancing events.",
-    "saveSettings": "Save Settings"
+    "hookScript": "Hook script"
   },
   "summary": {
     "localTraffic": "Local Traffic",
@@ -42,7 +53,8 @@
     "emptyHint": "Add WAN interfaces to monitor their health and enable failover.",
     "failureSuccessCount": "Failure / Success Count",
     "removeTitle": "Remove interface \"{name}\"?",
-    "removeDescription": "This will remove all health monitoring configuration for this interface."
+    "removeDescription": "This will remove all health monitoring configuration for this interface.",
+    "removeLast": "{name} has the last health check, and VyOS does not keep WAN rules or settings without one. This removes every interface health check, rule and global setting of WAN load balancing."
   },
   "rules": {
     "title": "Load Balancing Rules",
@@ -53,7 +65,6 @@
     "rule": "Rule",
     "inbound": "Inbound",
     "flags": "Flags",
-    "any": "any",
     "flagFailover": "failover",
     "flagPerPacket": "per-pkt",
     "flagExclude": "exclude",
@@ -61,7 +72,6 @@
     "deleteDescription": "This will remove the WAN load balancing rule. This action cannot be undone."
   },
   "interfaceModal": {
-    "nexthopRequired": "Nexthop address is required",
     "editTitle": "Edit Interface Health",
     "addTitle": "Add Interface Health",
     "description": "Configure health monitoring for a WAN interface and its gateway.",
@@ -70,28 +80,24 @@
     "addTest": "Add Test",
     "testN": "Test {id}",
     "type": "Type",
-    "userDefined": "User Defined",
     "script": "Script",
     "target": "Target",
-    "testPing": "Ping"
+    "nexthopAddress": "IPv4 address",
+    "respTime": "Response time (s)",
+    "ttlLimit": "TTL limit"
   },
   "ruleModal": {
-    "groupName": "Group name",
     "addressNetwork": "Address / Network",
-    "port": "Port",
     "addressGroup": "Address Group",
     "networkGroup": "Network Group",
     "domainGroup": "Domain Group",
     "portGroup": "Port Group",
-    "ruleIdRequired": "Rule ID is required",
-    "interfaceRequired": "At least one outbound interface is required",
     "editTitle": "Edit WAN Rule",
     "addTitle": "Add WAN Rule",
     "description": "Define traffic matching criteria and outbound interface selection for WAN load balancing.",
     "ruleId": "Rule ID",
     "inboundInterface": "Inbound Interface",
     "protocol": "Protocol",
-    "any": "Any",
     "failoverMode": "Failover mode",
     "perPacketBalancing": "Per-packet balancing",
     "exclude": "Exclude (bypass LB)",
@@ -104,6 +110,11 @@
     "matchCriteria": "Match Criteria (Source / Destination)",
     "source": "Source",
     "destination": "Destination",
-    "create": "Create Rule"
+    "create": "Create Rule",
+    "protocolByNumber": "Enter the protocol as a number",
+    "invert": "Invert: {field}",
+    "outboundN": "Outbound interface {n}",
+    "matchAddressBy": "Match address by",
+    "matchPortBy": "Match port by"
   }
 }

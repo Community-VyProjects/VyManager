@@ -1,3 +1,5 @@
+import { apiClient } from "@/lib/api/client";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { bgpService } from "@/lib/api/bgp";
 import { ospfService } from "@/lib/api/ospf";
 import { wireguardService } from "@/lib/api/wireguard";
@@ -79,7 +81,7 @@ function indexOspf(config: Awaited<ReturnType<typeof ospfService.getConfig>>, i1
       kind: "ospf-interface",
       feature: FEATURE_ROUTING,
       subcategory: "OSPF",
-      href: buildHref("/routing/unicast-protocols", { protocol: "ospf" }),
+      href: buildHref("/routing/unicast-protocols", { protocol: "ospf", tab: "interfaces" }),
       icon: Route,
       keywords: ["ospf", iface.name, String(iface.area)],
       data: iface,
@@ -119,20 +121,20 @@ function indexWireguard(
 
 export const routingIndexer: SearchIndexer = {
   id: "routing",
-  index: async (i18n) => {
+  index: async (i18n, canRead) => {
     const [bgp, ospf, wireguard] = await Promise.all([
-      safeIndex("bgp", async () => {
-        const config = await bgpService.getConfig();
+      safeIndex("bgp", canRead(FeatureGroup.BGP), async () => {
+        const config = await apiClient.whenFree(() => bgpService.getConfig());
         return buildLocalized(i18n, (l) => indexBgp(config, l));
       }),
 
-      safeIndex("ospf", async () => {
-        const config = await ospfService.getConfig();
+      safeIndex("ospf", canRead(FeatureGroup.OSPF), async () => {
+        const config = await apiClient.whenFree(() => ospfService.getConfig());
         return buildLocalized(i18n, (l) => indexOspf(config, l));
       }),
 
-      safeIndex("wireguard", async () => {
-        const config = await wireguardService.getConfig();
+      safeIndex("wireguard", canRead(FeatureGroup.WIREGUARD), async () => {
+        const config = await apiClient.whenFree(() => wireguardService.getConfig());
         return buildLocalized(i18n, (l) => indexWireguard(config, l));
       }),
     ]);

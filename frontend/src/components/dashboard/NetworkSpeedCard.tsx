@@ -17,7 +17,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   X,
   TrendingUp,
-  RefreshCw,
   ArrowDown,
   ArrowUp,
   Network,
@@ -31,8 +30,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import Link from "next/link";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
+import { interfaceDescription } from "@/lib/interface-description";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetConfigResponse } from "@/lib/api/types/ethernet";
 
@@ -122,6 +127,7 @@ interface CustomTooltipProps {
 
 function SpeedTooltip({ active, payload, label }: CustomTooltipProps) {
   const t = useTranslations("dashboard");
+  const tc = useTranslations("common");
   if (!active || !payload?.length) return null;
   return (
     <div className="bg-background border rounded-lg shadow-lg px-3 py-2 text-xs space-y-1">
@@ -135,7 +141,7 @@ function SpeedTooltip({ active, payload, label }: CustomTooltipProps) {
             style={{ backgroundColor: p.color }}
           />
           <span className="text-muted-foreground">
-            {p.dataKey === "rx" ? t("networkSpeed.download") : t("networkSpeed.upload")}:
+            {tc("inlineLabel", { label: p.dataKey === "rx" ? t("networkSpeed.download") : t("networkSpeed.upload") })}
           </span>
           <span className="font-semibold tabular-nums" style={{ color: p.color }}>
             {formatSpeed(p.value)}
@@ -162,7 +168,9 @@ export function NetworkSpeedCard({
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("interface-counters");
+  const counters = useStreamSnapshot(sseData.interfaceCounters, autoRefresh);
   const [ethernetConfig, setEthernetConfig] = useState<EthernetConfigResponse | null>(null);
 
   useEffect(() => {
@@ -173,29 +181,12 @@ export function NetworkSpeedCard({
   const [history, setHistory] = useState<SpeedPoint[]>([]);
   const prevRef = useRef<PrevCounter | null>(null);
 
-  const isConnected = sseStatus === "connected";
-
   // Build sorted list of available interfaces from SSE data
   const availableInterfaces = (
     sseData.interfaceCounters?.interfaces.map((i) => i.interface) ?? []
   ).sort();
 
-  // Look up a description for an interface name from the ethernet config
-  const getIfaceDescription = (name: string): string | undefined => {
-    const cfg = ethernetConfig;
-    if (!cfg) return undefined;
-    const direct = cfg.interfaces?.find((i) => i.name === name);
-    if (direct?.description) return direct.description;
-    const [parentName, vlanId] = name.split(".");
-    if (vlanId && !isNaN(parseInt(vlanId))) {
-      const parent = cfg.interfaces?.find((i) => i.name === parentName);
-      const vif = parent?.vif?.find((v) => v.vlan_id === vlanId);
-      if (vif?.description) return vif.description;
-    }
-    return undefined;
-  };
-
-  const interfaceDescription = selectedIface ? getIfaceDescription(selectedIface) : undefined;
+  const selectedDescription = selectedIface ? interfaceDescription(selectedIface, ethernetConfig) : undefined;
 
   // Clear history when selected interface changes
   useEffect(() => {
@@ -208,12 +199,12 @@ export function NetworkSpeedCard({
   // Buffer of recent raw speed samples for smoothing
   const rawBufferRef = useRef<{ rx: number; tx: number }[]>([]);
 
-  // Compute speed deltas on each SSE counter update
+  // Compute speed deltas on each new payload; pausing and resuming brings none
   useEffect(() => {
-    if (!autoRefresh || !sseData.interfaceCounters || !selectedIface) return;
+    if (!counters || !selectedIface) return;
 
-    const now = Date.now();
-    const iface = sseData.interfaceCounters.interfaces.find(
+    const now = counters.receivedAt;
+    const iface = counters.interfaces.find(
       (i) => i.interface === selectedIface
     );
     if (!iface) return;
@@ -254,7 +245,7 @@ export function NetworkSpeedCard({
       tx_bytes: iface.tx_bytes,
       ts: now,
     };
-  }, [sseData.interfaceCounters, selectedIface, autoRefresh]);
+  }, [counters, selectedIface]);
 
   const latestPoint = history[history.length - 1];
   const currentRx = latestPoint?.rx ?? 0;
@@ -273,7 +264,9 @@ export function NetworkSpeedCard({
   const maxSpeed = Math.max(...history.map((p) => Math.max(p.rx, p.tx)), 0);
   const yMax = Math.max(maxSpeed * 1.1, 10_000);
 
-  const isLoading = !sseData.interfaceCounters && sseStatus === "connecting";
+  // A speed takes two samples, and an interface the router does not report has none: neither is 0 bps.
+  const isMissing = counters !== null && !counters.interfaces.some((i) => i.interface === selectedIface);
+  const isWaiting = history.length === 0 || isMissing;
 
   return (
     <Card className="flex flex-col h-full">
@@ -306,7 +299,7 @@ export function NetworkSpeedCard({
                     <DropdownMenuItem disabled>{t("networkSpeed.noInterfacesAvailable")}</DropdownMenuItem>
                   ) : (
                     availableInterfaces.map((name) => {
-                      const desc = getIfaceDescription(name);
+                      const desc = interfaceDescription(name, ethernetConfig);
                       return (
                         <DropdownMenuItem
                           key={name}
@@ -344,28 +337,18 @@ export function NetworkSpeedCard({
           </div>
 
           {/* Interface description */}
-          {interfaceDescription && (
+          {selectedDescription && (
             <p
               className="text-xs text-muted-foreground truncate pl-7 mt-0.5"
-              title={interfaceDescription}
+              title={selectedDescription}
             >
-              {interfaceDescription}
+              {selectedDescription}
             </p>
           )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.streaming", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-1 ${autoRefresh && isConnected ? "animate-spin" : ""}`}
-            />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
 
           {onSpanChange && (
             <CardSizeMenu
@@ -377,19 +360,17 @@ export function NetworkSpeedCard({
           )}
 
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex flex-col flex-1 min-h-0 px-4 pb-4">
-        {isLoading ? (
-          <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">
-            {t("stream.connecting")}
-          </div>
-        ) : !selectedIface ? (
+        {!selectedIface ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center">
             <Network className="h-10 w-10 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground">{t("networkSpeed.noInterfaceSelected")}</p>
@@ -403,6 +384,8 @@ export function NetworkSpeedCard({
               </p>
             )}
           </div>
+        ) : isWaiting ? (
+          <CardWaiting live={autoRefresh && !isMissing} error={streamError} />
         ) : (
           <>
             {/* Current speed stats */}

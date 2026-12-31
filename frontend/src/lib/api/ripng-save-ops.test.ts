@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   ripngDeleteOps,
+  ripngDeleteSubjectPresent,
   ripngDistributeListGlobalOps,
   ripngDistributeListInterfaceEmpty,
   ripngDistributeListInterfaceOps,
@@ -14,7 +15,6 @@ import {
   ripngListOps,
   ripngListProblem,
   ripngListWithDraft,
-  ripngProblemArgs,
   ripngRedistributeOps,
   ripngRedistributeProblem,
   ripngSettingsOps,
@@ -25,7 +25,7 @@ import { apiClient } from "./client";
 import { ripNgService, type RipNgBatchOperation, type RipNgCapabilities, type RipNgConfig } from "./ripng";
 
 const CAPS: Pick<RipNgCapabilities, "ranges"> = {
-  ranges: { metric: { min: 1, max: 16 }, timer: { min: 5, max: 2147483647 } },
+  ranges: { metric: { min: 1, max: 16 }, timer: { min: 5, max: 65535 } },
 };
 
 function config(over: Partial<RipNgConfig> = {}): RipNgConfig {
@@ -103,18 +103,43 @@ describe("settings", () => {
   it("checks the served ranges with strict digits", () => {
     assert.equal(ripngSettingsProblem(draft(), CAPS), null);
     assert.equal(ripngSettingsProblem(draft({ default_metric: "" }), CAPS), null);
-    for (const bad of ["0", "17", "1e1", "3.0", "-1", "3abc", "0x3", "٣", "３"]) {
-      assert.deepEqual(ripngSettingsProblem(draft({ default_metric: bad }), CAPS), { key: "metricRange", min: 1, max: 16 }, bad);
+    for (const bad of ["0", "17", "64e", "1e3", "2.5", "1e1", "3.0", "-1", "3abc", "0x3", "٣", "３"]) {
+      assert.deepEqual(ripngSettingsProblem(draft({ default_metric: bad }), CAPS), { problem: "default_metric", params: { min: 1, max: 16 } }, bad);
     }
     assert.deepEqual(
       ripngSettingsProblem(draft({ timers: { update: "4", timeout: "", garbage_collection: "" } }), CAPS),
-      { key: "timerRange", min: 5, max: 2147483647 },
+      { problem: "update", params: { min: 5, max: 65535 } },
     );
     assert.deepEqual(
-      ripngSettingsProblem(draft({ timers: { update: "30", timeout: "2147483648", garbage_collection: "" } }), CAPS)?.key,
-      "timerRange",
+      ripngSettingsProblem(draft({ timers: { update: "30", timeout: "65536", garbage_collection: "" } }), CAPS)?.problem,
+      "timeout",
     );
-    assert.deepEqual(ripngProblemArgs({ key: "metricRange", min: 1, max: 16 }), { min: "1", max: "16" });
+  });
+
+  it("refuses bad text in every timer", () => {
+    const blank = { update: "", timeout: "", garbage_collection: "" };
+    for (const field of ["update", "timeout", "garbage_collection"] as const) {
+      for (const bad of ["64e", "1e3", "2.5", "-1", "50abc"]) {
+        assert.equal(ripngSettingsProblem(draft({ timers: { ...blank, [field]: bad } }), CAPS)?.problem, field, `${field} ${bad}`);
+      }
+    }
+  });
+
+  it("a padded number equal to the stored one is no change; a new one loses its padding", () => {
+    const timers = { update: "030", timeout: "0180", garbage_collection: "00000000120" };
+    assert.equal(ripngSettingsProblem(draft({ default_metric: "03", timers }), CAPS), null);
+    assert.deepEqual(ripngSettingsOps(FILLED, draft({ default_metric: "03", timers })), []);
+    assert.deepEqual(ripngSettingsOps(FILLED, draft({ default_metric: "05" })), [{ op: "set_default_metric", value: "5" }]);
+    const stored = { protocol: "static", metric: 2 };
+    assert.deepEqual(ripngRedistributeOps(stored, { protocol: "static", metric: "02" }), []);
+    assert.deepEqual(ripngRedistributeOps(stored, { protocol: "static", metric: "04" }), [{ op: "set_redistribute_metric", value: "static,4" }]);
+  });
+
+  it("leaves the bounds to the builder when capabilities are missing", () => {
+    for (const value of ["17", "1.5", "99999999999"]) {
+      assert.equal(ripngSettingsProblem(draft({ default_metric: value }), null), null, value);
+    }
+    assert.equal(ripngRedistributeProblem({ protocol: "bgp", metric: "17" }, null), null);
   });
 });
 
@@ -132,18 +157,20 @@ describe("lists", () => {
       { op: "set_passive_interface", value: "eth1" },
     ]);
     assert.deepEqual(ripngListOps("network", ["2001:db8::/32"], ["2001:db8::/32"]), []);
+    assert.deepEqual(ripngListOps("network", ["2001:DB8::/32"], ["2001:db8:0::/32"]), []);
   });
 
   it("rejects host bits, IPv4 and duplicates with keyed errors", () => {
     assert.equal(ripngListProblem("network", [], "2001:db8::/32"), null);
-    assert.deepEqual(ripngListProblem("network", [], "2001:db8::1/32"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("route", [], "10.0.0.0/8"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("aggregateAddress", [], "2001:db8::"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("network", [], "2001:db8::/032"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("route", [], "fe80::%eth0/64"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("network", ["2001:db8::/32"], " 2001:db8::/32"), { key: "prefixExists" });
-    assert.deepEqual(ripngListProblem("passiveInterface", [], ""), { key: "selectInterface" });
-    assert.deepEqual(ripngListProblem("passiveInterface", ["eth0"], "eth0"), { key: "interfaceExists" });
+    assert.deepEqual(ripngListProblem("network", [], "2001:db8::1/32"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("route", [], "10.0.0.0/8"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("aggregateAddress", [], "2001:db8::"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("network", [], "2001:db8::/032"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("route", [], "fe80::%eth0/64"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("network", ["2001:db8::/32"], " 2001:db8::/32"), { problem: "prefixExists", params: {} });
+    assert.deepEqual(ripngListProblem("network", ["2001:db8::/32"], "2001:DB8:0::/32"), { problem: "prefixExists", params: {} });
+    assert.deepEqual(ripngListProblem("passiveInterface", [], ""), { problem: "selectInterface", params: {} });
+    assert.deepEqual(ripngListProblem("passiveInterface", ["eth0"], "eth0"), { problem: "interfaceExists", params: {} });
   });
 
   it("folds a typed value into the list or blocks with the keyed problem", () => {
@@ -152,7 +179,7 @@ describe("lists", () => {
       problem: null,
     });
     assert.deepEqual(ripngListWithDraft("network", ["a"], ""), { items: ["a"], problem: null });
-    assert.deepEqual(ripngListWithDraft("route", [], "2001:db8::1/48"), { items: [], problem: { key: "prefixInvalid" } });
+    assert.deepEqual(ripngListWithDraft("route", [], "2001:db8::1/48"), { items: [], problem: { problem: "prefixInvalid", params: {} } });
   });
 });
 
@@ -180,8 +207,8 @@ describe("interfaces", () => {
   });
 
   it("requires an interface not yet configured on Add", () => {
-    assert.deepEqual(ripngInterfaceProblem(null, { name: "" }), { key: "selectInterface" });
-    assert.deepEqual(ripngInterfaceProblem(null, { name: "eth0" }, ["eth0"]), { key: "interfaceExists" });
+    assert.deepEqual(ripngInterfaceProblem(null, { name: "" }), { problem: "selectInterface", params: {} });
+    assert.deepEqual(ripngInterfaceProblem(null, { name: "eth0" }, ["eth0"]), { problem: "interfaceExists", params: {} });
     assert.equal(ripngInterfaceProblem({ name: "eth0" }, { name: "eth0" }, ["eth0"]), null);
   });
 });
@@ -209,9 +236,11 @@ describe("redistribute", () => {
   });
 
   it("checks protocol and metric range", () => {
-    assert.deepEqual(ripngRedistributeProblem({ protocol: "" }, CAPS), { key: "selectProtocol" });
-    assert.deepEqual(ripngRedistributeProblem({ protocol: "bgp", metric: "17" }, CAPS), { key: "metricRange", min: 1, max: 16 });
-    assert.deepEqual(ripngRedistributeProblem({ protocol: "bgp", metric: "1.5" }, CAPS)?.key, "metricRange");
+    assert.deepEqual(ripngRedistributeProblem({ protocol: "" }, CAPS), { problem: "selectProtocol", params: {} });
+    assert.deepEqual(ripngRedistributeProblem({ protocol: "bgp", metric: "17" }, CAPS), { problem: "metricRange", params: { min: 1, max: 16 } });
+    for (const metric of ["64e", "1e3", "2.5", "-1", "50abc", "0"]) {
+      assert.equal(ripngRedistributeProblem({ protocol: "bgp", metric }, CAPS)?.problem, "metricRange", metric);
+    }
     assert.equal(ripngRedistributeProblem({ protocol: "bgp", metric: "16" }, CAPS), null);
   });
 });
@@ -270,12 +299,12 @@ describe("distribute lists", () => {
 
   it("requires an interface, a free one on Add, and at least one list", () => {
     assert.equal(ripngDistributeListInterfaceEmpty({ interface: "eth0", access_list_in: " " }), true);
-    assert.deepEqual(ripngDistributeListInterfaceProblem(null, { interface: "" }), { key: "selectInterface" });
+    assert.deepEqual(ripngDistributeListInterfaceProblem(null, { interface: "" }), { problem: "selectInterface", params: {} });
     assert.deepEqual(
       ripngDistributeListInterfaceProblem(null, { interface: "eth0", access_list_in: "A" }, ["eth0"]),
-      { key: "interfaceExists" },
+      { problem: "interfaceExists", params: {} },
     );
-    assert.deepEqual(ripngDistributeListInterfaceProblem(null, { interface: "eth1" }), { key: "selectList" });
+    assert.deepEqual(ripngDistributeListInterfaceProblem(null, { interface: "eth1" }), { problem: "selectList", params: {} });
     assert.equal(
       ripngDistributeListInterfaceProblem({ interface: "eth0" }, { interface: "eth0", prefix_list_in: "P" }, ["eth0"]),
       null,
@@ -359,15 +388,12 @@ describe("screens", () => {
   });
 
   it("dialogs cannot close mid-save and scroll inside an 85vh frame", () => {
-    for (const file of ["RipngInterfaceModal.tsx", "RipngRedistributeModal.tsx", "RipngDistributeListInterfaceModal.tsx", "DeleteRipngModal.tsx"]) {
-      const src = read(file);
-      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
-      assert.match(src, /if \((!next && )?loading\) return;/, file);
-    }
     for (const file of ["RipngInterfaceModal.tsx", "RipngRedistributeModal.tsx", "RipngDistributeListInterfaceModal.tsx"]) {
       const src = read(file);
-      assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] flex flex-col overflow-hidden"/, file);
-      assert.match(src, /ScrollArea className="flex-1 min-h-0/, file);
+      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
+      assert.match(src, /if \(!next && loading\) return;/, file);
+      assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
+      assert.doesNotMatch(src, /ScrollArea/, file);
     }
   });
 
@@ -378,13 +404,10 @@ describe("screens", () => {
     assert.match(client, /deleteDistributeListInterface\(iface: string\)[^}]*ripngDeleteOps\.interfaceFilter\(iface\)/);
   });
 
-  it("the delete dialog stays open with the device error", () => {
-    const src = read("DeleteRipngModal.tsx");
-    assert.match(src, /event\.preventDefault\(\)/);
-    assert.match(src, /setError\(\(err as ApiError\)\.message \|\| tc\("operationFailed"\)\)/);
+  it("the delete confirm commits before it closes, so a refused commit keeps it open", () => {
     const page = read("RipngContent.tsx");
-    // The commit runs before the close, so a failed commit leaves the dialog open.
-    assert.match(page, /await DELETE_ACTIONS\[deleteTarget\.kind\]\(deleteTarget\.name\);\n[^\n]*\n\s*setDeleteOpen\(false\);/);
+    assert.match(page, /run: async \(\) => \{\n\s*await DELETE_ACTIONS\[subject\.kind\]\(subject\.name\);/);
+    assert.match(page, /onSuccess: \(\) => void reload\(\),/);
   });
 
   it("list removes go through the confirm dialog and wait while a commit runs", () => {
@@ -393,8 +416,8 @@ describe("screens", () => {
     assert.doesNotMatch(page, /onRemove/);
     assert.match(page, /const busy = writeBusy;/);
     assert.equal(page.match(/disabled=\{busy\}/g)?.length, 3);
-    assert.match(page, /disabled=\{busy \|\| !inputValue\.trim\(\)\}/);
-    assert.match(page, /if \(inputValue\.trim\(\) && !busy\)/);
+    assert.match(page, /disabled=\{busy \|\| !draft\.trim\(\)\}/);
+    assert.match(page, /if \(draft\.trim\(\) && !busy\)/);
   });
 
   it("a list commit gates every other write control on the page", () => {
@@ -402,19 +425,19 @@ describe("screens", () => {
     assert.match(page, /const writeBusy = refreshing \|\| listBusy !== null \|\| overviewSaving \|\| dlGlobalSaving;/);
     // List sections wait on the same flag, so an overview or filter save blocks list adds and removes.
     assert.match(page, /const busy = writeBusy;/);
-    // Only the Refresh button waits on the re-read alone.
-    assert.equal(page.match(/disabled=\{refreshing\}/g)?.length, 1);
-    // header delete, overview edit, 2 interface adds, 2 redistribute adds, global-filter edit, per-interface add,
-    // and the edit/delete pair on each of the three tables
-    assert.equal(page.match(/disabled=\{writeBusy\}/g)?.length, 14);
-    assert.match(page, /onClick=\{saveOverview\} disabled=\{overviewSaving \|\| writeBusy\}/);
-    assert.match(page, /onClick=\{saveDlGlobal\} disabled=\{dlGlobalSaving \|\| writeBusy\}/);
+    // Refresh waits on any running commit too, so its read never races the commit's own reload.
+    assert.doesNotMatch(page, /disabled=\{refreshing\}/);
+    // refresh, header delete, overview edit and save, 2 interface adds, 2 redistribute adds, global-filter edit and save,
+    // per-interface add, and the edit/delete pair on each of the three tables
+    assert.equal(page.match(/disabled=\{writeBusy\}/g)?.length, 17);
+    assert.match(page, /onClick=\{saveOverview\} disabled=\{writeBusy\}/);
+    assert.match(page, /onClick=\{saveDlGlobal\} disabled=\{writeBusy\}/);
   });
 
   it("clears a list section error when its draft changes or one of its items is deleted", () => {
     const page = read("RipngContent.tsx");
     assert.match(page, /setListDrafts\(\(prev\) => \(\{ \.\.\.prev, \[kind\]: v \}\)\);\n\s*setListError\(kind, null\);/);
-    assert.match(page, /if \(isListKind\(deleteTarget\.kind\)\) setListError\(deleteTarget\.kind, null\);/);
+    assert.match(page, /if \(isListKind\(subject\.kind\)\) setListError\(subject\.kind, null\);/);
   });
 
   it("labels the passive-interface default option from the shared catalog", () => {
@@ -424,10 +447,8 @@ describe("screens", () => {
 
   it("reports a failed picker list load unless it is a 403", () => {
     const page = read("RipngContent.tsx");
-    assert.match(page, /\(err as ApiError\)\.status !== 403/);
-    for (const key of ["loadRouteMapsFailed", "loadAccessListsFailed", "loadPrefixListsFailed"]) {
-      assert.match(page, new RegExp(`t\\("errors\\.${key}"\\)`), key);
-    }
+    assert.match(page, /const PICKS = \["routeMaps", "accessLists", "prefixLists"\] as const;/);
+    assert.match(page, /readPickLists\(PICKS, pickListText\)/);
     assert.doesNotMatch(page, /\.catch\(\(\) => \[\]/);
   });
 
@@ -447,9 +468,39 @@ describe("screens", () => {
     assert.match(page, /openDelete\("ripng", ""\)/);
   });
 
-  it("has no parseInt in the save path", () => {
+  it("has no parseInt in the save path and no number input", () => {
     for (const file of ["RipngContent.tsx", "RipngRedistributeModal.tsx"]) {
-      assert.doesNotMatch(read(file), /parseInt/, file);
+      assert.doesNotMatch(read(file), /parseInt|type="number"/, file);
     }
+  });
+});
+
+describe("page delete subjects", () => {
+  const loaded = config({
+    networks: ["2001:db8::/32"],
+    aggregate_addresses: ["2001:db8:1::/48"],
+    routes: ["2001:db8:2::/48"],
+    passive_interfaces: ["eth1"],
+    interfaces: [{ name: "eth0" }],
+    redistribute: [{ protocol: "ospfv3" }],
+    distribute_list: { global_filters: {}, interface_filters: [{ interface: "eth2", access_list_in: "A6" }] },
+  });
+
+  it("finds every kind in the loaded config and loses it once a refresh drops it", () => {
+    const present = [
+      { kind: "interface", name: "eth0" },
+      { kind: "redistribution", name: "ospfv3" },
+      { kind: "interfaceFilter", name: "eth2" },
+      { kind: "network", name: "2001:db8::/32" },
+      { kind: "aggregateAddress", name: "2001:db8:1::/48" },
+      { kind: "route", name: "2001:db8:2::/48" },
+      { kind: "passiveInterface", name: "eth1" },
+      { kind: "ripng", name: "" },
+    ] as const;
+    for (const subject of present) {
+      assert.equal(ripngDeleteSubjectPresent(loaded, subject), true, subject.kind);
+      assert.equal(ripngDeleteSubjectPresent(loaded, { ...subject, name: "gone" }), subject.kind === "ripng", subject.kind);
+    }
+    assert.equal(ripngDeleteSubjectPresent(config({ configured: false }), { kind: "ripng", name: "" }), false);
   });
 });

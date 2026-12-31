@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { QRCodeSVG } from "qrcode.react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Card,
   CardContent,
@@ -16,9 +18,11 @@ import {
 import { Loader2, Shield } from "lucide-react";
 import { authClient, useSession } from "@/lib/auth-client";
 import { totpSecretFromUri } from "@/lib/two-factor";
+import { answeredMessage } from "@/lib/api-error";
 
 export function TwoFactorSettings() {
   const t = useTranslations("twoFactor");
+  const tc = useTranslations("common");
   const { data: session, refetch } = useSession();
   const enabled = Boolean(
     (session?.user as { twoFactorEnabled?: boolean } | undefined)?.twoFactorEnabled,
@@ -44,7 +48,7 @@ export function TwoFactorSettings() {
       }
       setTrustCleared(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.clearTrustFailed"));
+      setError(answeredMessage(err, t("settings.clearTrustFailed")));
     } finally {
       setBusy(false);
     }
@@ -67,7 +71,7 @@ export function TwoFactorSettings() {
       setBackupCodes(result.data.backupCodes);
       setCode("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("enroll.startFailed"));
+      setError(answeredMessage(err, t("enroll.startFailed")));
     } finally {
       setBusy(false);
     }
@@ -88,7 +92,7 @@ export function TwoFactorSettings() {
       setTotpURI("");
       await refetch();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("enroll.invalidCode"));
+      setError(answeredMessage(err, t("challenge.verificationFailed")));
     } finally {
       setBusy(false);
     }
@@ -109,7 +113,7 @@ export function TwoFactorSettings() {
       setTotpURI("");
       await refetch();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.disableFailed"));
+      setError(answeredMessage(err, t("settings.disableFailed")));
     } finally {
       setBusy(false);
     }
@@ -128,7 +132,7 @@ export function TwoFactorSettings() {
       setBackupCodes(result.data?.backupCodes ?? []);
       setPassword("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.backupFailed"));
+      setError(answeredMessage(err, t("settings.backupFailed")));
     } finally {
       setBusy(false);
     }
@@ -152,7 +156,7 @@ export function TwoFactorSettings() {
           {t("settings.status", { status: enabled ? t("settings.on") : t("settings.off") })}
         </p>
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <FormErrorLine message={error} />
 
         {totpURI && (
           <div className="space-y-3 rounded-lg border border-border/50 p-4">
@@ -178,15 +182,14 @@ export function TwoFactorSettings() {
               </div>
             )}
             <form onSubmit={verifyEnrollment} className="space-y-2">
-              <Label htmlFor="enroll-code">{t("enroll.authenticatorCode")}</Label>
-              <Input
+              <NumberField
                 id="enroll-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
+                label={t("enroll.authenticatorCode")}
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
-                required
+                onChange={setCode}
+                range={null}
                 disabled={busy}
+                autoComplete="one-time-code"
               />
               <Button type="submit" disabled={busy || !code.trim()}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t("settings.confirmEnable")}
@@ -197,7 +200,7 @@ export function TwoFactorSettings() {
 
         {!enabled && !totpURI && (
           <form onSubmit={enable} className="space-y-2 max-w-sm">
-            <Label htmlFor="enable-2fa-password">{t("enroll.password")}</Label>
+            <Label htmlFor="enable-2fa-password">{tc("password")}</Label>
             <Input
               id="enable-2fa-password"
               type="password"
@@ -215,7 +218,7 @@ export function TwoFactorSettings() {
         {enabled && (
           <div className="space-y-4 max-w-sm">
             <form onSubmit={regenerate} className="space-y-2">
-              <Label htmlFor="regen-2fa-password">{t("enroll.password")}</Label>
+              <Label htmlFor="regen-2fa-password">{tc("password")}</Label>
               <Input
                 id="regen-2fa-password"
                 type="password"

@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { conntrackSyncSaveOps, type ConntrackSyncDraft } from "./conntrack-sync-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 export interface ConntrackSyncInterface {
   name: string;
@@ -34,11 +35,6 @@ export interface ConntrackSyncConfig {
   vrrp_sync_groups: string[];
 }
 
-export interface ConntrackSyncRange {
-  min: number;
-  max: number;
-}
-
 interface Supported {
   supported: boolean;
 }
@@ -47,22 +43,38 @@ export interface ConntrackSyncFeatures {
   accept_protocol: Supported & { options: string[] };
   disable_external_cache: Supported;
   disable_syslog: Supported;
-  event_listen_queue_size: Supported & ConntrackSyncRange & { default: number };
+  event_listen_queue_size: Supported;
   expect_sync: Supported & { options: string[] };
   failover_vrrp: Supported;
   ignore_address: Supported;
   interface: Supported;
   interface_peer: Supported & { families: string[] };
-  interface_port: Supported & ConntrackSyncRange;
+  interface_port: Supported;
   listen_address: Supported & { families: string[] };
-  mcast_group: Supported & { default: string; families: string[] };
-  purge_timeout: Supported & ConntrackSyncRange & { default: number };
+  mcast_group: Supported & { families: string[] };
+  purge_timeout: Supported;
   startup_resync: Supported;
-  sync_queue_size: Supported & ConntrackSyncRange & { default: number };
+  sync_queue_size: Supported;
 }
+
+export type ConntrackSyncRangeKey = "event_listen_queue_size" | "interface_port" | "sync_queue_size";
+
+/** The leaves only 1.5 has. */
+export type ConntrackSyncV15RangeKey = "purge_timeout";
+
+export type ConntrackSyncRanges = Record<ConntrackSyncRangeKey, NumberRange> & Partial<Record<ConntrackSyncV15RangeKey, NumberRange>>;
 
 export interface ConntrackSyncCapabilities {
   version: string;
+  ranges: ConntrackSyncRanges;
+  /** The value the device uses while the leaf is unset. */
+  defaults: {
+    event_listen_queue_size: number;
+    mcast_group: string;
+    sync_queue_size: number;
+    /** 1.5 only. */
+    purge_timeout?: number;
+  };
   features: ConntrackSyncFeatures;
 }
 
@@ -96,11 +108,7 @@ class ConntrackSyncService {
     const result = await apiClient.post<VyOSResponse>("/vyos/conntrack-sync/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async saveConfig(original: ConntrackSyncConfig, draft: ConntrackSyncDraft): Promise<VyOSResponse> {

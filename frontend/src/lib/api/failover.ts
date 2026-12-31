@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { createRouteOps, deleteRouteOps, updateRouteOps, type FailoverForm } from "./failover-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -54,13 +55,13 @@ export interface FailoverValuesFeature extends FailoverFeatureFlag {
   values: string[];
 }
 
-export interface FailoverRangeFeature extends FailoverFeatureFlag {
-  min: number;
-  max: number;
-}
+export type FailoverRangeKey = "check_port" | "check_timeout" | "metric";
+
+export type FailoverRanges = Record<FailoverRangeKey, NumberRange>;
 
 export interface FailoverCapabilities {
   version: string;
+  ranges: FailoverRanges;
   features: {
     routes: FailoverFeatureFlag;
     next_hop: FailoverFeatureFlag;
@@ -72,9 +73,9 @@ export interface FailoverCapabilities {
     check_target_vrf: FailoverFeatureFlag;
     check_policy: FailoverValuesFeature;
     check_type: FailoverValuesFeature;
-    check_port: FailoverRangeFeature;
-    check_timeout: FailoverRangeFeature;
-    metric: FailoverRangeFeature;
+    check_port: FailoverFeatureFlag;
+    check_timeout: FailoverFeatureFlag;
+    metric: FailoverFeatureFlag;
   };
   instance_name?: string;
   instance_id?: string;
@@ -97,7 +98,29 @@ const NO_CHANGES: VyOSResponse = { success: true };
 // API Service
 // ============================================================================
 
-class FailoverService {
+/** Posts one non-empty batch for a route; a refused commit throws the device error. */
+type FailoverBatchSender = (destination: string, operations: FailoverBatchOperation[]) => Promise<VyOSResponse>;
+
+const sendGlobalBatch: FailoverBatchSender = async (destination, operations) => {
+  const result = throwIfFailed(
+    await apiClient.post<VyOSResponse>("/vyos/failover/batch", { destination, operations }),
+  );
+  // The commit landed; a failed cache refresh must not report it as failed.
+  // The page reloads the config after every save anyway.
+  await apiClient.post<VyOSResponse>("/vyos/config/refresh").catch(() => undefined);
+  return result;
+};
+
+/**
+ * The saves alone. A service with its own sender (a VRF) is handed out as
+ * this type: its two reads are the global routes.
+ */
+export type FailoverWriteService = Omit<FailoverService, "getConfig" | "getCapabilities">;
+
+export class FailoverService {
+  /** ``send`` is the global batch route unless a VRF passes its own (vrfService.failover). */
+  constructor(private readonly send: FailoverBatchSender = sendGlobalBatch) {}
+
   async getCapabilities(): Promise<FailoverCapabilities> {
     return apiClient.get<FailoverCapabilities>("/vyos/failover/capabilities");
   }
@@ -108,32 +131,13 @@ class FailoverService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/config/refresh");
-  }
-
   /**
    * Commit one batch for a route; a rejected commit throws its error as an
    * ApiError. An empty op list has nothing to send, so no POST is made.
    */
   async batchConfigure(destination: string, operations: FailoverBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
-    const result = await apiClient.post<VyOSResponse>("/vyos/failover/batch", {
-      destination,
-      operations,
-    });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    // The commit landed; a failed cache refresh must not report it as failed.
-    // The page reloads the config after every save anyway.
-    try {
-      await this.refreshConfig();
-    } catch {
-      // ignored on purpose
-    }
-    return result;
+    return this.send(destination, operations);
   }
 
   /** Create a route from the form in one batch. */

@@ -10,14 +10,14 @@ builder calls ``require_node`` before it reads a path, so 1.4 gets a
 
 from __future__ import annotations
 
-from typing import Any, Dict, FrozenSet, Tuple
+from typing import Any, Dict, Tuple
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 TRAFFIC_ENGINEERING_NODE = "protocols traffic-engineering"
 
 
-class TrafficEngineeringMapper(BaseFeatureMapper):
+class TrafficEngineeringMapper(VersionedNodeMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         TRAFFIC_ENGINEERING_NODE: (
@@ -38,33 +38,13 @@ class TrafficEngineeringMapper(BaseFeatureMapper):
             "get_interface_metric_delete",
         ),
     }
-
-    # ------------------------------------------------------------------
-    # Version allowlist
-    # ------------------------------------------------------------------
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Traffic Engineering nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities, the config route and the builder read this set instead
-        of the version string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError("Traffic Engineering is not supported on this device")
+    _NODE_LABEL = "Traffic Engineering"
 
     # ------------------------------------------------------------------
     # Value ranges
     # ------------------------------------------------------------------
 
-    def value_ranges(self) -> Dict[str, Dict[str, int]]:
+    def ranges(self) -> Dict[str, Dict[str, int]]:
         """Numeric leaf bounds. The leaves do not exist on 1.4."""
         return {}
 

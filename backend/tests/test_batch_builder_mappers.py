@@ -1,7 +1,6 @@
 """Batch builders construct only the feature mappers they use."""
 
-from pathlib import Path
-
+from tests.backend_sources import backend_sources
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.lldp.lldp_batch_builder import LLDPBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
@@ -9,12 +8,9 @@ from vyos_mappers.base import CommandMapperRegistry
 
 VRF_MAPPER_KEYS = (
     "vrf",
-    "vrf_ospf",
-    "vrf_ospfv3",
-    "vrf_isis",
-    "vrf_bgp",
     "static_routes",
-    "ospf",
+    "dhcp_server",
+    "dhcpv6_server",
 )
 
 
@@ -56,22 +52,9 @@ def test_get_mappers_constructs_only_requested_features(monkeypatch):
 
 
 def test_callers_do_not_use_get_all_mappers():
-    root = Path(__file__).resolve().parents[1]
-    offenders = sorted(
-        str(p.relative_to(root))
-        for p in root.rglob("*.py")
-        if "tests" not in p.parts
-        and p != root / "vyos_mappers" / "base.py"
-        and "get_all_mappers" in p.read_text()
-    )
+    offenders = [
+        name for name, source in backend_sources()
+        if name != "vyos_mappers/base.py" and "get_all_mappers" in source
+    ]
     assert offenders == []
 
-
-def test_versioned_vrf_sub_mappers_receive_requested_version():
-    # The registry must hand the device version to these mappers. The VRF
-    # IS-IS and BGP 1.4 redistribute allowlists depend on it, and the VRF
-    # OSPF area-type check reads the global OSPF mapper with it.
-    for feature in ("vrf_ospf", "vrf_isis", "vrf_bgp"):
-        for version in ("1.4", "1.5"):
-            mapper = CommandMapperRegistry.get_mapper(feature, version)
-            assert mapper.version == version, feature

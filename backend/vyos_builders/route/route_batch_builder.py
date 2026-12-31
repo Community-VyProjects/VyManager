@@ -5,41 +5,17 @@ Provides all batch operations for policy route and route6 configuration.
 The mapper allowlist (versioned_nodes) decides which version-only nodes this
 device has; a 1.5-only op raises ValueError on 1.4. Ops whose value names a
 child node (tcp flag, fragment, ipsec, ttl / hop-limit operator) raise
-ValueError for a name outside the mapper's list; other values go to the
-device as given and its commit validates them.
+ValueError for a name outside the mapper's list, an interface for a value that
+is no interface name, and a description for one the lab does not take; other
+values go to the device as given and its commit validates them.
 """
 
 from typing import Any, Dict, List, cast
 
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route.route import RouteMapper
-
-# Lab syntax bounds (the same on 1.4 and 1.5 unless the leaf is 1.5 only).
-RANGES: Dict[str, Dict[str, int]] = {
-    "rule": {"min": 1, "max": 999999},
-    "protocol": {"min": 0, "max": 255},
-    "ttl": {"min": 0, "max": 255},
-    "icmp_code": {"min": 0, "max": 255},
-    "icmp_type": {"min": 0, "max": 255},
-    "icmpv6_type": {"min": 0, "max": 255},
-    "packet_length": {"min": 1, "max": 65535},
-    "dscp": {"min": 0, "max": 63},
-    "mark": {"min": 0, "max": 2147483647},
-    "connection_mark": {"min": 0, "max": 2147483647},
-    "limit_burst": {"min": 0, "max": 4294967295},
-    "limit_rate": {"min": 0, "max": 4294967295},
-    "recent_count": {"min": 1, "max": 255},
-    "recent_time": {"min": 0, "max": 4294967295},
-    "tcp_mss": {"min": 1, "max": 16384},
-    "geoip_asn": {"min": 1, "max": 4294967294},
-    "set_connection_mark": {"min": 0, "max": 2147483647},
-    "set_dscp": {"min": 0, "max": 63},
-    "set_mark": {"min": 1, "max": 2147483647},
-    "set_table": {"min": 1, "max": 200},
-    "set_tcp_mss": {"min": 500, "max": 1460},
-}
-DESCRIPTION_MAX_LENGTH = 255
 
 
 class RouteBatchBuilder(BatchBuilder):
@@ -73,7 +49,7 @@ class RouteBatchBuilder(BatchBuilder):
         return self.add_delete(self._mapper().get_policy_path(policy_type, name))
 
     def set_policy_description(self, policy_type: str, name: str, value: str) -> "RouteBatchBuilder":
-        return self.add_set(self._mapper().get_policy_description(policy_type, name, value))
+        return self.add_set(self._mapper().get_policy_description(policy_type, name, description(value)))
 
     def delete_policy_description(self, policy_type: str, name: str) -> "RouteBatchBuilder":
         return self.add_delete(self._mapper().get_policy_description_path(policy_type, name))
@@ -111,7 +87,7 @@ class RouteBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_rule_description(self, policy_type: str, name: str, rule: str, value: str) -> "RouteBatchBuilder":
-        return self.add_set(self._mapper().get_rule_description(policy_type, name, rule, value))
+        return self.add_set(self._mapper().get_rule_description(policy_type, name, rule, description(value)))
 
     def delete_rule_description(self, policy_type: str, name: str, rule: str) -> "RouteBatchBuilder":
         return self.add_delete(self._mapper().get_rule_description_path(policy_type, name, rule))
@@ -605,6 +581,6 @@ class RouteBatchBuilder(BatchBuilder):
                 "icmp_type_names": list(mapper.icmp_type_name_values()),
                 "icmpv6_types": list(mapper.icmpv6_type_values()),
             },
-            "ranges": RANGES,
+            "ranges": mapper.ranges(),
             "description_max_length": DESCRIPTION_MAX_LENGTH,
         }

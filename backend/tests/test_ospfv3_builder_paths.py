@@ -9,7 +9,10 @@ import inspect
 
 import pytest
 
-from vyos_builders.ospfv3.ospfv3_batch_builder import RANGES, Ospfv3BatchBuilder
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, check_trimmed_value_reaches_the_path, named, number_refusal, padded_argument_rows
+from vyos_builders.ospfv3.ospfv3_batch_builder import Ospfv3BatchBuilder
+from vyos_mappers.ospfv3.ospfv3 import RANGES
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospfv3 import Ospfv3Mapper
 
@@ -29,9 +32,11 @@ CASES = [
     ("set_area", ("1",), "set", A),
     ("delete_area", ("1",), "delete", A),
     ("set_area_type_stub", ("1",), "set", A + ["area-type", "stub"]),
+    ("delete_area_type_stub", ("1",), "delete", A + ["area-type", "stub"]),
     ("set_area_type_stub_no_summary", ("1",), "set", A + ["area-type", "stub", "no-summary"]),
     ("delete_area_type_stub_no_summary", ("1",), "delete", A + ["area-type", "stub", "no-summary"]),
     ("set_area_type_nssa", ("1",), "set", A + ["area-type", "nssa"]),
+    ("delete_area_type_nssa", ("1",), "delete", A + ["area-type", "nssa"]),
     ("set_area_type_nssa_no_summary", ("1",), "set", A + ["area-type", "nssa", "no-summary"]),
     ("delete_area_type_nssa_no_summary", ("1",), "delete", A + ["area-type", "nssa", "no-summary"]),
     ("set_area_type_nssa_default_information_originate", ("1",), "set",
@@ -205,12 +210,53 @@ def test_paths_the_labs_lack_have_no_op(method):
     ("set_redistribute_metric", ("bgp", "16777215")),
     ("set_redistribute_metric_type", ("bgp", "0")),
     ("delete_redistribute", ("rip",)),
+    ("set_area_range", ("1", "::ffff:10.0.0.0/104")),
+    ("delete_area_range", ("1", "64:ff9b::192.0.2.0/120")),
+    ("set_redistribute_route_map", ("bgp", "RM/1")),
+    ("set_redistribute_route_map", ("bgp", "")),
+    ("set_default_information_originate_route_map", (".RM",)),
+    ("set_default_information_originate_route_map", ("RM 1",)),
+    ("set_area_export_list", ("1", "ACL 6")),
+    ("set_area_export_list", ("1", "")),
+    ("set_area_import_list", ("1", "a\x00b")),
+    ("set_interface_bfd_profile", ("eth0", "P.1")),
+    ("set_interface_bfd_profile", ("eth0", "P" * 33)),
+    ("set_interface_bfd_profile", ("eth0", "")),
+    # Both labs refuse a quote in any value at set.
+    ("set_area_export_list", ("1", "A'CL")),
+    ("set_area_import_list", ("1", 'A"CL')),
 ])
 def test_bad_value_raises_before_any_op(method, args):
     builder = Ospfv3BatchBuilder("1.5")
     with pytest.raises(ValueError):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("method,args,path", [
+    ("set_redistribute_route_map", ("bgp", "RM_1.a+b"), ["redistribute", "bgp", "route-map", "RM_1.a+b"]),
+    ("set_area_export_list", ("1", "ACL6.x"), A + ["export-list", "ACL6.x"]),
+    ("set_area_import_list", ("1", "ACL,6"), A + ["import-list", "ACL,6"]),
+    ("set_interface_bfd_profile", ("eth0", "P" * 32), I + ["bfd", "profile", "P" * 32]),
+])
+def test_names_the_lab_takes_are_queued(method, args, path):
+    builder = Ospfv3BatchBuilder("1.4")
+    getattr(builder, method)(*args)
+    assert builder.get_operations() == [{"op": "set", "path": BASE + path}]
+
+
+def test_mapper_redistribute_getters_check_the_protocol():
+    """The mapper refuses a protocol the lab has no redistribute node for, in
+    the set and the delete getters, so the check does not depend on the caller."""
+    mapper = Ospfv3Mapper("1.5")
+    getters = [name for name in dir(mapper) if name.startswith("get_redistribute")]
+    assert getters
+    for name in getters:
+        method = getattr(mapper, name)
+        extra = ["1"] * (len(inspect.signature(method).parameters) - 1)
+        with pytest.raises(ValueError, match="^redistribute ospf is not supported on this device$"):
+            method("ospf", *extra)
+        assert method("bgp", *extra)[:4] == BASE + ["redistribute", "bgp"]
 
 
 def test_capabilities_do_not_branch_on_version():
@@ -227,7 +273,7 @@ def test_capabilities_do_not_branch_on_version():
     ]
     assert c["features"]["redistribute"]["metric_types"] == ["1", "2"]
     assert c["features"]["default_information"]["metric_types"] == ["1", "2"]
-    assert c["ranges"] is RANGES
+    assert c["ranges"] == RANGES
 
 
 def test_ranges_match_the_lab():
@@ -246,6 +292,11 @@ def test_ranges_match_the_lab():
 def test_registry_returns_the_shared_mapper():
     assert type(CommandMapperRegistry.get_mapper("ospfv3", "1.4")) is Ospfv3Mapper
     assert type(CommandMapperRegistry.get_mapper("ospfv3", "1.5")) is Ospfv3Mapper
+
+
+def test_mapper_keeps_no_init_override():
+    assert "__init__" not in vars(Ospfv3Mapper)
+    assert CommandMapperRegistry.get_mapper("ospfv3", "1.4.3").version == "1.4.3"
 
 
 @pytest.mark.parametrize("prefix", ["2001:db8::/48", "::/0", "2001:db8:0:1::/64"])
@@ -278,3 +329,60 @@ def test_range_prefix_with_zone_or_padded_length_is_rejected(prefix):
     with pytest.raises(ValueError, match="IPv6 prefix"):
         builder.set_area_range("1", prefix)
     assert builder.get_operations() == []
+
+
+
+@pytest.mark.parametrize("method,args,path", [
+    ("set_interface_cost", ("eth0", " 10 "), I + ["cost", "10"]),
+    ("set_area", (" 0.0.0.1 ",), ["area", "0.0.0.1"]),
+    ("set_router_id", (" 192.0.2.1 ",), ["parameters", "router-id", "192.0.2.1"]),
+    ("set_area_range", ("1", " 2001:db8::/32 "), A + ["range", P]),
+    ("set_area_export_list", ("1", " ACL6 "), A + ["export-list", "ACL6"]),
+    ("set_redistribute_route_map", ("bgp", " RM "), ["redistribute", "bgp", "route-map", "RM"]),
+    ("set_interface_bfd_profile", ("eth0", " BFD "), I + ["bfd", "profile", "BFD"]),
+    ("set_redistribute_metric_type", ("bgp", " 2 "), ["redistribute", "bgp", "metric-type", "2"]),
+])
+def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args, path):
+    check_trimmed_value_reaches_the_path(Ospfv3BatchBuilder("1.5"), method, args, BASE + path)
+
+
+INTERFACE_ROWS = interface_rows(Ospfv3BatchBuilder, CASES)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(Ospfv3BatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(Ospfv3BatchBuilder)
+
+
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_interface_cost", ("eth0", "010"), "10", number_refusal("cost", 1, 65535)),
+])
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: Ospfv3BatchBuilder("1.5"), method, args, plain, refusal)
+
+
+# An area is a tag node, and ``interface <if> area`` picks one: the golden row of that leaf is an address.
+STORED_ROWS = padded_argument_rows(Ospfv3BatchBuilder, CASES, named("area_id"), ("1.4", "1.5")) + [
+    (version, "set_interface_area", ("eth0", "00"), "00") for version in ("1.4", "1.5")
+]
+
+
+@pytest.mark.parametrize(
+    "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
+)
+def test_a_stored_number_reaches_the_path_unchanged(version, method, args, stored):
+    check_stored_number_reaches_the_path(Ospfv3BatchBuilder(version), method, args, stored)
+
+
+def test_every_op_that_names_an_area_is_in_the_stored_rows():
+    assert {row[1] for row in STORED_ROWS} == {"set_interface_area"} | {
+        name
+        for name, method in inspect.getmembers(Ospfv3BatchBuilder, inspect.isfunction)
+        if "area_id" in inspect.signature(method).parameters
+    }

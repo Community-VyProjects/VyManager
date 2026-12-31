@@ -12,19 +12,23 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2 } from "lucide-react";
-import type { RipNetworkDistance } from "@/lib/api/rip";
-import type { ApiError } from "@/lib/types/api";
-import { DISTANCE_RANGE, inRange } from "@/lib/api/rip-ranges";
-import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
+import { Loader2 } from "lucide-react";
+import type { RipNetworkDistance, RipRanges } from "@/lib/api/rip";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { ripNetworkDistanceProblem } from "@/lib/api/rip-save-ops";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface RipNetworkDistanceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (entry: RipNetworkDistance) => Promise<void>;
   existingEntry?: RipNetworkDistance | null;
+  /** Numeric bounds, from capabilities. */
+  ranges: RipRanges;
   existingPrefixes: string[];
   accessListNames: string[];
 }
@@ -35,6 +39,7 @@ export function RipNetworkDistanceModal({
   onOpenChange,
   onSubmit,
   existingEntry,
+  ranges,
   existingPrefixes,
   accessListNames,
 }: RipNetworkDistanceModalProps) {
@@ -54,30 +59,19 @@ export function RipNetworkDistanceModal({
     onOpenChange(next);
   };
 
-  const validate = (): string | null => {
-    const trimmed = prefix.trim();
-    if (!trimmed) return t("validation.prefixRequired");
-    if (!isEditMode) {
-      if (!isIPv4Prefix(trimmed)) return t("validation.prefixInvalid");
-      if (existingPrefixes.includes(trimmed)) return t("validation.prefixExists");
-    }
-    if (!distance.trim()) return t("validation.distanceRequired");
-    if (!inRange(distance, DISTANCE_RANGE)) return t("validation.distanceRange", DISTANCE_RANGE);
-    return null;
-  };
-
   const handleSubmit = async () => {
-    const validationError = validate();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
     const entry: RipNetworkDistance = {
       prefix: prefix.trim(),
-      distance: Number(distance.trim()),
+      distance,
       access_list: accessList || null,
     };
+    const issue = ripNetworkDistanceProblem(existingEntry ?? null, entry, ranges, existingPrefixes);
+    if (issue) {
+      setError(issue.problem === "distanceRange"
+        ? tc("rangeError", { field: t("filters.distance"), ...issue.params })
+        : t(`validation.${issue.problem}`));
+      return;
+    }
 
     try {
       setLoading(true);
@@ -85,7 +79,7 @@ export function RipNetworkDistanceModal({
       await onSubmit(entry);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -93,7 +87,7 @@ export function RipNetworkDistanceModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("ndModal.editTitle") : t("ndModal.addTitle")}
@@ -112,43 +106,35 @@ export function RipNetworkDistanceModal({
               placeholder={t("example", { value: "10.0.0.0/8" })}
               value={prefix}
               onChange={(e) => setPrefix(e.target.value)}
-              disabled={isEditMode}
+              disabled={isEditMode || loading}
               className={isEditMode ? "bg-muted font-mono" : "font-mono"}
             />
           </div>
 
           {/* Distance */}
-          <div className="space-y-2">
-            <Label htmlFor="rip-nd-distance">{t("filters.distance")}</Label>
-            <Input
-              id="rip-nd-distance"
-              type="number"
-              min={DISTANCE_RANGE.min}
-              max={DISTANCE_RANGE.max}
-              placeholder={`${DISTANCE_RANGE.min}-${DISTANCE_RANGE.max}`}
-              value={distance}
-              onChange={(e) => setDistance(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="rip-nd-distance"
+            label={t("filters.distance")}
+            value={distance}
+            onChange={setDistance}
+            range={ranges.distance}
+            disabled={loading}
+          />
 
           {/* Access List */}
           <div className="space-y-2">
-            <Label htmlFor="rip-nd-acl">{t("filters.accessList")} <span className="text-muted-foreground text-xs">{t("modal.optionalHint")}</span></Label>
+            <Label htmlFor="rip-nd-acl"><OptionalText label={t("filters.accessList")} /></Label>
             <NamedListSelect
               id="rip-nd-acl"
               value={accessList}
               names={accessListNames}
               onValueChange={setAccessList}
+              disabled={loading}
             />
           </div>
         </div>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

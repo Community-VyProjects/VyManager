@@ -109,6 +109,7 @@ def stub(monkeypatch):
     monkeypatch.setattr(show, "require_read_permission", read)
     monkeypatch.setattr(show, "require_any_read_permission", any_read)
     monkeypatch.setattr(show, "get_session_vyos_service", service)
+    monkeypatch.setattr(show, "get_live_vyos_service", service)
     holder["permissions"] = permissions
     return holder
 
@@ -221,10 +222,22 @@ def test_available_ethernet_reads_the_mapper_path(client, stub):
     assert stub["permissions"] == [("read", show.FeatureGroup.ETHERNET)]
 
 
-def test_a_refused_ethernet_read_lists_nothing(client, stub):
-    stub["replies"][("interfaces", "ethernet")] = SimpleNamespace(
-        status=200, result={}, error="API Error 200: command failed"
-    )
+@pytest.mark.parametrize(
+    "reply",
+    [
+        SimpleNamespace(status=200, result={}, error="API Error 200: command failed"),
+        SimpleNamespace(status=500, result={}, error="HTTP Error 500: boom"),
+    ],
+)
+def test_a_refused_or_failed_ethernet_read_is_a_500(client, stub, reply):
+    stub["replies"][("interfaces", "ethernet")] = reply
+    response = client.get("/vyos/show/available-ethernet-interfaces")
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Unable to read available ethernet interfaces"
+
+
+def test_an_answered_ethernet_read_with_no_port_lists_nothing(client, stub):
+    stub["replies"][("interfaces", "ethernet")] = SimpleNamespace(status=200, result="", error=False)
     response = client.get("/vyos/show/available-ethernet-interfaces")
     assert response.status_code == 200
     assert response.json() == {"interfaces": [], "total": 0}
@@ -239,6 +252,7 @@ def test_session_400_survives(client, monkeypatch, route):
         raise HTTPException(status_code=400, detail="No active session")
 
     monkeypatch.setattr(show, "get_session_vyos_service", no_session)
+    monkeypatch.setattr(show, "get_live_vyos_service", no_session)
     response = client.get(route)
     assert response.status_code == 400
     assert response.json()["detail"] == "No active session"

@@ -1,12 +1,15 @@
 "use client";
 
-import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { EventHandlerContent } from "@/components/service/event-handler/EventHandlerContent";
 
 export default function EventHandlerPage() {
+  const navTitle = useNavTitle();
   return (
-    <AppLayout>
+    <ReadGate feature={FeatureGroup.EVENT_HANDLER} page={navTitle("Event Handler")}>
       <EventHandlerContent />
-    </AppLayout>
+    </ReadGate>
   );
 }

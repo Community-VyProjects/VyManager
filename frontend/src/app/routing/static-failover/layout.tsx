@@ -1,54 +1,48 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { MapPin, ChevronRight, Route, Activity } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
+import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PAGE_FEATURES, STATIC_FAILOVER_FEATURES, readableTabs } from "@/lib/page-features";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
-type RouteType = "static" | "failover";
+type RouteType = keyof typeof STATIC_FAILOVER_FEATURES;
 
-const allRoutes = [
-  { id: "static" as RouteType, icon: Route, href: "/routing/static-failover/static-routes", permission: FeatureGroup.STATIC_ROUTES },
-  { id: "failover" as RouteType, icon: Activity, href: "/routing/static-failover/failover", permission: FeatureGroup.FAILOVER },
-];
+const TABS: Record<RouteType, { icon: React.ComponentType<{ className?: string }>; href: string }> = {
+  static: { icon: Route, href: "/routing/static-failover/static-routes" },
+  failover: { icon: Activity, href: "/routing/static-failover/failover" },
+};
 
-export default function StaticFailoverLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+function StaticFailoverTabs({ canRead, children }: Pick<Granted, "canRead"> & { children: React.ReactNode }) {
   const t = useTranslations("staticRoutes");
   const router = useRouter();
   const pathname = usePathname();
-  const { canRead, isLoading } = usePermissions();
+  // The gate opened the layout for at least one of these; a tab the user may not read stays hidden.
+  const routes = readableTabs(STATIC_FAILOVER_FEATURES, canRead).map((id) => ({ id, ...TABS[id] }));
+  const onReadableTab = routes.some((route) => pathname === route.href);
+  const firstTab = routes[0]?.href;
 
-  const routes = useMemo(() => {
-    if (isLoading) return [];
-    return allRoutes.filter((route) => canRead(route.permission));
-  }, [canRead, isLoading]);
-
-  // Redirect to first visible tab if on the base path or on a tab the user can't access
+  // The base path, or a tab the user may not read, goes to the first readable tab.
   useEffect(() => {
-    if (isLoading || routes.length === 0) return;
-    const onVisibleTab = routes.some((r) => pathname === r.href);
-    if (!onVisibleTab) {
-      router.replace(routes[0].href);
-    }
-  }, [pathname, routes, isLoading, router]);
+    if (!onReadableTab && firstTab) router.replace(firstTab);
+  }, [onReadableTab, firstTab, router]);
 
   const isActive = (href: string) => pathname === href;
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Route Type Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <MapPin className="h-6 w-6 text-primary" />
@@ -64,7 +58,7 @@ export default function StaticFailoverLayout({
           <Separator />
 
           {/* Route Type List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
               {routes.map((route) => {
                 const Icon = route.icon;
@@ -112,13 +106,27 @@ export default function StaticFailoverLayout({
               })}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1">
-          {children}
-        </div>
-      </div>
+        <SplitPageContent>
+          {/* A tab mounts only when the user may read it; until the redirect lands there is nothing to show. */}
+          {onReadableTab ? children : <PageLoading />}
+        </SplitPageContent>
+      </SplitPage>
     </AppLayout>
+  );
+}
+
+export default function StaticFailoverLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={PAGE_FEATURES[FeatureGroup.STATIC_ROUTES]} page={navTitle("Static & Failover")}>
+      {({ canRead }) => <StaticFailoverTabs canRead={canRead}>{children}</StaticFailoverTabs>}
+    </ReadGate>
   );
 }

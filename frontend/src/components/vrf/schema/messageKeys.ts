@@ -1,15 +1,14 @@
 // Message-key derivation for schema-driven editors.
 //
 // Schema definitions keep their English labels; the editors translate at
-// render time using keys derived from stable schema ids (config paths, ops,
-// option values) under the `vrfProtocols.schema` namespace:
+// render time using keys derived from stable schema ids (config paths, ops)
+// under the `vrfProtocols.schema` namespace:
 //   schema.<scope>.<field>.label   per-entity override
 //   schema.fields.<field>.label    shared label for a config path
 //   schema.sections.<section>      section titles
-//   schema.options.<value>         select / fixed-id option labels
-//   schema.<scope>.group.*         entity-list texts (label, plural, add, ...)
-// where <scope> is the protocol ("bgp", "ospf", ...) for global settings, or
-// derived from an entity group's createOp + args (e.g. "bgpNeighbor").
+//   schema.<scope>.group.*         entity-list texts (label, plural, empty, idPlaceholder)
+// where <scope> is the protocol ("dhcp", "dhcpv6") for global settings, or
+// derived from an entity group's createOp (e.g. "dhcpSubnet").
 
 import { EntityGroupSpec, FieldSpec, SectionSpec } from "./types";
 
@@ -23,18 +22,14 @@ export function keySegment(s: string): string {
   return /^[0-9]/.test(key) ? `n${key}` : key;
 }
 
-export function fieldSegment(field: FieldSpec): string {
+export function fieldSegment(field: FieldSpec<string>): string {
   return keySegment(field.path.join(" "));
 }
 
-export function sectionSegment(section: SectionSpec): string {
+export function sectionSegment(section: SectionSpec<string>): string {
   return keySegment(section.title);
 }
 
-export function optionSegment(value: string): string {
-  return keySegment(value);
-}
-
-export function groupScope(group: EntityGroupSpec): string {
-  return keySegment([group.createOp.replace(/^vrf_/, ""), ...(group.args ?? [])].join(" "));
+export function groupScope(group: EntityGroupSpec<string>): string {
+  return keySegment(group.createOp.replace(/^vrf_/, ""));
 }

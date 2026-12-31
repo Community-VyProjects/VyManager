@@ -1,7 +1,7 @@
 /** Display labels of the EVPN route types a device serves. */
 
 /** Message key under `routeMapRuleModal` for a route type's name. */
-export type EvpnRouteTypeLabelKey =
+type EvpnRouteTypeLabelKey =
   | "evpn.routeTypeEad"
   | "evpn.routeTypeMacip"
   | "evpn.routeTypeMulticast"

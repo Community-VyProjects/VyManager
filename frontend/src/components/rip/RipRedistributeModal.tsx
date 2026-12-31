@@ -10,8 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -21,10 +21,12 @@ import {
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2 } from "lucide-react";
-import type { RipRedistribute } from "@/lib/api/rip";
-import type { ApiError } from "@/lib/types/api";
-import { METRIC_RANGE, inRange } from "@/lib/api/rip-ranges";
+import { Loader2 } from "lucide-react";
+import type { RipRanges, RipRedistribute } from "@/lib/api/rip";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { ripRedistributeProblem } from "@/lib/api/rip-save-ops";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface RipRedistributeModalProps {
   open: boolean;
@@ -35,6 +37,8 @@ interface RipRedistributeModalProps {
   routeMapNames: string[];
   /** Redistribute sources the device offers, from capabilities. */
   protocols: string[];
+  /** Numeric bounds, from capabilities. */
+  ranges: RipRanges;
 }
 
 /** Seeded from props on mount; the page remounts it with a new key on every open. */
@@ -46,6 +50,7 @@ export function RipRedistributeModal({
   existingProtocols,
   routeMapNames,
   protocols,
+  ranges,
 }: RipRedistributeModalProps) {
   const t = useTranslations("rip");
   const tc = useTranslations("common");
@@ -67,24 +72,19 @@ export function RipRedistributeModal({
     onOpenChange(next);
   };
 
-  const validate = (): string | null => {
-    if (!protocol) return t("validation.selectProtocol");
-    if (!inRange(metric, METRIC_RANGE)) return t("validation.metricRange", METRIC_RANGE);
-    return null;
-  };
-
   const handleSubmit = async () => {
-    const validationError = validate();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
     const entry: RipRedistribute = {
       protocol,
-      metric: metric.trim() ? Number(metric.trim()) : null,
+      metric,
       route_map: routeMap || null,
     };
+    const issue = ripRedistributeProblem(entry, ranges);
+    if (issue) {
+      setError(issue.problem === "metricRange"
+        ? tc("rangeError", { field: t("redistribute.metric"), ...issue.params })
+        : t(`validation.${issue.problem}`));
+      return;
+    }
 
     try {
       setLoading(true);
@@ -92,7 +92,7 @@ export function RipRedistributeModal({
       await onSubmit(entry);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -100,7 +100,7 @@ export function RipRedistributeModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("redistModal.editTitle") : t("redistModal.addTitle")}
@@ -116,7 +116,7 @@ export function RipRedistributeModal({
           {/* Protocol */}
           <div className="space-y-2">
             <Label htmlFor="rip-redist-protocol">{t("redistribute.protocol")}</Label>
-            <Select value={protocol} onValueChange={setProtocol} disabled={isEditMode}>
+            <Select value={protocol} onValueChange={setProtocol} disabled={isEditMode || loading}>
               <SelectTrigger id="rip-redist-protocol" className={isEditMode ? "bg-muted" : ""}>
                 <SelectValue placeholder={t("redistModal.selectProtocol")} />
               </SelectTrigger>
@@ -129,32 +129,24 @@ export function RipRedistributeModal({
           </div>
 
           {/* Metric */}
-          <div className="space-y-2">
-            <Label htmlFor="rip-redist-metric">{t("redistribute.metric")} <span className="text-muted-foreground text-xs">{t("redistModal.metricHint", METRIC_RANGE)}</span></Label>
-            <Input
-              id="rip-redist-metric"
-              type="number"
-              min={METRIC_RANGE.min}
-              max={METRIC_RANGE.max}
-              placeholder={tc("default")}
-              value={metric}
-              onChange={(e) => setMetric(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="rip-redist-metric"
+            label={t("redistribute.metric")}
+            optional
+            value={metric}
+            onChange={setMetric}
+            range={ranges.metric}
+            disabled={loading}
+          />
 
           {/* Route Map */}
           <div className="space-y-2">
-            <Label htmlFor="rip-redist-route-map">{t("redistribute.routeMap")} <span className="text-muted-foreground text-xs">{t("modal.optionalHint")}</span></Label>
-            <NamedListSelect id="rip-redist-route-map" value={routeMap} names={routeMapNames} onValueChange={setRouteMap} />
+            <Label htmlFor="rip-redist-route-map"><OptionalText label={t("redistribute.routeMap")} /></Label>
+            <NamedListSelect id="rip-redist-route-map" value={routeMap} names={routeMapNames} onValueChange={setRouteMap} disabled={loading} />
           </div>
         </div>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

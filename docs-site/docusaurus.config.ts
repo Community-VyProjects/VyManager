@@ -1,8 +1,31 @@
+import {execFileSync} from 'node:child_process';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
+
+// The commit this build was made from. A source archive or a Docker context
+// has no git checkout; the site still builds there, without the footer link.
+// The prefix check skips an archive unpacked inside some other repository.
+function builtFromCommit(): string | null {
+  try {
+    const [prefix, sha] = execFileSync(
+      'git',
+      ['rev-parse', '--show-prefix', 'HEAD'],
+      {cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']},
+    ).split('\n');
+    if (prefix === 'docs-site/') {
+      return sha;
+    }
+  } catch {
+    // No git, or no checkout: handled below like a foreign repository.
+  }
+  console.warn('No VyManager git commit found; the footer will not show one.');
+  return null;
+}
+
+const commitSha = builtFromCommit();
 
 const config: Config = {
   title: 'VyManager',
@@ -88,6 +111,14 @@ const config: Config = {
               label: 'GitHub',
               href: 'https://github.com/Community-VyProjects/VyManager',
             },
+            ...(commitSha
+              ? [
+                  {
+                    label: `Built from ${commitSha.slice(0, 7)}`,
+                    href: `https://github.com/Community-VyProjects/VyManager/commit/${commitSha}`,
+                  },
+                ]
+              : []),
           ],
         },
       ],

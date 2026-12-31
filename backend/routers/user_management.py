@@ -7,18 +7,23 @@ ADMIN only.
 import os
 
 from fastapi import Depends, APIRouter, HTTPException, Request
-from org_scope import assert_row_in_acting_org, org_conn_admin
+from org_scope import assert_row_in_acting_org, org_conn_admin, request_scoped_conn
 import revocation_bus
-from pydantic import BaseModel, Field, EmailStr
-from typing import List, Dict, Optional
+from pydantic import BaseModel, ConfigDict, Field, EmailStr
+from typing import Annotated, List, Dict, Optional
 from datetime import datetime
 import asyncpg
 import httpx
 
+from user_emails import lower_case_emails_once_committed
 from rbac_permissions import (
-    get_user_permissions,
+    grant_row_flags,
+    highest_grant_role,
+    read_only_grant_refuses,
 )
-from fastapi_permissions import require_super_admin
+from fastapi_permissions import instance_permissions, reject_limited_token, require_browser_login, require_super_admin
+from middleware.session import active_instance
+from record_name import RecordName
 
 router = APIRouter(prefix="/user-management", tags=["user-management"])
 
@@ -28,6 +33,13 @@ FRONTEND_INTERNAL_URL = os.getenv("FRONTEND_INTERNAL_URL", "http://frontend:3000
 # ============================================================================
 # Pydantic Models
 # ============================================================================
+
+# An address its user can sign in with: `EmailStr` takes more than Better Auth, which checks
+# `z.email()` on every sign-in. This is the pattern of that check.
+AccountEmail = Annotated[EmailStr, Field(
+    pattern=r"^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$",
+)]
+
 
 class UserListItem(BaseModel):
     """User in list view"""
@@ -52,18 +64,24 @@ class UserDetail(BaseModel):
 
 
 class CreateUserRequest(BaseModel):
-    """Request to create a new user"""
-    name: Optional[str] = None
-    email: EmailStr
-    password: str = Field(..., min_length=8)
+    """Request to create a new user. Without a name the account is named after its email."""
+    name: Optional[RecordName] = None
+    email: AccountEmail
+    password: str = Field(..., min_length=8, max_length=128)
     site_role: str = Field(..., description="Site role: ADMIN or VIEWER")
 
 
 class UpdateUserRequest(BaseModel):
-    """Request to update a user"""
-    name: Optional[str] = None
-    email: Optional[EmailStr] = None
-    password: Optional[str] = Field(None, min_length=8)
+    """Request to update a user. A name that is not sent is kept; a null one clears it.
+
+    There is no password field: a password is changed through the password reset flow. What a
+    request sends beside the fields is kept, so that `update_user` can refuse one that carries a
+    password instead of answering it as saved.
+    """
+    model_config = ConfigDict(extra="allow")
+
+    name: Optional[RecordName] = None
+    email: Optional[AccountEmail] = None
     site_role: Optional[str] = Field(None, description="Site role: ADMIN or VIEWER")
 
 
@@ -96,6 +114,24 @@ class AssignUserRequest(BaseModel):
     site_ids: List[str] = []      # Whole sites (cover all instances, incl. future)
     role: str  # InstanceRole: ADMIN, OPERATOR, or VIEWER
     feature_permissions: Optional[List[FeaturePermissionItem]] = None  # Only for OPERATOR/VIEWER
+
+
+async def _grant_feature_items(conn: asyncpg.Connection, role: str, assignment_id: str) -> List[FeaturePermissionItem]:
+    """The feature rows of one grant, as a grant of its role holds them."""
+    rows = await conn.fetch(
+        """
+        SELECT feature, "canEdit", "canView"
+        FROM user_feature_permissions
+        WHERE "userInstanceRoleId" = $1
+        ORDER BY feature
+        """,
+        assignment_id,
+    )
+    items = []
+    for row in rows:
+        can_edit, can_view = grant_row_flags(role, row["canEdit"], row["canView"])
+        items.append(FeaturePermissionItem(feature=row["feature"], can_edit=can_edit, can_view=can_view))
+    return items
 
 
 class InstanceUserListItem(BaseModel):
@@ -136,7 +172,7 @@ class AssignmentResponse(BaseModel):
 # ============================================================================
 
 @router.get("/my-permissions", response_model=MyPermissionsResponse)
-async def get_my_permissions(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
+async def get_my_permissions(request: Request):
     """
     Get the current user's permissions for their active instance.
 
@@ -148,25 +184,17 @@ async def get_my_permissions(request: Request, conn: asyncpg.Connection = Depend
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    # Get user's active session to find which instance they're connected to
-    active_session = await conn.fetchrow(
-        """
-        SELECT "instanceId"
-        FROM active_sessions
-        WHERE "userId" = $1
-        LIMIT 1
-        """,
-        user["id"]
-    )
-
-    if not active_session:
-        # User has no active session - return empty permissions
+    # The instance and the levels the permission checks of this request go by. Without an
+    # instance nothing is read: there is no organization to read in either, and a member of
+    # several would be asked to name one.
+    instance = active_instance(request)
+    if not instance:
         return MyPermissionsResponse(has_active_session=False, permissions={})
 
-    instance_id = active_session["instanceId"]
-
-    # Get user's permissions for this instance
-    permissions = await get_user_permissions(conn, user["id"], instance_id)
+    instance_id = instance["id"]
+    # The connection the checks use, scoped to the instance's organization.
+    async with request_scoped_conn(request) as conn:
+        permissions = await instance_permissions(request, conn, instance)
 
     # Convert enum values to strings for JSON serialization
     permissions_dict = {
@@ -181,7 +209,7 @@ async def get_my_permissions(request: Request, conn: asyncpg.Connection = Depend
     )
 
 
-@router.get("/users", response_model=List[UserListItem])
+@router.get("/users", response_model=List[UserListItem], dependencies=[Depends(reject_limited_token)])
 async def list_users(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Get list of all users with their instance counts and site roles."""
     await require_super_admin(request)
@@ -195,7 +223,7 @@ async def list_users(request: Request, conn: asyncpg.Connection = Depends(org_co
             u."emailVerified" as email_verified,
             u."createdAt" as created_at,
             u.role as site_role,
-            COUNT(DISTINCT uir."instanceId") as instance_count,
+            COUNT(DISTINCT i.id) as instance_count,
             EXISTS (
                 SELECT 1 FROM accounts acc
                 JOIN oauth_providers op ON op."providerId" = acc."providerId"
@@ -203,6 +231,7 @@ async def list_users(request: Request, conn: asyncpg.Connection = Depends(org_co
             ) as sso_role_managed
         FROM users u
         LEFT JOIN user_instance_roles uir ON u.id = uir."userId"
+        LEFT JOIN instances i ON uir."instanceId" = i.id OR uir."siteId" = i."siteId"
         GROUP BY u.id, u.name, u.email, u."emailVerified", u."createdAt", u.role
         ORDER BY u."createdAt" DESC
         """
@@ -220,7 +249,7 @@ async def list_users(request: Request, conn: asyncpg.Connection = Depends(org_co
     ) for user in users]
 
 
-@router.get("/users/{user_id}", response_model=UserDetail)
+@router.get("/users/{user_id}", response_model=UserDetail, dependencies=[Depends(reject_limited_token)])
 async def get_user(request: Request, user_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Get detailed information about a specific user."""
     await require_super_admin(request)
@@ -241,7 +270,7 @@ async def get_user(request: Request, user_id: str, conn: asyncpg.Connection = De
     return UserDetail(**dict(user))
 
 
-@router.get("/users/{user_id}/assignments", response_model=List[UserInstanceAssignment])
+@router.get("/users/{user_id}/assignments", response_model=List[UserInstanceAssignment], dependencies=[Depends(reject_limited_token)])
 async def get_user_assignments(request: Request, user_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Get all instance assignments for a specific user."""
     await require_super_admin(request)
@@ -271,24 +300,7 @@ async def get_user_assignments(request: Request, user_id: str, conn: asyncpg.Con
 
     result = []
     for assignment in assignments:
-        # Get feature permissions for this assignment
-        feature_perms = await conn.fetch(
-            """
-            SELECT feature, "canEdit" as can_edit, "canView" as can_view
-            FROM user_feature_permissions
-            WHERE "userInstanceRoleId" = $1
-            """,
-            assignment["id"]
-        )
-
-        permissions = [
-            FeaturePermissionItem(
-                feature=fp["feature"],
-                can_edit=fp["can_edit"],
-                can_view=fp["can_view"]
-            )
-            for fp in feature_perms
-        ]
+        permissions = await _grant_feature_items(conn, assignment["role"], assignment["id"])
 
         result.append(UserInstanceAssignment(
             id=assignment["id"],
@@ -307,7 +319,7 @@ async def get_user_assignments(request: Request, user_id: str, conn: asyncpg.Con
     return result
 
 
-@router.post("/users", response_model=UserDetail)
+@router.post("/users", response_model=UserDetail, dependencies=[Depends(require_browser_login)])
 async def create_user(request: Request, body: CreateUserRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Create a new user by calling Better Auth's internal API.
@@ -397,15 +409,16 @@ async def create_user(request: Request, body: CreateUserRequest, conn: asyncpg.C
     return UserDetail(**dict(user))
 
 
-@router.put("/users/{user_id}", response_model=UserDetail)
+@router.put("/users/{user_id}", response_model=UserDetail, dependencies=[Depends(require_browser_login)])
 async def update_user(request: Request, user_id: str, body: UpdateUserRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
-    """
-    Update a user.
-
-    Note: Password updates are not currently supported through this endpoint.
-    Use the password reset flow for changing user passwords.
-    """
+    """Update a user's name, email or site role."""
     await require_super_admin(request)
+
+    if (body.model_extra or {}).get("password") is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Password updates not supported. Please use the password reset flow."
+        )
 
     # Check if user exists
     existing = await conn.fetchval("SELECT id FROM users WHERE id = $1", user_id)
@@ -421,23 +434,25 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
     params = []
     param_count = 1
 
-    if body.name is not None:
+    if "name" in body.model_fields_set:
         updates.append(f'name = ${param_count}')
         params.append(body.name)
         param_count += 1
 
     if body.email is not None:
+        # Better Auth stores and looks up emails in lower case: one saved with capitals could not sign in.
+        email = body.email.lower()
         # Check if new email already exists
         email_exists = await conn.fetchval(
-            "SELECT id FROM users WHERE email = $1 AND id != $2",
-            body.email,
+            "SELECT id FROM users WHERE lower(email) = $1 AND id != $2 LIMIT 1",
+            email,
             user_id
         )
         if email_exists:
             raise HTTPException(status_code=400, detail="Email already exists")
 
         updates.append(f'email = ${param_count}')
-        params.append(body.email)
+        params.append(email)
         param_count += 1
 
     if body.site_role is not None:
@@ -445,18 +460,18 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
         params.append(body.site_role)
         param_count += 1
 
-    if body.password is not None:
-        # Password updates not supported - require password reset flow
-        raise HTTPException(
-            status_code=400,
-            detail="Password updates not supported. Please use the password reset flow."
-        )
-
     if updates:
         updates.append(f'"updatedAt" = NOW()')
         params.append(user_id)
         query = f"UPDATE users SET {', '.join(updates)} WHERE id = ${param_count}"
-        await conn.execute(query, *params)
+        try:
+            await conn.execute(query, *params)
+        except asyncpg.UniqueViolationError:
+            # Another save took the email after the check above.
+            raise HTTPException(status_code=400, detail="Email already exists")
+        if body.email is not None:
+            # The address this user left may have been another user's in other capitals.
+            lower_case_emails_once_committed(request)
 
     # Fetch updated user
     user = await conn.fetchrow(
@@ -468,11 +483,14 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
         """,
         user_id
     )
+    if not user:
+        # Deleted by another request after the check at the top.
+        raise HTTPException(status_code=404, detail="User not found")
 
     return UserDetail(**dict(user))
 
 
-@router.delete("/users/{user_id}", response_model=SuccessResponse)
+@router.delete("/users/{user_id}", response_model=SuccessResponse, dependencies=[Depends(require_browser_login)])
 async def delete_user(request: Request, user_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Delete a user."""
     await require_super_admin(request)
@@ -490,6 +508,8 @@ async def delete_user(request: Request, user_id: str, conn: asyncpg.Connection =
 
     # Delete user (cascades to sessions, accounts, user_instance_roles, etc.)
     await conn.execute("DELETE FROM users WHERE id = $1", user_id)
+    # The deleted user may have been the only other one with an address in other capitals.
+    lower_case_emails_once_committed(request)
 
     return SuccessResponse(success=True, message="User deleted successfully")
 
@@ -498,7 +518,7 @@ async def delete_user(request: Request, user_id: str, conn: asyncpg.Connection =
 # Assignment Endpoints
 # ============================================================================
 
-@router.post("/assignments", response_model=AssignmentResponse)
+@router.post("/assignments", response_model=AssignmentResponse, dependencies=[Depends(require_browser_login)])
 async def assign_user_to_instances(request: Request, body: AssignUserRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Assign a user to instance(s) with a role and optional feature permissions."""
     await require_super_admin(request)
@@ -508,6 +528,8 @@ async def assign_user_to_instances(request: Request, body: AssignUserRequest, co
     # Validate role
     if body.role not in ["ADMIN", "OPERATOR", "VIEWER"]:
         raise HTTPException(status_code=400, detail="role must be ADMIN, OPERATOR, or VIEWER")
+    if read_only_grant_refuses(body.role, (perm.can_edit for perm in body.feature_permissions or [])):
+        raise HTTPException(status_code=400, detail=f"A {body.role} grant is read-only: none of its features can have can_edit set")
 
     # Verify user exists
     user_exists = await conn.fetchval("SELECT id FROM users WHERE id = $1", body.user_id)
@@ -597,7 +619,7 @@ async def assign_user_to_instances(request: Request, body: AssignUserRequest, co
     )
 
 
-@router.delete("/assignments/{assignment_id}", response_model=SuccessResponse)
+@router.delete("/assignments/{assignment_id}", response_model=SuccessResponse, dependencies=[Depends(require_browser_login)])
 async def remove_assignment(request: Request, assignment_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Remove a user's access to an instance."""
     await require_super_admin(request)
@@ -629,7 +651,7 @@ async def remove_assignment(request: Request, assignment_id: str, conn: asyncpg.
     return SuccessResponse(success=True, message="Assignment removed successfully")
 
 
-@router.get("/instances/{instance_id}/users", response_model=List[InstanceUserListItem])
+@router.get("/instances/{instance_id}/users", response_model=List[InstanceUserListItem], dependencies=[Depends(reject_limited_token)])
 async def get_instance_users(request: Request, instance_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Get all users with access to a specific instance."""
     await require_super_admin(request)
@@ -639,96 +661,62 @@ async def get_instance_users(request: Request, instance_id: str, conn: asyncpg.C
     if not instance_exists:
         raise HTTPException(status_code=404, detail="Instance not found")
 
-    # Get users with access and their instance roles
-    # Include per-instance grants, whole-site grants, and implicit site admins.
-    # The ordering matches the runtime permission resolver: the highest role wins.
-    users_data = await conn.fetch(
+    # Every grant that reaches the instance (its own and its site's) and every site administrator.
+    # A user's grants are merged below the way the permission resolver merges them.
+    grants = await conn.fetch(
         """
-        WITH matching_access AS (
-            SELECT
-                u.id as user_id,
-                u.name as user_name,
-                u.email as user_email,
-                uir.role as instance_role,
-                uir.id as assignment_id,
-                false as is_site_admin
-            FROM users u
-            JOIN user_instance_roles uir ON u.id = uir."userId"
-            JOIN instances i ON i.id = $1
-            WHERE uir."instanceId" = i.id
-               OR uir."siteId" = i."siteId"
+        SELECT
+            u.id as user_id,
+            u.name as user_name,
+            u.email as user_email,
+            uir.role as instance_role,
+            uir.id as assignment_id
+        FROM users u
+        JOIN user_instance_roles uir ON u.id = uir."userId"
+        JOIN instances i ON i.id = $1
+        WHERE uir."instanceId" = i.id
+           OR uir."siteId" = i."siteId"
 
-            UNION ALL
+        UNION ALL
 
-            SELECT
-                u.id as user_id,
-                u.name as user_name,
-                u.email as user_email,
-                'ADMIN' as instance_role,
-                NULL as assignment_id,
-                true as is_site_admin
-            FROM users u
-            WHERE u.role = 'ADMIN'
-        ),
-        effective_access AS (
-            SELECT DISTINCT ON (user_id)
-                user_id,
-                user_name,
-                user_email,
-                instance_role,
-                assignment_id
-            FROM matching_access
-            ORDER BY
-                user_id,
-                CASE instance_role
-                    WHEN 'ADMIN' THEN 3
-                    WHEN 'OPERATOR' THEN 2
-                    WHEN 'VIEWER' THEN 1
-                    ELSE 0
-                END DESC,
-                is_site_admin DESC
-        )
-        SELECT user_id, user_name, user_email,
-               instance_role, assignment_id
-        FROM effective_access
+        SELECT
+            u.id as user_id,
+            u.name as user_name,
+            u.email as user_email,
+            'ADMIN' as instance_role,
+            NULL as assignment_id
+        FROM users u
+        WHERE u.role = 'ADMIN'
+
         ORDER BY user_name NULLS LAST, user_email
         """,
         instance_id
     )
 
-    result = []
-    for user in users_data:
-        role = user["instance_role"]
-        feature_permissions = None
+    # Per user: the highest role, and each feature at the most any of the grants holds it at.
+    users: Dict[str, dict] = {}
+    for grant in grants:
+        role = grant["instance_role"]
+        user = users.setdefault(grant["user_id"], {
+            "user_name": grant["user_name"], "user_email": grant["user_email"], "role": role, "features": {},
+        })
+        user["role"] = highest_grant_role([user["role"], role])
+        if role == "ADMIN":
+            continue
+        for item in await _grant_feature_items(conn, role, grant["assignment_id"]):
+            held = user["features"].setdefault(item.feature, item)
+            held.can_edit = held.can_edit or item.can_edit
+            held.can_view = held.can_view or item.can_view
 
-        # For OPERATOR/VIEWER roles, fetch feature permissions
-        if role in ["OPERATOR", "VIEWER"]:
-            perms_data = await conn.fetch(
-                """
-                SELECT feature, "canEdit" as can_edit, "canView" as can_view
-                FROM user_feature_permissions
-                WHERE "userInstanceRoleId" = $1
-                ORDER BY feature
-                """,
-                user["assignment_id"]
-            )
-
-            if perms_data:
-                feature_permissions = [
-                    FeaturePermissionItem(
-                        feature=perm["feature"],
-                        can_edit=perm["can_edit"],
-                        can_view=perm["can_view"]
-                    )
-                    for perm in perms_data
-                ]
-
-        result.append(InstanceUserListItem(
-            user_id=user["user_id"],
+    return [
+        InstanceUserListItem(
+            user_id=user_id,
             user_name=user["user_name"],
             user_email=user["user_email"],
-            role=role,
-            feature_permissions=feature_permissions
-        ))
-
-    return result
+            role=user["role"],
+            # An ADMIN holds every feature and lists none.
+            feature_permissions=None if user["role"] == "ADMIN" or not user["features"]
+            else sorted(user["features"].values(), key=lambda item: item.feature),
+        )
+        for user_id, user in users.items()
+    ]

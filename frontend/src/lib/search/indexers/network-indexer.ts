@@ -1,9 +1,15 @@
+import { apiClient } from "@/lib/api/client";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import { dhcpServerService } from "@/lib/api/dhcp-server";
 import { natService } from "@/lib/api/nat";
 import { vrfService } from "@/lib/api/vrf";
+import { ALL_VPP_SUB_TYPES, VPP_NAME_PATTERNS } from "@/lib/api/vpp-save-ops";
+import { INTERFACE_TYPE_FEATURES, type InterfaceType } from "@/lib/interface-types";
+import { pageFeatures } from "@/lib/page-features";
+import { VLAN_LEVELS, VLAN_PARENTS } from "@/lib/query-tabs";
 import { Network, Layers } from "lucide-react";
 import { buildHref, buildLocalized, createSearchResult, safeIndex } from "../utils";
 import type { SearchIndexer, SearchResult } from "../types";
@@ -26,14 +32,50 @@ const VRF_TABS = [
   { id: "dhcpv6", label: "DHCPv6 Server" },
 ] as const;
 
+/** The features that open a screen which lists interfaces (interfaceScreen). */
+const INTERFACE_SCREENS = [...pageFeatures(FeatureGroup.INTERFACES), FeatureGroup.OPENVPN, FeatureGroup.VRF];
+
+/**
+ * The screen that lists an interface. The all-interfaces answer types a VLAN by its level (`vif`):
+ * the ones on ethernet and bonding are under VLAN, by parent and level; one on another type is in
+ * that type's own list. It types every VPP interface `vpp`; the page lists those by the kind their
+ * name gives. OpenVPN and VRF have pages of their own. A type without a list opens the page as it is.
+ */
+function interfaceScreen(
+  name: string,
+  type: string,
+  typeOf: ReadonlyMap<string, string>
+): { href: string; openedBy: SearchResult["openedBy"] } {
+  const level = VLAN_LEVELS.find((known) => known === type);
+  const parent = name.split(".")[0];
+  const listed = level ? typeOf.get(parent) : type;
+  if (listed === "openvpn") return { href: "/vpn/openvpn", openedBy: [[FeatureGroup.OPENVPN]] };
+  if (listed === "vrf") return { href: buildHref("/network/vrf", { vrf: name }), openedBy: [[FeatureGroup.VRF]] };
+  const vlanParent = level && VLAN_PARENTS.find((known) => known === listed);
+  if (vlanParent) {
+    return {
+      href: buildHref("/network/interfaces", { type: "vlan", vlanParent, vlanSubTab: level }),
+      openedBy: [INTERFACE_TYPE_FEATURES[vlanParent]],
+    };
+  }
+  const vppSubTab = listed === "vpp" && ALL_VPP_SUB_TYPES.find((kind) => VPP_NAME_PATTERNS[kind].test(parent));
+  if (vppSubTab) return { href: buildHref("/network/interfaces", { type: "vpp", vppSubTab }), openedBy: [INTERFACE_TYPE_FEATURES.vpp] };
+  if (listed && Object.hasOwn(INTERFACE_TYPE_FEATURES, listed)) {
+    return { href: buildHref("/network/interfaces", { type: listed }), openedBy: [INTERFACE_TYPE_FEATURES[listed as InterfaceType]] };
+  }
+  return { href: "/network/interfaces", openedBy: [pageFeatures(FeatureGroup.INTERFACES)] };
+}
+
 function indexInterfaces(
-  ethConfig: Awaited<ReturnType<typeof ethernetService.getConfig>>,
+  ethConfig: Pick<Awaited<ReturnType<typeof ethernetService.getConfig>>, "interfaces">,
   allIfaces: Awaited<ReturnType<typeof showService.getAllInterfaces>>,
   i18n: SearchI18n
 ): SearchResult[] {
   const results: SearchResult[] = [];
   const seen = new Set<string>();
   const iface = i18n.label("Interface");
+  const typeOf = new Map(allIfaces.interfaces.map((entry) => [entry.name, entry.type]));
+  ethConfig.interfaces.forEach((eth) => typeOf.set(eth.name, eth.type));
 
   const addIface = (name: string, type: string, description?: string, addresses?: string[]) => {
     if (seen.has(name)) return;
@@ -53,7 +95,7 @@ function indexInterfaces(
         kind: "interface",
         feature: FEATURE_NETWORK,
         subcategory: i18n.nav("Interfaces"),
-        href: buildHref("/network/interfaces", { type: type.toLowerCase() }),
+        ...interfaceScreen(name, type, typeOf),
         icon: Network,
         keywords: [name, type, description ?? "", i18n.label("interface"), "ethernet", "vlan"],
         data: { name, type, description },
@@ -146,8 +188,8 @@ function indexDhcp(config: Awaited<ReturnType<typeof dhcpServerService.getConfig
         }),
         kind: "dhcp-subnet",
         feature: FEATURE_SERVICE,
-        subcategory: `DHCP · ${l("Servers")}`,
-        href: buildHref("/service/dhcp-server", { section: "servers" }),
+        subcategory: `DHCP · ${l("Subnets")}`,
+        href: buildHref("/service/dhcp-server", { section: "subnets" }),
         icon: Network,
         keywords: ["dhcp", l("server"), l("shared network"), network.name],
         data: network,
@@ -162,14 +204,14 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
   const results: SearchResult[] = [];
 
   const addNatRule = (
-    rule: { rule_number: number; description?: string | null },
+    rule: { rule_number: string; description?: string | null },
     kind: "nat-source" | "nat-destination" | "nat-static",
     englishLabel: string,
     typeParam: string,
     extra: string
   ) => {
     const label = i18n.label(englishLabel);
-    const number = String(rule.rule_number);
+    const number = rule.rule_number;
     results.push(
       createSearchResult({
         id: `nat-${typeParam}-${rule.rule_number}`,
@@ -193,12 +235,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
   });
 
   config.destination_rules?.forEach((rule) => {
-    const iface =
-      typeof rule.inbound_interface === "string"
-        ? rule.inbound_interface
-        : rule.inbound_interface
-          ? Object.values(rule.inbound_interface).join(", ")
-          : "";
+    const iface = rule.inbound_interface ? Object.values(rule.inbound_interface).join(", ") : "";
     addNatRule(rule, "nat-destination", "Destination NAT", "destination", iface);
   });
 
@@ -221,7 +258,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
           kind: "nat-cgnat",
           feature: FEATURE_NETWORK,
           subcategory: "NAT · CGNAT",
-          href: buildHref("/network/nat", { type: "cgnat" }),
+          href: buildHref("/network/nat", { type: "cgnat", tab: "pools" }),
           icon: Network,
           keywords: ["cgnat", "carrier", pool.name],
           data: pool,
@@ -238,7 +275,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
           kind: "nat-cgnat",
           feature: FEATURE_NETWORK,
           subcategory: "NAT · CGNAT",
-          href: buildHref("/network/nat", { type: "cgnat" }),
+          href: buildHref("/network/nat", { type: "cgnat", tab: "pools" }),
           icon: Network,
           keywords: ["cgnat", "internal", pool.name],
           data: pool,
@@ -246,7 +283,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
       );
     }
     for (const rule of config.cgnat.rules) {
-      const number = String(rule.rule_number);
+      const number = rule.rule_number;
       results.push(
         createSearchResult({
           id: `nat-cgnat-rule-${rule.rule_number}`,
@@ -256,7 +293,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
           kind: "nat-cgnat",
           feature: FEATURE_NETWORK,
           subcategory: "NAT · CGNAT",
-          href: buildHref("/network/nat", { type: "cgnat" }),
+          href: buildHref("/network/nat", { type: "cgnat", tab: "rules" }),
           icon: Network,
           keywords: ["cgnat", number, rule.source_pool ?? "", rule.translation_pool ?? ""],
           data: rule,
@@ -285,7 +322,7 @@ function indexVrf(config: Awaited<ReturnType<typeof vrfService.getConfig>>, i18n
         kind: "vrf-instance",
         feature: FEATURE_VRF,
         subcategory: `VRF · ${i18n.label("Instances")}`,
-        href: buildHref("/network/vrf", { tab: "instances", vrf: inst.name }),
+        href: buildHref("/network/vrf", { vrf: inst.name }),
         icon: Layers,
         keywords: ["vrf", inst.name, inst.description ?? ""],
         data: inst,
@@ -317,26 +354,29 @@ function indexVrf(config: Awaited<ReturnType<typeof vrfService.getConfig>>, i18n
 
 export const networkIndexer: SearchIndexer = {
   id: "network",
-  index: async (i18n) => {
+  index: async (i18n, canRead) => {
     const [interfaces, dhcp, nat, vrf] = await Promise.all([
-      safeIndex("interfaces", async () => {
-        const ethConfig = await ethernetService.getConfig();
-        const allIfaces = await showService.getAllInterfaces();
+      // The list of names opens with any grant; the ethernet config adds descriptions and addresses.
+      safeIndex("interfaces", INTERFACE_SCREENS.some(canRead), async () => {
+        const [ethConfig, allIfaces] = await Promise.all([
+          canRead(FeatureGroup.ETHERNET) ? apiClient.whenFree(() => ethernetService.getConfig()) : { interfaces: [] },
+          apiClient.whenFree(() => showService.getAllInterfaces()),
+        ]);
         return buildLocalized(i18n, (l) => indexInterfaces(ethConfig, allIfaces, l));
       }),
 
-      safeIndex("dhcp", async () => {
-        const config = await dhcpServerService.getConfig();
+      safeIndex("dhcp", canRead(FeatureGroup.DHCP), async () => {
+        const config = await apiClient.whenFree(() => dhcpServerService.getConfig());
         return buildLocalized(i18n, (l) => indexDhcp(config, l));
       }),
 
-      safeIndex("nat", async () => {
-        const config = await natService.getConfig();
+      safeIndex("nat", canRead(FeatureGroup.NAT), async () => {
+        const config = await apiClient.whenFree(() => natService.getConfig());
         return buildLocalized(i18n, (l) => indexNat(config, l));
       }),
 
-      safeIndex("vrf", async () => {
-        const config = await vrfService.getConfig();
+      safeIndex("vrf", canRead(FeatureGroup.VRF), async () => {
+        const config = await apiClient.whenFree(() => vrfService.getConfig());
         return buildLocalized(i18n, (l) => indexVrf(config, l));
       }),
     ]);

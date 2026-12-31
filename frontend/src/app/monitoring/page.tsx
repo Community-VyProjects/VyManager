@@ -7,9 +7,15 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -23,7 +29,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   Activity,
   AlertCircle,
-  Loader2,
   Play,
   SlidersHorizontal,
   Square,
@@ -36,7 +41,13 @@ import { TrafficTable } from "@/components/monitoring/TrafficTable";
 import { LogTable } from "@/components/monitoring/LogTable";
 import { FilterBuilderModal } from "@/components/monitoring/FilterBuilderModal";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
+import { answeredMessage } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
+import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
+
+/** What the backend takes as `lines` (LINES_PATTERN in monitoring_commands.py), and its default for none. */
+const LOG_LINES_RANGE: NumberRange = { min: 1, max: 99999 };
+const LOG_LINES_DEFAULT = "50";
 
 // Commands that use the parsed table views
 const TABLE_COMMANDS = {
@@ -56,16 +67,20 @@ function getTableView(command: string): TableView | null {
   return TABLE_COMMANDS[command as keyof typeof TABLE_COMMANDS] ?? null;
 }
 
-function MonitoringPageInner() {
+function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("monitoring");
+  const tc = useTranslations("common");
   const searchParams = useSearchParams();
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [sshStatus, setSSHStatus] = useState<MonitoringStatus | null>(null);
   const [commands, setCommands] = useState<MonitoringCommand[]>([]);
   const [selectedCommand, setSelectedCommand] = useState<string>("");
-  const [logLines, setLogLines] = useState("50");
+  const [logLines, setLogLines] = useState(LOG_LINES_DEFAULT);
+  const [linesError, setLinesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Counts the asks: a retry after a failed first load runs the load again.
+  const [attempt, setAttempt] = useState(0);
 
   // monitor_traffic specific capture params
   const [captureIface, setCaptureIface] = useState("");
@@ -89,11 +104,13 @@ function MonitoringPageInner() {
 
   // Load page data
   useEffect(() => {
+    let stale = false;
     const load = async () => {
       try {
         setLoading(true);
         setLoadError(null);
         const currentSession = await sessionService.getCurrentSession();
+        if (stale) return;
         setSession(currentSession);
         if (!currentSession) return;
 
@@ -101,27 +118,31 @@ function MonitoringPageInner() {
           monitoringService.getMonitoringStatus(),
           monitoringService.getCommands(),
         ]);
+        if (stale) return;
         setSSHStatus(statusData);
         setCommands(commandsData.commands);
         if (commandsData.commands.length > 0) {
           setSelectedCommand(commandsData.commands[0].name);
         }
       } catch (err: unknown) {
-        const message =
-          err instanceof Error ? err.message : t("page.loadFailed");
-        setLoadError(message);
+        if (!stale) setLoadError(answeredMessage(err, t("page.loadFailed")));
       } finally {
-        setLoading(false);
+        if (!stale) setLoading(false);
       }
     };
     load();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
-  }, []);
+    return () => {
+      stale = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount and on a retry; a language switch re-renders via router.refresh()
+  }, [attempt]);
 
   const startSession = (command: string, params: Record<string, string>) => {
     setSessionKey((k) => k + 1);
     setActiveCommand(command);
     setActiveParams(params);
+    // The tables start over: the last run's lines are not this one's.
+    clear();
     start(command, params);
   };
 
@@ -138,7 +159,12 @@ function MonitoringPageInner() {
       if (captureFilter.trim()) params.filter = captureFilter.trim();
       startSession("monitor_traffic", params);
     } else if (selectedCommand === "show_log_tail") {
-      startSession("show_log_tail", { lines: logLines || "50" });
+      const lines = wholeText(logLines);
+      if (!inRange(lines, LOG_LINES_RANGE)) {
+        setLinesError(tc("rangeError", { field: t("page.lines"), ...LOG_LINES_RANGE }));
+        return;
+      }
+      startSession("show_log_tail", { lines: lines || LOG_LINES_DEFAULT });
     } else {
       startSession(selectedCommand, {});
     }
@@ -166,7 +192,6 @@ function MonitoringPageInner() {
     }
   }, [commands, searchParams]);
 
-  const currentCommandDef = commands.find((c) => c.name === selectedCommand);
   const tableView = activeCommand ? getTableView(activeCommand) : null;
 
   // Status label
@@ -185,6 +210,22 @@ function MonitoringPageInner() {
     !selectedCommand ||
     (selectedCommand === "monitor_traffic" && !captureIface);
 
+  if (loading) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={loadError} onRetry={() => setAttempt((count) => count + 1)} />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="p-6 space-y-4">
@@ -194,7 +235,10 @@ function MonitoringPageInner() {
             <Activity className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">{t("page.title")}</h1>
+            <h1 className="text-2xl font-bold flex flex-wrap items-center gap-2">
+              {t("page.title")}
+              {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
+            </h1>
             <p className="text-sm text-muted-foreground">
               {t("page.subtitle")}
             </p>
@@ -206,22 +250,8 @@ function MonitoringPageInner() {
           )}
         </div>
 
-        {/* Loading / Error / No Session states */}
-        {loading ? (
-          <div className="flex items-center justify-center h-64">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        ) : loadError ? (
-          <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="text-sm font-medium text-destructive">{t("page.error")}</p>
-                <p className="text-sm text-destructive/80">{loadError}</p>
-              </div>
-            </div>
-          </div>
-        ) : !session ? (
+        {/* No Session states */}
+        {!session ? (
           <Card>
             <CardContent className="py-12 text-center space-y-2">
               <AlertCircle className="h-8 w-8 text-muted-foreground mx-auto" />
@@ -233,7 +263,7 @@ function MonitoringPageInner() {
           </Card>
         ) : !sshStatus?.configured ? (
           <SSHNotConfigured />
-        ) : (
+        ) : hasWrite && (
           <>
             {/* Command Controls */}
             <Card>
@@ -247,6 +277,7 @@ function MonitoringPageInner() {
                       onValueChange={(v) => {
                         setSelectedCommand(v);
                         setIfaceError(false);
+                        setLinesError(null);
                       }}
                       disabled={isRunning}
                     >
@@ -256,7 +287,7 @@ function MonitoringPageInner() {
                       <SelectContent>
                         {commands.map((cmd) => (
                           <SelectItem key={cmd.name} value={cmd.name}>
-                            {cmd.description}
+                            {t(`commands.${cmd.name}`)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -264,29 +295,21 @@ function MonitoringPageInner() {
 
                     {/* Inline param for show_log_tail */}
                     {selectedCommand === "show_log_tail" && !isRunning && (
-                      <div className="flex items-center gap-2">
-                        <Label className="text-sm text-muted-foreground whitespace-nowrap">
-                          {t("page.lines")}
-                        </Label>
-                        <Input
-                          type="number"
-                          value={logLines}
-                          onChange={(e) => setLogLines(e.target.value)}
-                          className="w-20 h-9"
-                          min="1"
-                          max="9999"
-                        />
-                      </div>
+                      <NumberField
+                        id="monitoring-log-lines"
+                        className="flex items-center gap-2"
+                        labelClassName="text-sm text-muted-foreground whitespace-nowrap"
+                        inputClassName="w-20 h-9"
+                        label={t("page.lines")}
+                        value={logLines}
+                        onChange={(value) => {
+                          setLogLines(value);
+                          setLinesError(null);
+                        }}
+                        range={LOG_LINES_RANGE}
+                        placeholder={LOG_LINES_DEFAULT}
+                      />
                     )}
-
-                    {/* Command description */}
-                    {currentCommandDef &&
-                      !isRunning &&
-                      selectedCommand !== "monitor_traffic" && (
-                        <p className="text-xs text-muted-foreground hidden sm:block">
-                          {currentCommandDef.description}
-                        </p>
-                      )}
                   </div>
 
                   {/* Start / Stop */}
@@ -311,17 +334,12 @@ function MonitoringPageInner() {
                     </Button>
                   )}
 
-                  {/* Live status indicator */}
-                  {(isRunning || statusLabel) && (
+                  {isRunning && (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <div
                         className={cn(
-                          "h-2 w-2 rounded-full",
-                          isRunning && status === "running"
-                            ? "bg-green-500 animate-pulse"
-                            : isRunning
-                            ? "bg-yellow-500 animate-pulse"
-                            : "bg-gray-400"
+                          "h-2 w-2 rounded-full animate-pulse",
+                          status === "running" ? "bg-green-500" : "bg-yellow-500"
                         )}
                       />
                       <span>{statusLabel}</span>
@@ -330,12 +348,13 @@ function MonitoringPageInner() {
                           — {statusMessage}
                         </span>
                       )}
-                      {error && (
-                        <span className="text-destructive">— {error}</span>
-                      )}
                     </div>
                   )}
                 </div>
+
+                {/* Why a run failed */}
+                <FormErrorLine message={error} />
+                <FormErrorLine message={linesError} />
 
                 {/* Row 2: monitor_traffic — interface + filter bar */}
                 {selectedCommand === "monitor_traffic" && (
@@ -368,7 +387,7 @@ function MonitoringPageInner() {
                     {/* Filter bar */}
                     <div className="flex-1 min-w-[200px] space-y-1.5">
                       <Label className="text-xs text-muted-foreground">
-                        {t("page.filterExpression")}
+                        {t("filter.filterExpression")}
                         <span className="ml-1 text-muted-foreground/60 font-normal">
                           {t("page.filterHint")}
                         </span>
@@ -400,7 +419,7 @@ function MonitoringPageInner() {
                             onClick={() => setFilterBuilderOpen(true)}
                           >
                             <SlidersHorizontal className="h-3.5 w-3.5" />
-                            {t("page.buildFilter")}
+                            {t("filter.title")}
                           </Button>
                         )}
                       </div>
@@ -453,6 +472,15 @@ function MonitoringPageInner() {
         onApply={(bpf) => setCaptureFilter(bpf)}
       />
     </AppLayout>
+  );
+}
+
+function MonitoringPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.MONITORING} page={navTitle("Monitoring")}>
+      {({ hasWrite }) => <MonitoringScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

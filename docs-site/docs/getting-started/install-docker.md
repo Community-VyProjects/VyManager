@@ -13,17 +13,25 @@ This is the standard way to run VyManager. It uses the prebuilt images from GitH
 
 Enable the HTTP API on your VyOS routers first. See [Enabling the VyOS HTTP API](vyos-http-api).
 
+If VyManager will reach its routers over the internet, read [Reaching routers from a hosted VyManager](../operations/hosted-router-access) before you add them.
+
 To run VyManager on the router (appliance mode), see [On-box VyOS install](install-vyos) instead of Compose.
 
-## Option A: interactive installer
+## Option A: installer
 
-The repository ships an installer script that installs Docker if needed, asks for your URL and ports, generates secrets, writes `/opt/vymanager/docker-compose.yml` and `/opt/vymanager/.env`, and starts the stack:
+The repository ships an installer script that installs Docker if needed, generates secrets, writes `/opt/vymanager/docker-compose.yml` and `/opt/vymanager/.env`, and starts the stack:
 
 ```bash
-sudo bash install.sh
+sudo bash install.sh --defaults
 ```
 
-Run it as root from a clone or download of the repository. After it finishes, open the application URL you entered and continue with [First run](first-run).
+Run it as root from a clone or download of the repository. With `--defaults` the frontend is on port 3000, the backend on 8000, the database user is `vymanager`, and the application URL is `http://<host address>:3000`, where the host address is the one this host reaches other networks from. It asks for the URL when it cannot detect that address, and for nothing else.
+
+Leave the flag off to be asked for the URL, both ports, the database user, and whether to generate the secrets. Do that when the URL is a hostname or behind a reverse proxy.
+
+After it finishes, open the application URL it printed and continue with [First run](first-run).
+
+The script stops when `/opt/vymanager/.env` already exists: a second run would replace the secrets the database and the stored SSH keys were made with. To update an install, see [Upgrades](../operations/upgrades).
 
 ## Option B: manual compose setup
 
@@ -183,7 +191,7 @@ cp /path/to/my-ca.crt ./certs/
 docker compose restart backend
 ```
 
-The backend entrypoint imports every PEM-encoded `.crt` file from that directory on startup and points Python's HTTP clients at the system trust store. Files must start with `-----BEGIN CERTIFICATE-----`.
+The backend entrypoint reads every PEM-encoded `.crt` file from that directory on startup, appends them to a copy of the system CA bundle, and points Python's HTTP clients at that copy. Files must start with `-----BEGIN CERTIFICATE-----` and be readable by the container user (uid 1000): `chmod 755 certs && chmod 644 certs/*.crt`.
 
 ## Managing the deployment
 

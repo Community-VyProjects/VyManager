@@ -12,11 +12,13 @@ import { systemSettingsService } from "@/lib/api/system-settings";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Badge } from "@/components/ui/badge";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Check, CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Loader2, XCircle } from "lucide-react";
 import {
   containerService,
   type ContainerInstance,
@@ -29,12 +31,20 @@ import {
   networkNameProblem,
   networkProblem,
 } from "@/lib/api/container-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import type { WizardProps } from "@/lib/apps-catalog";
 import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalog-i18n";
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
-import { SECTION_LABEL_KEYS } from "./container-form";
+import {
+  appFieldValues,
+  appNumberProblem,
+  appNumberRange,
+  publishedPortsNoteKey,
+} from "./container-form";
+import { caughtMessage, throwIfFailed } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useContainerProblemText, useNetworkProblemText } from "./useContainerProblemText";
+import { OptionalText } from "@/components/ui/optional-text";
 
 type NetworkMode = "host" | "existing" | "new";
 type TaskStatus = "pending" | "running" | "done" | "error";
@@ -93,6 +103,8 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
   const t = useTranslations("containerResources");
   const tm = useTranslations("containers");
   const tc = useTranslations("common");
+  const containerProblemText = useContainerProblemText();
+  const networkProblemText = useNetworkProblemText();
   const ic = useLocalizedInstallConfig(app);
   const appName = useAppsCatalogText().appName(app);
   const netCfg = ic.network;
@@ -175,25 +187,29 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
   const existingContainerNames = config.containers.map(c => c.name);
   const existingNetNames = config.networks.map(n => n.name);
   const showMac = !!netCfg?.allowMac && features.network_mac;
+  // The network the app's ports are published on: a bridge when new. Host mode sends no port at all.
+  const portsNetwork = networkMode === "new" ? { network_type: null } : config.networks.find((n) => n.name === existingNetwork);
+  const portsNoteKey = hasNetwork && networkMode !== "host"
+    ? publishedPortsNoteKey(false, portsNetwork, (ic.ports ?? []).length)
+    : null;
 
   // ── Validation ─────────────────────────────────────────────────────────────
 
   const step1Error = (): string | null => {
     const nameIssue = containerNameProblem(containerName, existingContainerNames);
-    if (nameIssue) return tm(`problems.${nameIssue.key}`, nameIssue.values);
+    if (nameIssue) return containerProblemText(nameIssue);
     for (const f of ic.fields ?? []) {
       if (f.required && !fieldValues[f.name]?.trim()) return t("wizard.fieldRequired", { label: f.label });
-      if (f.type === "number" && fieldValues[f.name] && isNaN(Number(fieldValues[f.name])))
-        return t("wizard.fieldNumber", { label: f.label });
     }
-    return null;
+    const badNumber = appNumberProblem(ic.fields ?? [], fieldValues, capabilities.ranges);
+    return badNumber && tc("rangeError", { field: badNumber.label, ...appNumberRange(badNumber, capabilities.ranges) });
   };
 
   const step2Error = (): string | null => {
     if (networkMode === "existing" && !existingNetwork) return t("wizard.selectNetwork");
     if (networkMode === "new") {
       const nameIssue = networkNameProblem(newNetName, existingNetNames);
-      if (nameIssue) return t(`networkProblems.${nameIssue.key}`, nameIssue.values);
+      if (nameIssue) return networkProblemText(nameIssue);
       if (!newNetPrefix.trim()) return t("wizard.subnetRequired");
     }
     return null;
@@ -208,7 +224,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
   // ── Deploy ─────────────────────────────────────────────────────────────────
 
   const name = containerName.trim();
-  const resolvedValues: Record<string, string> = { ...fieldValues, containerName: name };
+  const resolvedValues: Record<string, string> = { ...appFieldValues(ic.fields ?? [], fieldValues), containerName: name };
   const basePath = `/config/containers/${name}`;
 
   const buildNetwork = (): ContainerNetworkConfig => ({
@@ -311,17 +327,19 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     if (creatingNetwork) {
       const netIssue = networkProblem(null, net, {
         features,
+        ranges: capabilities.ranges,
         existingNames: existingNetNames,
         rules: capabilities,
         containers: config.containers,
       });
       if (netIssue) {
-        setDeployError(t(`networkProblems.${netIssue.key}`, netIssue.values));
+        setDeployError(networkProblemText(netIssue));
         return;
       }
     }
     const issue = containerProblem(null, draft, {
       features: capabilities.features,
+      ranges: capabilities.ranges,
       existingNames: existingContainerNames,
       networks: creatingNetwork ? [...config.networks, net] : config.networks,
       values: capabilities.values,
@@ -329,10 +347,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
       containers: config.containers,
     });
     if (issue) {
-      setDeployError(tm(`problems.${issue.key}`, {
-        ...issue.values,
-        section: issue.section ? tm(SECTION_LABEL_KEYS[issue.section]) : "",
-      }));
+      setDeployError(containerProblemText(issue));
       return;
     }
 
@@ -346,6 +361,17 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     const running = (i: number) => { cur = cur.map((t, j) => j === i ? { ...t, status: "running" as TaskStatus } : t); setTasks([...cur]); };
     const done    = (i: number) => { cur = cur.map((t, j) => j === i ? { ...t, status: "done"    as TaskStatus } : t); setTasks([...cur]); };
     const fail    = (i: number, err: string) => { cur = cur.map((t, j) => j === i ? { ...t, status: "error"   as TaskStatus, error: err } : t); setTasks([...cur]); };
+    /** One step's call: a failure marks its task with the reason and the deploy with `summary`. */
+    const attempt = async (call: () => Promise<unknown>, failed: string, summary: string) => {
+      try {
+        await call();
+        return true;
+      } catch (err: unknown) {
+        fail(idx, caughtMessage(err, failed));
+        setDeployError(summary);
+        return false;
+      }
+    };
 
     try {
       if (creatingNetwork) {
@@ -363,29 +389,17 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
         ...(ic.volumes ?? []).map(v => `${basePath}/${v.name}`),
         ...initFileDirs,
       ])];
-      const mkResult = await containerService.createContainerDirs(allDirs);
-      if (!mkResult.success) {
-        fail(idx, mkResult.error || t("wizard.createDirsFailed"));
-        setDeployError(t("wizard.dirCreationFailed"));
-        return;
-      }
+      const dirs = () => containerService.createContainerDirs(allDirs);
+      if (!(await attempt(dirs, t("wizard.createDirsFailed"), t("wizard.dirCreationFailed")))) return;
       if (resolvedInitFiles.length > 0) {
-        const touchResult = await containerService.touchContainerFiles(resolvedInitFiles);
-        if (!touchResult.success) {
-          fail(idx, touchResult.error || t("wizard.initFilesFailed"));
-          setDeployError(t("wizard.fileInitFailed"));
-          return;
-        }
+        const touch = () => containerService.touchContainerFiles(resolvedInitFiles);
+        if (!(await attempt(touch, t("wizard.initFilesFailed"), t("wizard.fileInitFailed")))) return;
       }
       done(idx++);
 
       running(idx);
-      const pullResult = await containerService.pullImage(app.dockerImage);
-      if (!pullResult.success) {
-        fail(idx, pullResult.error || t("wizard.pullFailed"));
-        setDeployError(t("wizard.pullFailedSeeAbove"));
-        return;
-      }
+      const pull = async () => throwIfFailed(await containerService.pullImage(app.dockerImage));
+      if (!(await attempt(pull, t("wizard.pullFailed"), t("wizard.pullFailedSeeAbove")))) return;
       done(idx++);
 
       running(idx);
@@ -394,7 +408,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
       done(idx++);
       setDeployed(true);
     } catch (err: unknown) {
-      const msg = (err as ApiError).message || t("wizard.unexpectedError");
+      const msg = caughtMessage(err, t("wizard.unexpectedError"));
       if (idx < cur.length) fail(idx, msg);
       setDeployError(msg);
     } finally {
@@ -455,10 +469,23 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
 
             {(ic.fields ?? []).map(f => (
               <div key={f.name} className="space-y-1.5">
-                <Label htmlFor={`wiz-field-${f.name}`}>
-                  {f.label}
-                  {f.required && <span className="text-destructive ml-1">*</span>}
-                </Label>
+                {f.type === "number" ? (
+                  <NumberField
+                    id={`wiz-field-${f.name}`}
+                    className="space-y-1.5"
+                    label={f.label}
+                    required={f.required}
+                    value={fieldValues[f.name] ?? ""}
+                    onChange={v => setFieldValues(prev => ({ ...prev, [f.name]: v }))}
+                    range={appNumberRange(f, capabilities.ranges)}
+                    placeholder={f.placeholder}
+                  />
+                ) : (
+                  <Label htmlFor={`wiz-field-${f.name}`}>
+                    {f.label}
+                    {f.required && <span className="text-destructive ml-1">*</span>}
+                  </Label>
+                )}
 
                 {f.type === "select" && (
                   <NamedListSelect
@@ -492,10 +519,9 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                   />
                 )}
 
-                {(f.type === "text" || f.type === "number") && (
+                {f.type === "text" && (
                   <Input
                     id={`wiz-field-${f.name}`}
-                    type={f.type}
                     value={fieldValues[f.name] ?? ""}
                     onChange={e => setFieldValues(prev => ({ ...prev, [f.name]: e.target.value }))}
                     placeholder={f.placeholder}
@@ -524,41 +550,45 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
         {/* ── Step 1: Network ── */}
         {hasNetwork && step === 1 && (
           <div className="space-y-3">
-            {availableModes.map(mode => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setNetworkMode(mode)}
-                className={cn(
-                  "w-full rounded-lg border p-3 text-left transition-colors",
-                  networkMode === mode
-                    ? "border-primary bg-primary/5"
-                    : "border-border hover:border-muted-foreground/50"
-                )}
-              >
-                <div className="flex items-center gap-2 mb-0.5">
-                  <div className={cn(
-                    "h-4 w-4 rounded-full border-2 flex items-center justify-center shrink-0",
-                    networkMode === mode ? "border-primary" : "border-muted-foreground/50"
-                  )}>
-                    {networkMode === mode && <div className="h-2 w-2 rounded-full bg-primary" />}
-                  </div>
-                  <span className="font-medium text-sm">
-                    {mode === "host"     && t("wizard.modeHost")}
-                    {mode === "existing" && t("wizard.modeExisting")}
-                    {mode === "new"      && t("wizard.modeNew")}
-                  </span>
-                  {mode === netCfg?.defaultMode && (
-                    <Badge variant="secondary" className="text-xs ml-auto">{t("wizard.recommended")}</Badge>
+            <RadioGroup
+              aria-label={t("wizard.network")}
+              value={networkMode}
+              onValueChange={(value) => {
+                const mode = availableModes.find((candidate) => candidate === value);
+                if (mode) setNetworkMode(mode);
+              }}
+              className="gap-3"
+            >
+              {availableModes.map(mode => (
+                <Label
+                  key={mode}
+                  htmlFor={`wiz-mode-${mode}`}
+                  className={cn(
+                    "block w-full cursor-pointer rounded-lg border p-3 font-normal transition-colors",
+                    networkMode === mode
+                      ? "border-primary bg-primary/5"
+                      : "border-border hover:border-muted-foreground/50"
                   )}
-                </div>
-                <p className="text-xs text-muted-foreground ml-6">
-                  {mode === "host"     && t("wizard.modeHostHelp")}
-                  {mode === "existing" && t("wizard.modeExistingHelp")}
-                  {mode === "new"      && t("wizard.modeNewHelp")}
-                </p>
-              </button>
-            ))}
+                >
+                  <span className="flex items-center gap-2 mb-0.5">
+                    <RadioGroupItem value={mode} id={`wiz-mode-${mode}`} />
+                    <span className="font-medium text-sm">
+                      {mode === "host"     && t("wizard.modeHost")}
+                      {mode === "existing" && t("wizard.modeExisting")}
+                      {mode === "new"      && t("wizard.modeNew")}
+                    </span>
+                    {mode === netCfg?.defaultMode && (
+                      <Badge variant="secondary" className="text-xs ml-auto">{t("wizard.recommended")}</Badge>
+                    )}
+                  </span>
+                  <span className="block text-xs text-muted-foreground ml-6">
+                    {mode === "host"     && t("wizard.modeHostHelp")}
+                    {mode === "existing" && t("wizard.modeExistingHelp")}
+                    {mode === "new"      && t("wizard.modeNewHelp")}
+                  </span>
+                </Label>
+              ))}
+            </RadioGroup>
 
             {networkMode === "existing" && (
               <div className="space-y-3 pt-1">
@@ -621,6 +651,8 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                 />
               </div>
             )}
+
+            {portsNoteKey && <p className="text-xs text-muted-foreground">{tm(portsNoteKey)}</p>}
           </div>
         )}
 
@@ -642,7 +674,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                   {(ic.fields ?? []).map(f => (
                     <div key={f.name} className="flex justify-between">
                       <span>{f.label}</span>
-                      <span className="font-mono text-foreground">{fieldValues[f.name] || "—"}</span>
+                      <span className="font-mono text-foreground">{resolvedValues[f.name] || "—"}</span>
                     </div>
                   ))}
                   {hasNetwork && (
@@ -678,19 +710,14 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
               </div>
             )}
 
-            {deployError && !deployed && (
-              <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-                <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive whitespace-pre-wrap">{deployError}</p>
-              </div>
-            )}
+            {deployError && !deployed && <FormErrorLine message={deployError} />}
           </div>
         )}
 
         {!isLastStep && err && (
-          <p className="mt-3 text-xs text-destructive flex items-center gap-1">
-            <AlertCircle className="h-3 w-3 shrink-0" />{err}
-          </p>
+          <div className="mt-3">
+            <FormErrorLine message={err} />
+          </div>
         )}
 
         </div>{/* end scrollable area */}
@@ -747,7 +774,7 @@ function IpMacFields({ allowStaticIp, showMac, macKeywords, netAddress, setNetAd
     <div className="grid gap-3 grid-cols-1">
       {allowStaticIp && (
         <div className="space-y-1.5">
-          <Label htmlFor="wiz-address">{t("wizard.ipAddress")} <span className="text-muted-foreground font-normal">{t("wizard.optionalSuffix")}</span></Label>
+          <Label htmlFor="wiz-address"><OptionalText label={t("wizard.ipAddress")} /></Label>
           <Input
             id="wiz-address"
             value={netAddress}
@@ -760,7 +787,7 @@ function IpMacFields({ allowStaticIp, showMac, macKeywords, netAddress, setNetAd
       {showMac && (
         <AttachmentMacSelect
           id="wiz-mac"
-          label={<>{t("wizard.macAddress")} <span className="text-muted-foreground font-normal">{t("wizard.optionalSuffix")}</span></>}
+          label={<OptionalText label={t("wizard.macAddress")} />}
           value={netMac}
           onChange={setNetMac}
           keywords={macKeywords}

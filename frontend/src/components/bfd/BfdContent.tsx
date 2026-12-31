@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { useTranslations } from "next-intl";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -25,163 +26,292 @@ import {
   FileSliders,
   Waypoints,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { usePermissions } from "@/hooks/usePermissions";
+import { caughtMessage } from "@/lib/api-error";
+import { FeatureGroup } from "@/lib/api/user-management";
 import {
   bfdService,
-  BfdConfig,
-  BfdCapabilities,
-  BfdPeer,
-  BfdProfile,
-  BfdPeerStatus,
+  type BfdConfig,
+  type BfdCapabilities,
+  type BfdPeer,
+  type BfdProfile,
+  type BfdPeerStatus,
 } from "@/lib/api/bfd";
+import {
+  bfdDeleteSubjectPresent,
+  bfdProfileUsers,
+  type BfdDeleteKind,
+  type BfdDeleteSubject,
+  type BfdPeerFields,
+  type BfdProfileFields,
+} from "@/lib/api/bfd-save-ops";
+import { Loads } from "@/lib/overlapping-reads";
+import { bfdDiagnosticKey, bfdDurationParts } from "./bfd-live";
 import { BfdPeerModal } from "./BfdPeerModal";
-import { DeleteBfdPeerModal } from "./DeleteBfdPeerModal";
 import { BfdProfileModal } from "./BfdProfileModal";
-import { DeleteBfdProfileModal } from "./DeleteBfdProfileModal";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { BFD_TABS } from "@/lib/query-tabs";
 
 export function BfdContent() {
   const t = useTranslations("bfd");
   const tc = useTranslations("common");
+  const locale = useLocale();
+  const { canWrite } = usePermissions();
+  const hasWritePermission = canWrite(FeatureGroup.BFD);
+
   const [config, setConfig] = useState<BfdConfig | null>(null);
   const [capabilities, setCapabilities] = useState<BfdCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  // A re-read after a save; the page stays mounted and every write control waits.
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState("peers");
+  const [activeTab, setActiveTab] = useLinkedSection(BFD_TABS, { of: { section: "bfd" } });
 
   // Live (operational) BFD sessions — includes dynamic peers from routing protocols
   const [liveSessions, setLiveSessions] = useState<BfdPeerStatus[]>([]);
-  const [liveLoading, setLiveLoading] = useState(false);
+  // True from mount: the first read starts in the mount effect.
+  const [liveLoading, setLiveLoading] = useState(true);
   const [liveError, setLiveError] = useState<string | null>(null);
 
-  // Peer modal state
+  // Modal state. The subject stays set after close so the dialog keeps its
+  // text while it animates out; modalKey remounts the modal on every open.
+  const [modalKey, setModalKey] = useState(0);
   const [peerModalOpen, setPeerModalOpen] = useState(false);
   const [editingPeer, setEditingPeer] = useState<BfdPeer | null>(null);
-  const [deletingPeer, setDeletingPeer] = useState<string | null>(null);
-
-  // Profile modal state
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<BfdProfile | null>(null);
-  const [deletingProfile, setDeletingProfile] = useState<string | null>(null);
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<BfdDeleteSubject | null>(null);
 
-  const loadData = useCallback(async (refresh = false) => {
+  // ==========================================================================
+  // Data loading
+  // ==========================================================================
+
+  const [configLoads] = useState(() => new Loads());
+  const fetchData = useCallback(async (refresh: boolean) => {
+    const overtaken = configLoads.begin();
     try {
-      setLoading(true);
-      setError(null);
       const [configData, capData] = await Promise.all([
         bfdService.getConfig(refresh),
         bfdService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capData);
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadConfigFailed"));
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadConfigFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [t]);
+  }, [t, configLoads]);
 
-  const loadLiveSessions = useCallback(async () => {
+  const [liveLoads] = useState(() => new Loads());
+  /** Reads the live sessions; the caller sets `liveLoading` first (the mount state already has it set). */
+  const fetchLiveSessions = useCallback(async () => {
+    const overtaken = liveLoads.begin();
     try {
-      setLiveLoading(true);
-      setLiveError(null);
       const status = await bfdService.getStatus();
+      if (overtaken()) return;
       setLiveSessions(status.peers);
+      setLiveError(null);
     } catch (err) {
-      setLiveError(err instanceof Error ? err.message : t("content.loadLiveFailed"));
+      if (!overtaken()) setLiveError(caughtMessage(err, t("content.loadLiveFailed")));
     } finally {
-      setLiveLoading(false);
+      if (!overtaken()) setLiveLoading(false);
     }
-  }, [t]);
+  }, [t, liveLoads]);
+
+  const loadLiveSessions = () => {
+    setLiveLoading(true);
+    void fetchLiveSessions();
+  };
 
   useEffect(() => {
-    loadData();
+    void fetchData(false);
+    void fetchLiveSessions();
+  }, [fetchData, fetchLiveSessions]);
+
+  const retry = () => {
+    setLoading(true);
+    void fetchData(true);
     loadLiveSessions();
-  }, [loadData, loadLiveSessions]);
+  };
 
-  // Stats
-  const peerCount = config?.peers.length ?? 0;
-  const profileCount = config?.profiles.length ?? 0;
+  const reload = () => {
+    setRefreshing(true);
+    return fetchData(true);
+  };
+
+  // ==========================================================================
+  // Derived data
+  // ==========================================================================
+
+  const peers = config?.peers ?? [];
+  const profiles = config?.profiles ?? [];
+  const peerCount = peers.length;
+  const profileCount = profiles.length;
   const liveCount = liveSessions.length;
-  const activePeers = config?.peers.filter((p) => !p.shutdown).length ?? 0;
-  const multihopPeers = config?.peers.filter((p) => p.multihop).length ?? 0;
+  const activePeers = peers.filter((p) => !p.shutdown).length;
+  const multihopPeers = peers.filter((p) => p.multihop).length;
+  const profileNames = profiles.map((p) => p.name);
+  const peersSupported = capabilities?.features.peers.supported ?? false;
+  const profilesSupported = capabilities?.features.profiles.supported ?? false;
+  const writeBusy = refreshing;
 
-  // ==========================================================================
-  // Peer handlers
-  // ==========================================================================
+  /** A value the router did not report or configure shows as "-", not as a guessed default. */
+  const unset = <span className="text-muted-foreground">-</span>;
+  const ms = (value: number | null) =>
+    value == null ? unset : t("content.milliseconds", { value: String(value) });
 
-  const handleCreatePeer = async (peer: BfdPeer) => {
-    await bfdService.createPeer(peer);
-    await loadData(true);
+  const peerTypeLabel = (type: string | null) => {
+    if (type === "configured") return t("content.peerTypeConfigured");
+    if (type === "dynamic") return t("content.peerTypeDynamic");
+    return type ?? t("content.unknown");
   };
 
-  const handleUpdatePeer = async (peer: BfdPeer) => {
-    if (!editingPeer) return;
-    await bfdService.updatePeer(editingPeer, peer);
-    setEditingPeer(null);
-    await loadData(true);
+  const sessionLabel = (status: string | null) => {
+    if (status === "down") return t("content.sessionDown");
+    if (status === "init") return t("content.sessionInit");
+    if (status === "shutdown") return t("content.shutdown");
+    return status ?? t("content.unknown");
   };
 
-  const handleDeletePeer = async () => {
-    if (!deletingPeer) return;
-    await bfdService.deletePeer(deletingPeer);
-    setDeletingPeer(null);
-    await loadData(true);
+  const diagnosticLabel = (text: string) => {
+    const key = bfdDiagnosticKey(text);
+    if (key === "unknown") return t("content.unknown");
+    return key ? t(`content.diagnostics.${key}`) : text;
   };
 
-  // ==========================================================================
-  // Profile handlers
-  // ==========================================================================
-
-  const handleCreateProfile = async (profile: BfdProfile) => {
-    await bfdService.createProfile(profile);
-    await loadData(true);
-  };
-
-  const handleUpdateProfile = async (profile: BfdProfile) => {
-    if (!editingProfile) return;
-    await bfdService.updateProfile(editingProfile, profile);
-    setEditingProfile(null);
-    await loadData(true);
-  };
-
-  const handleDeleteProfile = async () => {
-    if (!deletingProfile) return;
-    await bfdService.deleteProfile(deletingProfile);
-    setDeletingProfile(null);
-    await loadData(true);
+  const durationLabel = (text: string) => {
+    const parts = bfdDurationParts(text);
+    if (!parts) return text;
+    const words = parts.map((part) => t(`content.duration.${part.unit}`, { count: part.count }));
+    return new Intl.ListFormat(locale, { style: "narrow", type: "unit" }).format(words);
   };
 
   // ==========================================================================
-  // Helper: format interval display
+  // Handlers
   // ==========================================================================
 
-  const formatMs = (val: number | null, defaultVal: string) => {
-    if (val == null) return defaultVal;
-    return `${val}ms`;
+  const openPeer = (peer: BfdPeer | null) => {
+    setEditingPeer(peer);
+    setModalKey((k) => k + 1);
+    setPeerModalOpen(true);
   };
+
+  const submitPeer = async (fields: BfdPeerFields) => {
+    if (editingPeer) await bfdService.updatePeer(editingPeer, fields);
+    else await bfdService.createPeer(fields);
+    await reload();
+  };
+
+  const openProfile = (profile: BfdProfile | null) => {
+    setEditingProfile(profile);
+    setModalKey((k) => k + 1);
+    setProfileModalOpen(true);
+  };
+
+  const submitProfile = async (fields: BfdProfileFields) => {
+    if (editingProfile) await bfdService.updateProfile(editingProfile, fields);
+    else await bfdService.createProfile(fields);
+    await reload();
+  };
+
+  const openDelete = (kind: BfdDeleteKind, name: string) => {
+    if (!hasWritePermission) return;
+    setConfirmSubject({ kind, name });
+    setConfirmOpen(true);
+  };
+
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: BfdDeleteSubject): PageConfirmAction => {
+    const section = subject.kind === "peer" ? "deletePeer" : "deleteProfile";
+    return {
+      title: t(`${section}.title`),
+      description: t.rich(`${section}.description`, { name: subject.name, mono }),
+      confirmLabel: t(`${section}.confirm`),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: async () => {
+        if (subject.kind === "peer") {
+          await bfdService.deletePeer(subject.name);
+          return;
+        }
+        // Both labs refuse deleting a profile a peer still names.
+        const users = bfdProfileUsers(subject.name, config?.peers ?? []);
+        if (users.length > 0) {
+          const peers = new Intl.ListFormat(locale, { type: "conjunction" }).format(users);
+          throw new Error(t("deleteProfile.inUse", { name: subject.name, peers }));
+        }
+        await bfdService.deleteProfile(subject.name);
+      },
+      onSuccess: () => void reload(),
+    };
+  };
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && bfdDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ==========================================================================
   // Render
   // ==========================================================================
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+  if (loading && !config) {
+    return <PaneLoading />;
   }
 
   if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PaneLoadFailed message={error} onRetry={retry} />;
   }
+
+  const addPeerButton = (
+    <Button size="sm" onClick={() => openPeer(null)} disabled={writeBusy}>
+      <Plus className="h-4 w-4 mr-2" />
+      {t("content.addPeer")}
+    </Button>
+  );
+
+  const addProfileButton = (
+    <Button size="sm" onClick={() => openProfile(null)} disabled={writeBusy}>
+      <Plus className="h-4 w-4 mr-2" />
+      {t("content.addProfile")}
+    </Button>
+  );
+
+  const rowActions = (onEdit: () => void, onDelete: () => void) => (
+    <div className="flex items-center justify-end gap-1">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8"
+        onClick={onEdit}
+        disabled={writeBusy}
+        aria-label={tc("edit")}
+      >
+        <Pencil className="h-4 w-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8 text-destructive hover:text-destructive"
+        onClick={onDelete}
+        disabled={writeBusy}
+        aria-label={tc("delete")}
+      >
+        <Trash2 className="h-4 w-4" />
+      </Button>
+    </div>
+  );
 
   return (
     <>
@@ -190,7 +320,12 @@ export function BfdContent() {
         <div className="p-6 pb-4 border-b border-border">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h1 className="text-2xl font-bold text-foreground">BFD</h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
+                {!hasWritePermission && (
+                  <Badge variant="secondary" className="text-xs">{tc("readOnly")}</Badge>
+                )}
+              </div>
               <p className="text-sm text-muted-foreground mt-1">
                 {t("content.subtitle")}
               </p>
@@ -198,16 +333,17 @@ export function BfdContent() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => { loadData(true); loadLiveSessions(); }}
+              onClick={() => { void reload(); loadLiveSessions(); }}
+              disabled={refreshing}
             >
-              <RefreshCw className="h-4 w-4 mr-2" />
+              <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
               {tc("refresh")}
             </Button>
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -300,10 +436,7 @@ export function BfdContent() {
                 <p className="text-sm text-muted-foreground">
                   {t("content.peersDescription")}
                 </p>
-                <Button size="sm" onClick={() => { setEditingPeer(null); setPeerModalOpen(true); }}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  {t("content.addPeer")}
-                </Button>
+                {hasWritePermission && peersSupported && addPeerButton}
               </div>
 
               {peerCount === 0 ? (
@@ -314,10 +447,7 @@ export function BfdContent() {
                     <p className="text-xs text-muted-foreground mb-4">
                       {t("content.noPeersHint")}
                     </p>
-                    <Button size="sm" onClick={() => { setEditingPeer(null); setPeerModalOpen(true); }}>
-                      <Plus className="h-4 w-4 mr-2" />
-                      {t("content.addPeer")}
-                    </Button>
+                    {hasWritePermission && peersSupported && addPeerButton}
                   </CardContent>
                 </Card>
               ) : (
@@ -333,17 +463,19 @@ export function BfdContent() {
                           <TableHead>{t("content.multiplier")}</TableHead>
                           <TableHead>{t("content.profile")}</TableHead>
                           <TableHead>{t("content.source")}</TableHead>
-                          <TableHead className="text-right">{tc("actions")}</TableHead>
+                          {hasWritePermission && (
+                            <TableHead className="text-right">{tc("actions")}</TableHead>
+                          )}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.peers.map((peer) => (
+                        {peers.map((peer) => (
                           <TableRow key={peer.address}>
                             <TableCell className="font-medium font-mono">
                               {peer.address}
                               {peer.vrf && (
                                 <Badge variant="outline" className="ml-2 text-xs">
-                                  VRF: {peer.vrf}
+                                  {t("content.vrfBadge", { vrf: peer.vrf })}
                                 </Badge>
                               )}
                             </TableCell>
@@ -375,10 +507,10 @@ export function BfdContent() {
                               </div>
                             </TableCell>
                             <TableCell className="font-mono text-sm">
-                              {formatMs(peer.interval.transmit, "300")} / {formatMs(peer.interval.receive, "300")}
+                              {ms(peer.interval.transmit)} / {ms(peer.interval.receive)}
                             </TableCell>
                             <TableCell>
-                              {peer.interval.multiplier ?? <span className="text-muted-foreground">3</span>}
+                              {peer.interval.multiplier ?? unset}
                             </TableCell>
                             <TableCell>
                               {peer.profile ? (
@@ -392,29 +524,11 @@ export function BfdContent() {
                                 <span className="text-muted-foreground">-</span>
                               )}
                             </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8"
-                                  onClick={() => {
-                                    setEditingPeer(peer);
-                                    setPeerModalOpen(true);
-                                  }}
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-destructive hover:text-destructive"
-                                  onClick={() => setDeletingPeer(peer.address)}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            </TableCell>
+                            {hasWritePermission && (
+                              <TableCell className="text-right">
+                                {rowActions(() => openPeer(peer), () => openDelete("peer", peer.address))}
+                              </TableCell>
+                            )}
                           </TableRow>
                         ))}
                       </TableBody>
@@ -439,8 +553,8 @@ export function BfdContent() {
               </div>
 
               {liveError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                  {liveError}
+                <div className="mb-4">
+                  <FormErrorLine message={liveError} />
                 </div>
               )}
 
@@ -464,7 +578,7 @@ export function BfdContent() {
                           <TableHead>{t("content.type")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           <TableHead>{t("content.interface")}</TableHead>
-                          <TableHead>VRF</TableHead>
+                          <TableHead>{tc("vrf")}</TableHead>
                           <TableHead>{t("content.uptime")}</TableHead>
                           <TableHead>{t("content.txRx")}</TableHead>
                           <TableHead>{t("content.multiplier")}</TableHead>
@@ -482,7 +596,7 @@ export function BfdContent() {
                             </TableCell>
                             <TableCell>
                               <Badge variant={s.peer_type === "dynamic" ? "secondary" : "outline"}>
-                                {s.peer_type ?? t("content.unknown")}
+                                {peerTypeLabel(s.peer_type)}
                               </Badge>
                             </TableCell>
                             <TableCell>
@@ -490,7 +604,7 @@ export function BfdContent() {
                                 <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("content.sessionUp")}</Badge>
                               ) : (
                                 <Badge variant="secondary" className="bg-red-500/10 text-red-600">
-                                  {s.status && s.status !== "down" ? s.status.charAt(0).toUpperCase() + s.status.slice(1) : t("content.sessionDown")}
+                                  {sessionLabel(s.status)}
                                 </Badge>
                               )}
                             </TableCell>
@@ -502,17 +616,17 @@ export function BfdContent() {
                             </TableCell>
                             <TableCell className="text-sm">
                               {s.status === "up"
-                                ? (s.uptime || <span className="text-muted-foreground">-</span>)
-                                : <span className="text-muted-foreground">{s.downtime || "-"}</span>}
+                                ? (s.uptime ? durationLabel(s.uptime) : unset)
+                                : <span className="text-muted-foreground">{s.downtime ? durationLabel(s.downtime) : "-"}</span>}
                             </TableCell>
                             <TableCell className="font-mono text-sm">
-                              {s.transmit_interval != null ? `${s.transmit_interval}ms` : "300ms"} / {s.receive_interval != null ? `${s.receive_interval}ms` : "300ms"}
+                              {ms(s.transmit_interval)} / {ms(s.receive_interval)}
                             </TableCell>
                             <TableCell>
-                              {s.detect_multiplier ?? <span className="text-muted-foreground">3</span>}
+                              {s.detect_multiplier ?? unset}
                             </TableCell>
                             <TableCell className="text-sm">
-                              {s.diagnostic || <span className="text-muted-foreground">-</span>}
+                              {s.diagnostic ? diagnosticLabel(s.diagnostic) : unset}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -531,10 +645,7 @@ export function BfdContent() {
                 <p className="text-sm text-muted-foreground">
                   {t("content.profilesDescription")}
                 </p>
-                <Button size="sm" onClick={() => { setEditingProfile(null); setProfileModalOpen(true); }}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  {t("content.addProfile")}
-                </Button>
+                {hasWritePermission && profilesSupported && addProfileButton}
               </div>
 
               {profileCount === 0 ? (
@@ -545,10 +656,7 @@ export function BfdContent() {
                     <p className="text-xs text-muted-foreground mb-4">
                       {t("content.noProfilesHint")}
                     </p>
-                    <Button size="sm" onClick={() => { setEditingProfile(null); setProfileModalOpen(true); }}>
-                      <Plus className="h-4 w-4 mr-2" />
-                      {t("content.addProfile")}
-                    </Button>
+                    {hasWritePermission && profilesSupported && addProfileButton}
                   </CardContent>
                 </Card>
               ) : (
@@ -564,14 +672,14 @@ export function BfdContent() {
                           <TableHead>{t("content.multiplier")}</TableHead>
                           <TableHead>{t("content.minTtl")}</TableHead>
                           <TableHead>{t("content.usedBy")}</TableHead>
-                          <TableHead className="text-right">{tc("actions")}</TableHead>
+                          {hasWritePermission && (
+                            <TableHead className="text-right">{tc("actions")}</TableHead>
+                          )}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.profiles.map((profile) => {
-                          const usedByCount = config.peers.filter(
-                            (p) => p.profile === profile.name
-                          ).length;
+                        {profiles.map((profile) => {
+                          const usedByCount = bfdProfileUsers(profile.name, peers).length;
 
                           return (
                             <TableRow key={profile.name}>
@@ -603,13 +711,13 @@ export function BfdContent() {
                                 </div>
                               </TableCell>
                               <TableCell className="font-mono text-sm">
-                                {formatMs(profile.interval.transmit, "300")} / {formatMs(profile.interval.receive, "300")}
+                                {ms(profile.interval.transmit)} / {ms(profile.interval.receive)}
                               </TableCell>
                               <TableCell>
-                                {profile.interval.multiplier ?? <span className="text-muted-foreground">3</span>}
+                                {profile.interval.multiplier ?? unset}
                               </TableCell>
                               <TableCell>
-                                {profile.minimum_ttl ?? <span className="text-muted-foreground">-</span>}
+                                {profile.minimum_ttl ?? unset}
                               </TableCell>
                               <TableCell>
                                 {usedByCount > 0 ? (
@@ -620,29 +728,11 @@ export function BfdContent() {
                                   <span className="text-muted-foreground">{tc("none")}</span>
                                 )}
                               </TableCell>
-                              <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-1">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8"
-                                    onClick={() => {
-                                      setEditingProfile(profile);
-                                      setProfileModalOpen(true);
-                                    }}
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-destructive hover:text-destructive"
-                                    onClick={() => setDeletingProfile(profile.name)}
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </Button>
-                                </div>
-                              </TableCell>
+                              {hasWritePermission && (
+                                <TableCell className="text-right">
+                                  {rowActions(() => openProfile(profile), () => openDelete("profile", profile.name))}
+                                </TableCell>
+                              )}
                             </TableRow>
                           );
                         })}
@@ -657,40 +747,35 @@ export function BfdContent() {
       </div>
 
       {/* Modals */}
-      <BfdPeerModal
-        open={peerModalOpen}
-        onOpenChange={(open) => {
-          setPeerModalOpen(open);
-          if (!open) setEditingPeer(null);
-        }}
-        existingPeer={editingPeer}
-        profiles={config?.profiles.map((p) => p.name) ?? []}
-        capabilities={capabilities}
-        onSubmit={editingPeer ? handleUpdatePeer : handleCreatePeer}
-      />
+      {capabilities && (
+        <BfdPeerModal
+          key={`peer-${modalKey}`}
+          open={peerModalOpen}
+          onOpenChange={setPeerModalOpen}
+          onSubmit={submitPeer}
+          existingPeer={editingPeer}
+          peerAddresses={peers.map((p) => p.address)}
+          profiles={profileNames}
+          capabilities={capabilities}
+        />
+      )}
 
-      <DeleteBfdPeerModal
-        open={!!deletingPeer}
-        onOpenChange={(open) => { if (!open) setDeletingPeer(null); }}
-        peerAddress={deletingPeer ?? ""}
-        onConfirm={handleDeletePeer}
-      />
+      {capabilities && (
+        <BfdProfileModal
+          key={`profile-${modalKey}`}
+          open={profileModalOpen}
+          onOpenChange={setProfileModalOpen}
+          onSubmit={submitProfile}
+          existingProfile={editingProfile}
+          profileNames={profileNames}
+          capabilities={capabilities}
+        />
+      )}
 
-      <BfdProfileModal
-        open={profileModalOpen}
-        onOpenChange={(open) => {
-          setProfileModalOpen(open);
-          if (!open) setEditingProfile(null);
-        }}
-        existingProfile={editingProfile}
-        onSubmit={editingProfile ? handleUpdateProfile : handleCreateProfile}
-      />
-
-      <DeleteBfdProfileModal
-        open={!!deletingProfile}
-        onOpenChange={(open) => { if (!open) setDeletingProfile(null); }}
-        profileName={deletingProfile ?? ""}
-        onConfirm={handleDeleteProfile}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

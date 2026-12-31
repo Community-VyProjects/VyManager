@@ -5,19 +5,86 @@ Handles command path generation for IPSec VPN configuration.
 Version-specific logic is in version-specific files.
 """
 
-from typing import List, Dict, Any, FrozenSet
-from ..base import BaseFeatureMapper
+from typing import Any, Dict, List, Optional, Tuple
 
-class IPSecMapper(BaseFeatureMapper):
+from vyos_builders.value_checks import interface_name
+
+from ..base import VersionedNodeMapper
+from ..ip_protocols import IP_PROTOCOLS
+
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "ike_lifetime": {"min": 0, "max": 86400},
+    "esp_lifetime": {"min": 30, "max": 86400},
+    "dpd_interval": {"min": 2, "max": 86400},
+    "dpd_timeout": {"min": 2, "max": 86400},
+    # Wider than u32.
+    "life_bytes": {"min": 1024, "max": 26843545600000},
+    "life_packets": {"min": 1000, "max": 26843545600000},
+    # ike-group and esp-group proposal tags: the ``val_help``, no validator.
+    "proposal": {"min": 1, "max": 65535},
+    # site-to-site peer tunnel tags: a u32 in the ``val_help``, no validator.
+    "tunnel": {"min": 0, "max": 4294967295},
+    # Peer and remote-access connection; 0 turns replay protection off.
+    "replay_window": {"min": 0, "max": 2040},
+    # Remote-access connection timeout; 0 turns the inactivity check off.
+    "ra_timeout": {"min": 0, "max": 86400},
+    # Tunnel local and remote port, connection local port, RADIUS server port.
+    "port": {"min": 1, "max": 65535},
+    "tunnel_priority": {"min": 1, "max": 100},
+    "radius_timeout": {"min": 1, "max": 240},
+}
+
+
+class IPSecMapper(VersionedNodeMapper):
     """Base mapper with common IPSec operations."""
 
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """1.5-only leaves this device has. Capabilities and ops read this set."""
-        return frozenset()
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "retransmission": (
+            "get_options_retransmission_attempts_path",
+            "get_options_retransmission_base_path",
+            "get_options_retransmission_timeout_path",
+        ),
+        "ppk": (
+            "get_auth_ppk_path",
+            "get_auth_ppk_id_path",
+            "get_auth_ppk_secret_path",
+            "get_auth_ppk_secret_type_path",
+            "get_s2s_peer_auth_ppk_id_path",
+            "get_s2s_peer_auth_ppk_required_path",
+            "get_ra_connection_auth_ppk_id_path",
+            "get_ra_connection_auth_ppk_required_path",
+        ),
+        "proposal_esn": (
+            "get_esp_group_proposal_esn_path",
+            "get_ike_group_proposal_esn_path",
+        ),
+        "childless": (
+            "get_s2s_peer_childless_path",
+        ),
+        "s2s_unique": (
+            "get_s2s_peer_unique_path",
+        ),
+        "always_send_cert": (
+            "get_ra_connection_auth_always_send_cert_path",
+        ),
+        "ra_bind": (
+            "get_ra_connection_bind_node_path",
+            "get_ra_connection_bind_path",
+        ),
+        "ra_childless": (
+            "get_ra_connection_childless_path",
+        ),
+        "pool_range": (
+            "get_ra_pool_range_start_path",
+            "get_ra_pool_range_stop_path",
+        ),
+    }
+    _NODE_LABEL = "ipsec {node}"
 
-    def _require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"ipsec {node} is not supported on this device")
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def connection_types(self) -> List[str]:
         return ["initiate", "respond", "none"]
@@ -35,15 +102,7 @@ class IPSecMapper(BaseFeatureMapper):
         return ["yes", "no", "inherit"]
 
     def tunnel_protocols(self) -> List[str]:
-        return [
-            "ip", "hopopt", "icmp", "igmp", "ggp", "ipencap", "st", "tcp", "egp", "igp",
-            "pup", "udp", "hmp", "xns-idp", "rdp", "iso-tp4", "dccp", "xtp", "ddp",
-            "idpr-cmtp", "ipv6", "ipv6-route", "ipv6-frag", "idrp", "rsvp", "gre", "esp",
-            "ah", "skip", "ipv6-icmp", "ipv6-nonxt", "ipv6-opts", "rspf", "vmtp", "eigrp",
-            "ospf", "ax.25", "ipip", "etherip", "encap", "pim", "ipcomp", "vrrp", "l2tp",
-            "isis", "sctp", "fc", "mobility-header", "udplite", "mpls-in-ip", "manet",
-            "hip", "shim6", "wesp", "rohc", "ethernet", "mptcp",
-        ]
+        return list(IP_PROTOCOLS)
 
     def ike_key_exchange_values(self) -> List[str]:
         return ["ikev1", "ikev2"]
@@ -136,7 +195,7 @@ class IPSecMapper(BaseFeatureMapper):
         return ["vpn", "ipsec", "disable-uniqreqids"]
 
     def get_interface_path(self, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "interface", interface]
+        return ["vpn", "ipsec", "interface", interface_name("interface", interface)]
 
     # ========================================================================
     # Logging
@@ -161,8 +220,11 @@ class IPSecMapper(BaseFeatureMapper):
     def get_options_virtual_ip_path(self) -> List[str]:
         return ["vpn", "ipsec", "options", "virtual-ip"]
 
+    def get_options_interface_node_path(self) -> List[str]:
+        return ["vpn", "ipsec", "options", "interface"]
+
     def get_options_interface_path(self, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "options", "interface", interface]
+        return self.get_options_interface_node_path() + [interface_name("options interface", interface)]
 
     # ========================================================================
     # Authentication - PSK
@@ -181,7 +243,7 @@ class IPSecMapper(BaseFeatureMapper):
         return ["vpn", "ipsec", "authentication", "psk", name, "secret-type", secret_type]
 
     def get_auth_psk_dhcp_interface_path(self, name: str, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "authentication", "psk", name, "dhcp-interface", interface]
+        return ["vpn", "ipsec", "authentication", "psk", name, "dhcp-interface", interface_name("dhcp-interface", interface)]
 
     # ========================================================================
     # ESP Group
@@ -294,8 +356,11 @@ class IPSecMapper(BaseFeatureMapper):
     def get_s2s_peer_remote_address_path(self, peer: str, address: str) -> List[str]:
         return ["vpn", "ipsec", "site-to-site", "peer", peer, "remote-address", address]
 
+    def get_s2s_peer_dhcp_interface_node_path(self, peer: str) -> List[str]:
+        return ["vpn", "ipsec", "site-to-site", "peer", peer, "dhcp-interface"]
+
     def get_s2s_peer_dhcp_interface_path(self, peer: str, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "site-to-site", "peer", peer, "dhcp-interface", interface]
+        return self.get_s2s_peer_dhcp_interface_node_path(peer) + [interface_name("dhcp-interface", interface)]
 
     def get_s2s_peer_connection_type_path(self, peer: str, conn_type: str) -> List[str]:
         return ["vpn", "ipsec", "site-to-site", "peer", peer, "connection-type", conn_type]
@@ -372,8 +437,11 @@ class IPSecMapper(BaseFeatureMapper):
         return ["vpn", "ipsec", "site-to-site", "peer", peer, "tunnel", tunnel, "protocol", protocol]
 
     # Site-to-Site VTI
+    def get_s2s_peer_vti_bind_node_path(self, peer: str) -> List[str]:
+        return ["vpn", "ipsec", "site-to-site", "peer", peer, "vti", "bind"]
+
     def get_s2s_peer_vti_bind_path(self, peer: str, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "site-to-site", "peer", peer, "vti", "bind", interface]
+        return self.get_s2s_peer_vti_bind_node_path(peer) + [interface_name("vti bind", interface)]
 
     def get_s2s_peer_vti_esp_group_path(self, peer: str, esp_group: str) -> List[str]:
         return ["vpn", "ipsec", "site-to-site", "peer", peer, "vti", "esp-group", esp_group]
@@ -409,8 +477,11 @@ class IPSecMapper(BaseFeatureMapper):
     def get_ra_connection_disable_path(self, conn: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "connection", conn, "disable"]
 
+    def get_ra_connection_dhcp_interface_node_path(self, conn: str) -> List[str]:
+        return ["vpn", "ipsec", "remote-access", "connection", conn, "dhcp-interface"]
+
     def get_ra_connection_dhcp_interface_path(self, conn: str, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "remote-access", "connection", conn, "dhcp-interface", interface]
+        return self.get_ra_connection_dhcp_interface_node_path(conn) + [interface_name("dhcp-interface", interface)]
 
     def get_ra_connection_replay_window_path(self, conn: str, value: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "connection", conn, "replay-window", value]
@@ -482,8 +553,11 @@ class IPSecMapper(BaseFeatureMapper):
     # Remote Access - DHCP
     # ========================================================================
 
+    def get_ra_dhcp_interface_node_path(self) -> List[str]:
+        return ["vpn", "ipsec", "remote-access", "dhcp", "interface"]
+
     def get_ra_dhcp_interface_path(self, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "remote-access", "dhcp", "interface", interface]
+        return self.get_ra_dhcp_interface_node_path() + [interface_name("dhcp interface", interface)]
 
     def get_ra_dhcp_server_path(self, server: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "dhcp", "server", server]
@@ -536,313 +610,34 @@ class IPSecMapper(BaseFeatureMapper):
         return ["vpn", "ipsec", "profile", name, "authentication", "pre-shared-secret", secret]
 
     def get_profile_bind_tunnel_path(self, name: str, tunnel: str) -> List[str]:
-        return ["vpn", "ipsec", "profile", name, "bind", "tunnel", tunnel]
+        return ["vpn", "ipsec", "profile", name, "bind", "tunnel", interface_name("bind tunnel", tunnel)]
+
+    # ========================================================================
+    # Op mode (live status and resets; the typed GraphQL ops match on both labs)
+    # ========================================================================
+
+    def get_connections_summary_op(self) -> str:
+        """The site-to-site connections with their child SA state."""
+        return "ShowConnectionsSummaryIpsec"
+
+    def get_reset_peer_op(self, peer: str, tunnel: Optional[str]) -> Tuple[str, Dict[str, Any]]:
+        """Bounce one site-to-site peer, or one tunnel of it."""
+        return "ResetPeerIpsec", {"peer": peer} if tunnel is None else {"peer": peer, "tunnel": tunnel}
+
+    def get_reset_all_peers_op(self) -> Tuple[str, Dict[str, Any]]:
+        """Bounce every site-to-site peer."""
+        return "ResetAllPeersIpsec", {}
+
+    def get_reset_remote_access_op(self, username: Optional[str]) -> Tuple[str, Dict[str, Any]]:
+        """Reset the remote-access sessions, or those of one user."""
+        return "ResetRaIpsec", {} if username is None else {"username": username}
 
     # ========================================================================
     # Config Parsing
     # ========================================================================
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse IPSec configuration from VyOS full config."""
-        result = {
-            "ike_groups": {},
-            "esp_groups": {},
-            "site_to_site_peers": {},
-            "remote_access": {
-                "connections": {},
-                "pools": {},
-                "radius": {},
-                "dhcp": {},
-            },
-            "profiles": {},
-            "authentication": {"psk": {}, "ppk": {}},
-            "options": {},
-            "log": {},
-            "interfaces": [],
-            "disable_uniqreqids": False,
-        }
+        """The whole ``vpn ipsec`` tree as the config response, secrets masked."""
+        from .config_parse import parse_config
 
-        vpn_config = full_config.get("vpn", {})
-        ipsec_config = vpn_config.get("ipsec", {})
-
-        if not ipsec_config:
-            return result
-
-        result["disable_uniqreqids"] = "disable-uniqreqids" in ipsec_config
-
-        # Parse interfaces
-        interfaces = ipsec_config.get("interface", {})
-        if isinstance(interfaces, list):
-            result["interfaces"] = interfaces
-        elif isinstance(interfaces, str):
-            result["interfaces"] = [interfaces]
-        elif isinstance(interfaces, dict):
-            result["interfaces"] = list(interfaces.keys())
-
-        # Parse log
-        log_config = ipsec_config.get("log", {})
-        result["log"] = {
-            "level": log_config.get("level"),
-            "subsystems": self._normalize_to_list(log_config.get("subsystem")),
-        }
-
-        # Parse options
-        options = ipsec_config.get("options", {})
-        result["options"] = {
-            "disable_route_autoinstall": "disable-route-autoinstall" in options,
-            "flexvpn": "flexvpn" in options,
-            "virtual_ip": "virtual-ip" in options,
-            "interface": options.get("interface") if isinstance(options.get("interface"), str) else None,
-            "retransmission_attempts": (options.get("retransmission") or {}).get("attempts") if isinstance(options.get("retransmission"), dict) else None,
-            "retransmission_base": (options.get("retransmission") or {}).get("base") if isinstance(options.get("retransmission"), dict) else None,
-            "retransmission_timeout": (options.get("retransmission") or {}).get("timeout") if isinstance(options.get("retransmission"), dict) else None,
-        }
-
-        # Parse authentication PSKs
-        auth_config = ipsec_config.get("authentication", {})
-        psk_config = auth_config.get("psk", {})
-        for psk_name, psk_data in psk_config.items():
-            result["authentication"]["psk"][psk_name] = {
-                "name": psk_name,
-                "identities": self._normalize_to_list(psk_data.get("id")),
-                "secret": psk_data.get("secret"),
-                "secret_type": psk_data.get("secret-type"),
-                "dhcp_interface": self._normalize_to_list(psk_data.get("dhcp-interface")),
-            }
-        for ppk_name, ppk_data in (auth_config.get("ppk") or {}).items():
-            ppk_data = ppk_data or {}
-            result["authentication"]["ppk"][ppk_name] = {
-                "name": ppk_name,
-                "identities": self._normalize_to_list(ppk_data.get("id")),
-                "secret": ppk_data.get("secret"),
-                "secret_type": ppk_data.get("secret-type"),
-            }
-
-        # Parse ESP groups
-        for name, config in ipsec_config.get("esp-group", {}).items():
-            result["esp_groups"][name] = self._parse_esp_group(name, config)
-
-        # Parse IKE groups
-        for name, config in ipsec_config.get("ike-group", {}).items():
-            result["ike_groups"][name] = self._parse_ike_group(name, config)
-
-        # Parse site-to-site peers
-        s2s_config = ipsec_config.get("site-to-site", {})
-        for peer_name, peer_config in s2s_config.get("peer", {}).items():
-            result["site_to_site_peers"][peer_name] = self._parse_s2s_peer(peer_name, peer_config)
-
-        # Parse remote access
-        ra_config = ipsec_config.get("remote-access", {})
-        for conn_name, conn_config in ra_config.get("connection", {}).items():
-            result["remote_access"]["connections"][conn_name] = self._parse_ra_connection(conn_name, conn_config)
-
-        for pool_name, pool_config in ra_config.get("pool", {}).items():
-            result["remote_access"]["pools"][pool_name] = self._parse_ra_pool(pool_name, pool_config)
-
-        dhcp_config = ra_config.get("dhcp") or {}
-        result["remote_access"]["dhcp"] = {
-            "interface": dhcp_config.get("interface") if isinstance(dhcp_config.get("interface"), str) else None,
-            "server": dhcp_config.get("server") if isinstance(dhcp_config.get("server"), str) else None,
-        }
-        radius_config = ra_config.get("radius") or {}
-        servers = []
-        for server, server_config in (radius_config.get("server") or {}).items():
-            server_config = server_config or {}
-            servers.append({
-                "address": server,
-                "key": server_config.get("key"),
-                "port": server_config.get("port"),
-                "disabled": "disable" in server_config,
-                "disable_accounting": "disable-accounting" in server_config,
-            })
-        result["remote_access"]["radius"] = {
-            "nas_identifier": radius_config.get("nas-identifier"),
-            "timeout": radius_config.get("timeout"),
-            "servers": servers,
-        }
-        for profile_name, profile_config in (ipsec_config.get("profile") or {}).items():
-            profile_config = profile_config or {}
-            auth = profile_config.get("authentication") or {}
-            result["profiles"][profile_name] = {
-                "name": profile_name,
-                "disabled": "disable" in profile_config,
-                "ike_group": profile_config.get("ike-group"),
-                "esp_group": profile_config.get("esp-group"),
-                "auth_mode": auth.get("mode"),
-                "auth_psk": auth.get("pre-shared-secret"),
-                "bind_tunnels": self._normalize_to_list((profile_config.get("bind") or {}).get("tunnel")),
-            }
-
-        return result
-
-    def _parse_esp_group(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        proposals = {}
-        for prop_num, prop_config in config.get("proposal", {}).items():
-            proposals[prop_num] = {
-                "number": prop_num,
-                "encryption": prop_config.get("encryption"),
-                "hash": prop_config.get("hash"),
-                "esn": prop_config.get("esn"),
-            }
-        return {
-            "name": name,
-            "compression": "compression" in config,
-            "disable_rekey": "disable-rekey" in config,
-            "life_bytes": config.get("life-bytes"),
-            "life_packets": config.get("life-packets"),
-            "lifetime": config.get("lifetime"),
-            "mode": config.get("mode"),
-            "pfs": config.get("pfs"),
-            "proposals": proposals,
-        }
-
-    def _parse_ike_group(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        proposals = {}
-        for prop_num, prop_config in config.get("proposal", {}).items():
-            proposals[prop_num] = {
-                "number": prop_num,
-                "dh_group": prop_config.get("dh-group"),
-                "encryption": prop_config.get("encryption"),
-                "hash": prop_config.get("hash"),
-                "prf": prop_config.get("prf"),
-                "esn": prop_config.get("esn"),
-            }
-        dpd = config.get("dead-peer-detection", {})
-        return {
-            "name": name,
-            "close_action": config.get("close-action"),
-            "dpd_action": dpd.get("action"),
-            "dpd_interval": dpd.get("interval"),
-            "dpd_timeout": dpd.get("timeout"),
-            "disable_mobike": "disable-mobike" in config,
-            "ikev2_reauth": "ikev2-reauth" in config,
-            "key_exchange": config.get("key-exchange"),
-            "lifetime": config.get("lifetime"),
-            "mode": config.get("mode"),
-            "proposals": proposals,
-        }
-
-    def _parse_s2s_peer(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        auth = config.get("authentication", {})
-        x509 = auth.get("x509", {})
-        rsa = auth.get("rsa", {})
-        tunnels = {}
-        for tunnel_num, tunnel_config in config.get("tunnel", {}).items():
-            local = tunnel_config.get("local", {})
-            remote = tunnel_config.get("remote", {})
-            tunnels[tunnel_num] = {
-                "number": tunnel_num,
-                "disabled": "disable" in tunnel_config,
-                "esp_group": tunnel_config.get("esp-group"),
-                "local_prefix": self._normalize_to_list(local.get("prefix")),
-                "local_port": local.get("port"),
-                "remote_prefix": self._normalize_to_list(remote.get("prefix")),
-                "remote_port": remote.get("port"),
-                "priority": tunnel_config.get("priority"),
-                "protocol": tunnel_config.get("protocol"),
-            }
-        vti = config.get("vti", {})
-        vti_ts = vti.get("traffic-selector", {})
-        return {
-            "name": name,
-            "description": config.get("description"),
-            "disabled": "disable" in config,
-            "ike_group": config.get("ike-group"),
-            "default_esp_group": config.get("default-esp-group"),
-            "local_address": config.get("local-address"),
-            "remote_address": self._normalize_to_list(config.get("remote-address")),
-            "dhcp_interface": config.get("dhcp-interface"),
-            "connection_type": config.get("connection-type"),
-            "force_udp_encapsulation": "force-udp-encapsulation" in config,
-            "ikev2_reauth": config.get("ikev2-reauth"),
-            "replay_window": config.get("replay-window"),
-            "virtual_address": self._normalize_to_list(config.get("virtual-address")),
-            "unique": config.get("unique"),
-            "childless": config.get("childless"),
-            "authentication": {
-                "mode": auth.get("mode"),
-                "ppk_id": (auth.get("ppk") or {}).get("id") if isinstance(auth.get("ppk"), dict) else None,
-                "ppk_required": "required" in (auth.get("ppk") or {}),
-                "local_id": auth.get("local-id"),
-                "remote_id": auth.get("remote-id"),
-                "use_x509_id": "use-x509-id" in auth,
-                "x509": {
-                    "ca_certificate": self._normalize_to_list(x509.get("ca-certificate")),
-                    "certificate": x509.get("certificate"),
-                    "passphrase": x509.get("passphrase"),
-                },
-                "rsa": {
-                    "local_key": rsa.get("local-key"),
-                    "remote_key": rsa.get("remote-key"),
-                    "passphrase": rsa.get("passphrase"),
-                },
-            },
-            "tunnels": tunnels,
-            "vti": {
-                "bind": vti.get("bind"),
-                "esp_group": vti.get("esp-group"),
-                "traffic_selector": {
-                    "local_prefix": self._normalize_to_list(vti_ts.get("local", {}).get("prefix")),
-                    "remote_prefix": self._normalize_to_list(vti_ts.get("remote", {}).get("prefix")),
-                },
-            },
-        }
-
-    def _parse_ra_connection(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        auth = config.get("authentication", {})
-        x509 = auth.get("x509", {})
-        local_users = []
-        for username, user_config in auth.get("local-users", {}).get("username", {}).items():
-            user_config = user_config or {}
-            local_users.append({
-                "username": username,
-                "disabled": "disable" in user_config,
-                "password": user_config.get("password"),
-            })
-        return {
-            "name": name,
-            "description": config.get("description"),
-            "esp_group": config.get("esp-group"),
-            "ike_group": config.get("ike-group"),
-            "local_address": config.get("local-address"),
-            "pools": self._normalize_to_list(config.get("pool")),
-            "auth_server_mode": auth.get("server-mode"),
-            "auth_client_mode": auth.get("client-mode"),
-            "auth_local_id": auth.get("local-id"),
-            "auth_psk": auth.get("pre-shared-secret"),
-            "auth_always_send_cert": "always-send-cert" in auth,
-            "auth_x509_ca_cert": self._normalize_to_list(x509.get("ca-certificate")),
-            "auth_x509_cert": x509.get("certificate"),
-            "auth_x509_passphrase": x509.get("passphrase"),
-            "auth_eap_id": auth.get("eap-id"),
-            "auth_ppk_id": (auth.get("ppk") or {}).get("id") if isinstance(auth.get("ppk"), dict) else None,
-            "auth_ppk_required": "required" in (auth.get("ppk") or {}),
-            "disabled": "disable" in config,
-            "dhcp_interface": config.get("dhcp-interface") if isinstance(config.get("dhcp-interface"), str) else None,
-            "replay_window": config.get("replay-window"),
-            "timeout": config.get("timeout"),
-            "unique": config.get("unique"),
-            "local_prefix": self._normalize_to_list((config.get("local") or {}).get("prefix")),
-            "local_port": (config.get("local") or {}).get("port"),
-            "bind": config.get("bind") if isinstance(config.get("bind"), str) else None,
-            "childless": config.get("childless"),
-            "local_users": local_users,
-        }
-
-    def _parse_ra_pool(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        rng = config.get("range", {})
-        return {
-            "name": name,
-            "prefix": config.get("prefix") if isinstance(config.get("prefix"), str) else None,
-            "name_servers": self._normalize_to_list(config.get("name-server")),
-            "exclude": self._normalize_to_list(config.get("exclude")),
-            "range_start": rng.get("start"),
-            "range_stop": rng.get("stop"),
-        }
-
-    def _normalize_to_list(self, value: Any) -> list:
-        if value is None:
-            return []
-        if isinstance(value, list):
-            return value
-        return [value]
+        return parse_config(self, full_config)

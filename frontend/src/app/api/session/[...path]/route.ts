@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ path: string[] }> };
 async function handle(request: NextRequest, params: Ctx["params"], method: string) {
   const { path } = await params;
   return proxyToBackend(request, {
-    path: `/session/${path.join("/")}`,
+    path: ["session", ...path],
     method,
     body: "auto",
     attachments: true,

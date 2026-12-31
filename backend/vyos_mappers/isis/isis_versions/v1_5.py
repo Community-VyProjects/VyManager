@@ -1,8 +1,16 @@
 """IS-IS leaves only the VyOS 1.5 template tree has."""
 
-from typing import FrozenSet, List, Tuple
+from typing import Dict, FrozenSet, List
+
+from vyos_builders.value_checks import choice, interface_name
 
 from ..isis import BASE, IsisMapper
+
+# Bounds of the leaves only 1.5 has.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "remote_lfa_max_metric": {"min": 1, "max": 16777215},
+    "srv6_node_msd": {"min": 0, "max": 255},
+}
 
 
 class IsisMapperV1_5(IsisMapper):
@@ -15,17 +23,14 @@ class IsisMapperV1_5(IsisMapper):
     def redistribute_ipv4_protocols(self) -> FrozenSet[str]:
         return super().redistribute_ipv4_protocols() | {"nhrp"}
 
-    def lsp_refresh_interval_range(self) -> Tuple[int, int]:
-        return (2, 65235)
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def domain_password_modes(self) -> List[str]:
         return ["md5"] + super().domain_password_modes()
 
     def srv6_node_msd_types(self) -> List[str]:
         return ["max-end-d", "max-end-pop", "max-h-encaps", "max-segs-left"]
-
-    def lsp_timer_checks(self) -> bool:
-        return True
 
     # -----------------------------------------------------------------------
     # Interface fast-reroute
@@ -37,17 +42,22 @@ class IsisMapperV1_5(IsisMapper):
     def _fast_reroute(self, iface: str) -> List[str]:
         return self._interface(iface) + ["fast-reroute"]
 
+    def _lfa_exclude(self, iface: str, level: str, excl_iface: str) -> List[str]:
+        return self._fast_reroute(iface) + [
+            "lfa", level, "exclude", "interface", interface_name("fast-reroute lfa exclude interface", excl_iface),
+        ]
+
     def get_interface_lfa_level1_path(self, iface: str) -> List[str]:
         return self._fast_reroute(iface) + ["lfa", "level-1", "enable"]
 
     def get_interface_lfa_level1_exclude_path(self, iface: str, excl_iface: str) -> List[str]:
-        return self._fast_reroute(iface) + ["lfa", "level-1", "exclude", "interface", excl_iface]
+        return self._lfa_exclude(iface, "level-1", excl_iface)
 
     def get_interface_lfa_level2_path(self, iface: str) -> List[str]:
         return self._fast_reroute(iface) + ["lfa", "level-2", "enable"]
 
     def get_interface_lfa_level2_exclude_path(self, iface: str, excl_iface: str) -> List[str]:
-        return self._fast_reroute(iface) + ["lfa", "level-2", "exclude", "interface", excl_iface]
+        return self._lfa_exclude(iface, "level-2", excl_iface)
 
     def get_interface_remote_lfa_level1_path(self, iface: str) -> List[str]:
         return self._fast_reroute(iface) + ["remote-lfa", "level-1"]
@@ -111,7 +121,7 @@ class IsisMapperV1_5(IsisMapper):
         return self.get_sr_srv6_path() + ["locator"]
 
     def get_sr_srv6_interface_path(self, iface: str) -> List[str]:
-        return self.get_sr_srv6_path() + ["interface", iface]
+        return self.get_sr_srv6_path() + ["interface", interface_name("segment-routing srv6 interface", iface)]
 
     def get_sr_srv6_interface_delete_path(self) -> List[str]:
         return self.get_sr_srv6_path() + ["interface"]
@@ -120,7 +130,7 @@ class IsisMapperV1_5(IsisMapper):
         return self.get_sr_srv6_node_msd_delete_path(msd_type) + [val]
 
     def get_sr_srv6_node_msd_delete_path(self, msd_type: str) -> List[str]:
-        self._require_choice("node-msd", msd_type, self.srv6_node_msd_types())
+        choice("node-msd", msd_type, tuple(self.srv6_node_msd_types()))
         return self.get_sr_srv6_path() + ["node-msd", msd_type]
 
     # -----------------------------------------------------------------------

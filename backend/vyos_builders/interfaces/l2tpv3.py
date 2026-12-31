@@ -13,11 +13,6 @@ from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
 class L2TPv3InterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for L2TPv3 interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_l2tpv3"
@@ -41,34 +36,42 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
     def _mapper(self) -> L2TPv3InterfaceMapper:
         return cast(L2TPv3InterfaceMapper, self.mappers[self.interface_mapper_key])
 
-    def _require_interface_node(self, node: str) -> None:
-        self._mapper()._require_interface_node(node)
+    def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
+        """Path of a leaf under a version-only node; ValueError when the device lacks it."""
+        mapper = self._mapper()
+        mapper.require_node(node)
+        return getattr(mapper, method)(*args)
 
     # ========================================================================
     # Capabilities
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        nodes = self._mapper().versioned_interface_nodes()
+        mapper = self._mapper()
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
             "features": {
                 "address": {"supported": True, "description": "IPv4/IPv6 address assignment"},
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
-                "mtu": {"supported": True, "description": "MTU configuration (68-16000, default 1488)"},
+                "mtu": {"supported": True, "description": "MTU configuration (default 1488)"},
                 "vrf": {"supported": True, "description": "VRF instance assignment"},
                 "remote": {"supported": True, "description": "Tunnel remote address"},
                 "source_address": {"supported": True, "description": "Source IP address for tunnel"},
-                "tunnel_id": {"supported": True, "description": "Local tunnel identifier (1-429496729)"},
-                "peer_tunnel_id": {"supported": True, "description": "Peer tunnel identifier (1-429496729)"},
-                "session_id": {"supported": True, "description": "Session identifier (1-429496729)"},
-                "peer_session_id": {"supported": True, "description": "Peer session identifier (1-429496729)"},
+                "tunnel_id": {"supported": True, "description": "Local tunnel identifier"},
+                "peer_tunnel_id": {"supported": True, "description": "Peer tunnel identifier"},
+                "session_id": {"supported": True, "description": "Session identifier"},
+                "peer_session_id": {"supported": True, "description": "Peer session identifier"},
                 "encapsulation": {"supported": True, "description": "Encapsulation type (udp/ip, default udp)"},
-                "destination_port": {"supported": True, "description": "UDP destination port (1-65535, default 5000)"},
-                "source_port": {"supported": True, "description": "UDP source port (1-65535, default 5000)"},
+                "destination_port": {"supported": True, "description": "UDP destination port (default 5000)"},
+                "source_port": {"supported": True, "description": "UDP source port (default 5000)"},
                 "ip_adjust_mss": {"supported": True, "description": "Adjust TCP MSS value"},
-                "ip_arp_cache_timeout": {"supported": True, "description": "ARP cache entry timeout (1-86400)"},
+                "ip_arp_cache_timeout": {"supported": True, "description": "ARP cache entry timeout"},
                 "ip_disable_arp_filter": {"supported": True, "description": "Disable ARP filter"},
                 "ip_disable_forwarding": {"supported": True, "description": "Disable IPv4 forwarding"},
                 "ip_enable_arp_accept": {"supported": True, "description": "Enable ARP accept"},
@@ -84,12 +87,20 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
                 "ipv6_address_interface_identifier": {"supported": "ipv6_address_interface_identifier" in nodes, "description": "SLAAC interface identifier"},
                 "ipv6_address_no_default_link_local": {"supported": True, "description": "Remove default link-local address"},
                 "ipv6_adjust_mss": {"supported": True, "description": "Adjust IPv6 TCP MSS value"},
-                "ipv6_base_reachable_time": {"supported": True, "description": "Base reachable time (1-86400)"},
+                "ipv6_base_reachable_time": {"supported": True, "description": "Base reachable time"},
                 "ipv6_disable_forwarding": {"supported": True, "description": "Disable IPv6 forwarding"},
                 "ipv6_dup_addr_detect_transmits": {"supported": True, "description": "DAD NS message count"},
                 "ipv6_source_validation": {"supported": True, "description": "IPv6 source validation (strict/loose/disable)"},
                 "mirror": {"supported": True, "description": "Mirror ingress/egress traffic"},
             },
+            "values": {
+                "encapsulation": mapper.encapsulation_values(),
+                "source_validation": mapper.source_validation_values(),
+                "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
+                "adjust_mss_keywords": mapper.adjust_mss_keywords(),
+            },
+            "defaults": mapper.default_values(),
+            "ranges": mapper.ranges(),
         }
 
     # ========================================================================
@@ -337,14 +348,10 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
         return self.add_delete(path)
 
     def set_ipv6_address_interface_identifier(self, interface: str, identifier: str) -> "L2TPv3InterfaceBuilderMixin":
-        self._require_interface_node("ipv6_address_interface_identifier")
-        path = getattr(self._mapper(), "get_ipv6_address_interface_identifier")(interface, identifier)
-        return self.add_set(path)
+        return self.add_set(self._versioned_path("ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier", interface, identifier))
 
     def delete_ipv6_address_interface_identifier(self, interface: str) -> "L2TPv3InterfaceBuilderMixin":
-        self._require_interface_node("ipv6_address_interface_identifier")
-        path = getattr(self._mapper(), "get_ipv6_address_interface_identifier_path")(interface)
-        return self.add_delete(path)
+        return self.add_delete(self._versioned_path("ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier_path", interface))
 
     def set_ipv6_address_no_default_link_local(self, interface: str) -> "L2TPv3InterfaceBuilderMixin":
         path = self._mapper().get_ipv6_address_no_default_link_local(interface)
@@ -401,6 +408,11 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
     def set_mirror_ingress(self, interface: str, destination: str) -> "L2TPv3InterfaceBuilderMixin":
         path = self._mapper().get_mirror_ingress(interface, destination)
         return self.add_set(path)
+
+    def delete_mirror(self, interface: str) -> "L2TPv3InterfaceBuilderMixin":
+        """Delete the whole ``mirror`` node; deleting both leaves would leave a bare ``mirror {}``."""
+        path = self._mapper().get_mirror_path(interface)
+        return self.add_delete(path)
 
     def delete_mirror_ingress(self, interface: str) -> "L2TPv3InterfaceBuilderMixin":
         path = self._mapper().get_mirror_ingress_path(interface)

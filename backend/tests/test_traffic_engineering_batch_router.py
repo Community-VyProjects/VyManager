@@ -158,7 +158,7 @@ def test_batch_unknown_op_is_400(client):
 def test_batch_value_the_mapper_rejects_is_400(client):
     resp = _post(client, [{"op": "set_admin_group_bit_position", "value": "gold,32"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "Bit position must be 0-31"
+    assert resp.json()["detail"] == "Bit position must be a number from 0 to 31"
     assert client.executed == []
 
 

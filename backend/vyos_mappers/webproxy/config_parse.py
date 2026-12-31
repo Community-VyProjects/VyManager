@@ -6,8 +6,8 @@ the tree.
 
 from typing import Any, Dict, List, Optional
 
-# A configured LDAP bind password is returned as this mask, never in clear.
-MASKED_SECRET = "***"
+from ..masked_secret import mask_secret
+from ..rule_tree import numbered_trees
 
 
 def _parse_multi(value: Any) -> List[str]:
@@ -123,7 +123,7 @@ def _parse_authentication(raw: Any) -> Dict[str, Any]:
             "base_dn": _parse_scalar(ldap_raw.get("base-dn")),
             "bind_dn": _parse_scalar(ldap_raw.get("bind-dn")),
             "filter_expression": _parse_scalar(ldap_raw.get("filter-expression")),
-            "password": MASKED_SECRET if _parse_scalar(ldap_raw.get("password")) else None,
+            "password": mask_secret(_parse_scalar(ldap_raw.get("password"))),
             "username_attribute": _parse_scalar(ldap_raw.get("username-attribute")),
             "port": _parse_int(ldap_raw.get("port")),
             "version": _parse_scalar(ldap_raw.get("version")),
@@ -177,16 +177,14 @@ def _parse_listen_addresses(raw: Any) -> List[Dict[str, Any]]:
     return addresses
 
 
-def _parse_squidguard_rules(raw: Any) -> List[Dict[str, Any]]:
-    if not isinstance(raw, dict):
-        return []
+def _parse_squidguard_rules(squidguard: Dict[str, Any]) -> List[Dict[str, Any]]:
     rules = []
-    for number, attrs in sorted(raw.items(), key=lambda kv: _parse_int(kv[0]) or 0):
+    for number, attrs in numbered_trees(squidguard.get("rule")).items():
         if not isinstance(attrs, dict):
             attrs = {}
         rules.append(
             {
-                "number": str(number),
+                "number": number,
                 "allow_categories": _parse_multi(attrs.get("allow-category")),
                 "block_categories": _parse_multi(attrs.get("block-category")),
                 "log": _parse_multi(attrs.get("log")),
@@ -273,7 +271,7 @@ def _parse_squidguard(raw: Any) -> Dict[str, Any]:
         "default_action": _parse_scalar(raw.get("default-action")),
         "redirect_url": _parse_scalar(raw.get("redirect-url")),
         "auto_update_hour": auto_update_hour,
-        "rules": _parse_squidguard_rules(raw.get("rule", {})),
+        "rules": _parse_squidguard_rules(raw),
         "source_groups": _parse_source_groups(raw.get("source-group", {})),
         "time_periods": _parse_time_periods(raw.get("time-period", {})),
     }

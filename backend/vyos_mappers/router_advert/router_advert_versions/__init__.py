@@ -1,25 +1,18 @@
-"""Router Advertisement version-specific mapper factory."""
+"""Factory for router advertisement mappers.
+
+The shared class is returned directly on 1.4. The 1.5-only leaves live on the
+subclass. A rolling string is 1.5. Only a string that contains ``1.4`` is 1.4.
+"""
 
 from ..router_advert import RouterAdvertMapper
-from .v1_4 import RouterAdvertMapperV1_4
 from .v1_5 import RouterAdvertMapperV1_5
 
 
-def get_router_advert_mapper(version: str):
-    base = RouterAdvertMapper(version)
-    version_specific = RouterAdvertMapperV1_4() if "1.4" in version else RouterAdvertMapperV1_5()
+def get_router_advert_mapper(version: str) -> RouterAdvertMapper:
+    """Return the router advertisement mapper for this device."""
+    if "1.4" in version:
+        return RouterAdvertMapper(version)
+    return RouterAdvertMapperV1_5(version)
 
-    class MergedMapper:
-        # parse_config must live here. A method on the base mapper is bound
-        # to `base`, so version branches would not see the merged mapper.
-        def parse_config(self, full_config):
-            from ..config_parse import parse_config as parse_router_advert_config
 
-            return parse_router_advert_config(self, full_config)
-
-        def __getattr__(self, name):
-            if hasattr(version_specific, name):
-                return getattr(version_specific, name)
-            return getattr(base, name)
-
-    return MergedMapper()
+__all__ = ["RouterAdvertMapperV1_5", "get_router_advert_mapper"]

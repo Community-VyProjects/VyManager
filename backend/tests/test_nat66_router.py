@@ -1,4 +1,4 @@
-"""NAT66 routes: batch arg binding, HTTP 400s, failed commits, typed reorder.
+"""NAT66 routes: batch arg binding, HTTP 400s, failed commits, reorder.
 
 execute_batch and get_full_config run through run_in_threadpool (locked in
 test_batch_off_event_loop.py). These tests drive the handlers end to end with
@@ -220,7 +220,7 @@ def test_batch_group_op_on_1_4_is_400(monkeypatch, rule_type, operation):
 def test_batch_unknown_group_type_is_400(client, service):
     resp = _post(client, [{"op": "set_source_rule_source_group", "value": "interface-group:T-X"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "nat66 group type 'interface-group' is not supported on this device"
+    assert resp.json()["detail"] == "nat66 group type interface-group is not supported on this device"
     assert service.executed == []
 
 
@@ -250,28 +250,30 @@ def test_batch_failed_commit_omits_updated_message(client, commit, status, error
     assert resp.json() == {"success": False, "data": None, "error": error}
 
 
-RULE_DATA = {
+RULE = {
     "description": "out",
-    "disable": True,
-    "exclude": False,
-    "log": True,
+    "disable": {},
+    "log": {},
     "protocol": "tcp",
-    "outbound_interface": "eth0",
-    "source": {"prefix": "fd00::/64", "port": "80", "group": {"mac_group": "T-MAC"}},
-    "destination": {"prefix": None, "port": None, "group": {"network_group": "T-N6", "port_group": "T-WEB"}},
-    "translation": {"address": "masquerade", "port": None},
+    "outbound-interface": {"name": "eth0"},
+    "source": {"prefix": "fd00::/64", "port": "80", "group": {"mac-group": "T-MAC"}},
+    "destination": {"group": {"network-group": "T-N6", "port-group": "T-WEB"}},
+    "translation": {"address": "masquerade"},
 }
+
+
+def _stored(rule_type, rules, **kwargs):
+    return Service(config={"nat66": {rule_type: {"rule": rules}}}, **kwargs)
 
 
 def _reorder(test_client, rules, rule_type="source"):
     return test_client.post("/vyos/nat66/reorder", json={"rule_type": rule_type, "rules": rules})
 
 
-def test_reorder_recreates_every_leaf_including_groups(client, service):
-    resp = _reorder(client, [
-        {"old_number": 105, "new_number": None, "rule_data": None},
-        {"old_number": 110, "new_number": 101, "rule_data": RULE_DATA},
-    ])
+def test_reorder_recreates_every_leaf_including_groups(monkeypatch):
+    service = _stored("source", {"105": {}, "110": RULE})
+    test_client, _ = _app(monkeypatch, service)
+    resp = _reorder(test_client, [{"old_number": 105, "new_number": None}, {"old_number": 110, "new_number": 101}])
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": True, "data": {"message": "Reordered 2 NAT66 source rules"}, "error": None}
     r = S + ["101"]
@@ -293,13 +295,15 @@ def test_reorder_recreates_every_leaf_including_groups(client, service):
     ]]
 
 
-def test_reorder_destination_rules_use_address_and_inbound_interface(client, service):
-    resp = _reorder(client, [{"old_number": 7, "new_number": 100, "rule_data": {
-        "inbound_interface": "eth1",
+def test_reorder_moves_a_destination_rule(monkeypatch):
+    service = _stored("destination", {"7": {
+        "inbound-interface": {"name": "eth1"},
         "source": {"address": "2001:db8::1"},
         "destination": {"address": "2001:db8::2", "port": "443"},
         "translation": {"address": "fd00::10", "port": "8443"},
-    }}], rule_type="destination")
+    }})
+    test_client, _ = _app(monkeypatch, service)
+    resp = _reorder(test_client, [{"old_number": 7, "new_number": 100}], rule_type="destination")
     assert resp.status_code == 200, resp.text
     r = D + ["100"]
     assert service.executed == [[
@@ -314,45 +318,15 @@ def test_reorder_destination_rules_use_address_and_inbound_interface(client, ser
     ]]
 
 
-@pytest.mark.parametrize("rule_type, rules", [
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"protocol": None, "source": {"bogus": 1}}}]),
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"extra": True}}]),
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"source": "fd00::/64"}}]),
-    ("source", [{"old_number": 1, "new_number": 2}]),
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"inbound_interface": "eth1"}}]),
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"source": {"address": "2001:db8::1"}}}]),
-    ("destination", [{"old_number": 1, "new_number": 2, "rule_data": {"outbound_interface": "eth0"}}]),
-    ("destination", [{"old_number": 1, "new_number": 2, "rule_data": {"destination": {"prefix": "fd00::/64"}}}]),
-    ("source", [
-        {"old_number": 1, "new_number": 3, "rule_data": {}},
-        {"old_number": 1, "new_number": 4, "rule_data": {}},
-    ]),
-    ("source", [
-        {"old_number": 1, "new_number": 3, "rule_data": {}},
-        {"old_number": 2, "new_number": 3, "rule_data": {}},
-    ]),
-    ("source", []),
-    ("static", [{"old_number": 1, "new_number": None}]),
-    ("source", [{"old_number": 0, "new_number": None}]),
-])
-def test_reorder_rejects_untyped_or_mismatched_rule_data(client, service, rule_type, rules):
-    resp = _reorder(client, rules, rule_type=rule_type)
+def test_reorder_rejects_an_unknown_rule_type(client, service):
+    resp = _reorder(client, [{"old_number": 1, "new_number": None}], rule_type="static")
     assert resp.status_code == 422, resp.text
     assert service.device_threads == []
 
 
-def test_reorder_group_on_1_4_is_400(monkeypatch):
-    service = Service(version=V1_4)
-    test_client, _ = _app(monkeypatch, service)
-    resp = _reorder(test_client, [{"old_number": 1, "new_number": 2, "rule_data": RULE_DATA}])
-    assert resp.status_code == 400, resp.text
-    assert "is not supported on this device" in resp.json()["detail"]
-    assert service.executed == []
-
-
-def test_reorder_failed_commit_omits_reordered_message(client, commit):
-    commit.update(status=400, error="commit failed")
-    resp = _reorder(client, [{"old_number": 1, "new_number": None}])
+def test_reorder_failed_commit_omits_reordered_message(monkeypatch):
+    test_client, _ = _app(monkeypatch, _stored("source", {"1": {}}, commit={"status": 400, "error": "commit failed"}))
+    resp = _reorder(test_client, [{"old_number": 1, "new_number": None}])
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": False, "data": None, "error": "commit failed"}
 
@@ -401,14 +375,14 @@ def test_config_route_unconfigured_keeps_the_same_shape(monkeypatch):
 
 
 def test_device_calls_run_off_the_event_loop(monkeypatch):
-    service = Service()
+    service = Service(config={"nat66": {"source": {"rule": {"1": {}}}}})
     calls = []
     test_client, loop_threads = _app(monkeypatch, service, calls)
     assert test_client.get("/vyos/nat66/capabilities").status_code == 200
     assert test_client.get("/vyos/nat66/config").status_code == 200
     assert _post(test_client, [{"op": "delete_source_rule"}]).status_code == 200
     assert _reorder(test_client, [{"old_number": 1, "new_number": None}]).status_code == 200
-    assert len(service.device_threads) == 3
+    assert len(service.device_threads) == 4
     assert loop_threads
     assert not set(service.device_threads) & loop_threads
     from rbac_permissions import FeatureGroup

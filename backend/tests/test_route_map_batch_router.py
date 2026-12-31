@@ -124,7 +124,7 @@ def test_config_returns_the_mapper_parse(client):
     data = resp.json()
     assert data["total"] == 1
     (route_map,) = data["route_maps"]
-    assert [rule["rule_number"] for rule in route_map["rules"]] == [10, 20, 30]
+    assert [rule["rule_number"] for rule in route_map["rules"]] == ["10", "20", "30"]
     first, second, _third = route_map["rules"]
     assert first["set"]["community_add_values"] == ["65000:1", "65000:2"]
     assert first["match"]["community_exact_match"] is True
@@ -274,10 +274,14 @@ def test_gated_op_on_1_4_is_400_and_nothing_runs(client, commit, operation):
     ({"op": "set_tag", "value": "0"}, "set tag must be a number from 1 to 65535"),
     ({"op": "set_community_add", "value": "internet"},
      "set community add must be AA:NN (0-65535:0-65535) or a well-known community"),
+    ({"op": "set_community_add", "value": "65536:1"},
+     "set community add must be AA:NN (0-65535:0-65535) or a well-known community"),
+    ({"op": "set_extcommunity_bandwidth", "value": "max"},
+     "set extcommunity bandwidth must be 1-25600 or one of: cumulative, num-multipaths"),
     ({"op": "set_ip_nexthop", "value": "peer-address"}, "set ip-next-hop must be an IPv4 address"),
     ({"op": "set_as_path_prepend", "value": "65001,65002"},
      "set as-path prepend must be AS numbers from 1 to 4294967295 separated by spaces"),
-    ({"op": "set_rule_description", "value": "x" * 256}, "description must be one line of at most 255 characters"),
+    ({"op": "set_rule_description", "value": "x" * 256}, "description must be one line of at most 255 bytes"),
 ])
 def test_bad_value_is_400(client, operation, detail):
     resp = _batch(client, [{"op": "set_rule"}, operation], rule_number=10)
@@ -313,17 +317,6 @@ def test_failed_commit_reports_the_error(client, commit):
 
 def test_empty_batch_stays_500(client):
     assert _batch(client, []).status_code == 500
-
-
-def test_not_in_the_generic_operations_vocabulary():
-    # Its ops take name and rule from the body, so the introspected signature
-    # would misreport them (same as access-list and prefix-list).
-    import routers.operations.operations as operations
-    from vyos_builders.route_map import RouteMapBatchBuilder
-
-    assert "route-map" not in operations._BUILDER_REGISTRY
-    assert RouteMapBatchBuilder not in operations._BUILDER_REGISTRY.values()
-    assert "RouteMapBatchBuilder" not in vars(operations)
 
 
 # ---------------------------------------------------------------- reorder
@@ -365,8 +358,47 @@ def test_reorder_same_order_commits_nothing(client):
 def test_reorder_requires_the_exact_rule_set(client, numbers):
     resp = _reorder(client, numbers)
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "rule_numbers must list every rule of the route-map"
+    assert resp.json()["detail"] == "The new order must list every configured rule number exactly once"
     assert client.executed == []
+
+
+def _renumbered(client, tree, rules, order):
+    """The set paths below the rules after a reorder, as text."""
+    tree["policy"]["route-map"]["RM"]["rule"] = {number: {"action": "permit", **rule} for number, rule in rules.items()}
+    resp = _reorder(client, order)
+    assert resp.status_code == 200, resp.text
+    return [" ".join(path[4:]) for op, path in client.executed[0] if op == "set"]
+
+
+def test_reorder_keeps_apart_a_rule_010_beside_a_rule_10(client, tree):
+    # 010 stays where it is: it is no moved rule, and its target follows the old rule 20.
+    rules = {"010": {"continue": "20"}, "10": {}, "20": {}, "30": {}}
+    assert "010 continue 30" in _renumbered(client, tree, rules, ["010", "30", "10", "20"])
+
+
+def test_reorder_does_not_take_a_rule_010_for_the_moved_rule_10(client, tree):
+    rules = {"010": {"continue": "15"}, "10": {}, "15": {}, "20": {}}
+    paths = _renumbered(client, tree, rules, ["010", "20", "15", "10"])
+    assert not any(path.startswith("010 ") for path in paths)
+
+
+def test_reorder_moves_a_target_with_a_padded_rule(client, tree):
+    rules = {"5": {"continue": "10"}, "010": {}, "20": {}}
+    assert "5 continue 20" in _renumbered(client, tree, rules, ["5", "20", "010"])
+
+
+@pytest.mark.parametrize("order, target", [
+    # One of 010 and 10 stays: the target stays (written again only where rule 5 itself moves).
+    (["010", "5", "7", "10", "20"], ["7 continue 10"]),
+    (["5", "7", "20", "10", "010"], []),
+    (["5", "7", "010", "20", "10"], []),
+    # Both move: the target follows the unpadded one, and 010 is still number 10.
+    (["5", "7", "20", "010", "10"], ["5 continue 20"]),
+    (["5", "7", "10", "20", "010"], []),
+])
+def test_a_target_of_10_beside_rules_010_and_10(client, tree, order, target):
+    rules = {"5": {"continue": "10"}, "7": {}, "010": {}, "10": {}, "20": {}}
+    assert [path for path in _renumbered(client, tree, rules, order) if " continue " in path] == target
 
 
 def test_reorder_missing_map_is_404(client):

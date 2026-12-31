@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -12,110 +12,122 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Plus, X } from "lucide-react";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Plus, X } from "lucide-react";
-import {
-  ddnsProblem,
   dhcpServerService,
-  type DHCPCapabilitiesResponse,
+  type DdnsCapabilities,
+  type DdnsWriteService,
   type DHCPDdnsConfig,
   type DHCPDdnsDomain,
-  type DHCPDdnsTsigKey,
+  type DdnsForm,
+  type DdnsTsigKeyForm,
+  type DdnsProblem,
 } from "@/lib/api/dhcp-server";
-import { failedSaveMessage } from "./dhcp-save";
-import type { ApiError } from "@/lib/types/api";
+import type { SaveIssue } from "@/lib/save-issue";
+import { caughtMessage } from "@/lib/api-error";
+import { hasLoadedKey, isSecretMaskProblem } from "@/lib/save-ops";
+import { firstFreeId } from "@/lib/validators/number-range";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { ddnsValueProblem, type DdnsValueProblem } from "./dhcp-ddns";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 
 interface DHCPDdnsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   ddns: DHCPDdnsConfig;
-  capabilities: DHCPCapabilitiesResponse | null;
+  capabilities: DdnsCapabilities;
+  /** The global DHCP server unless a VRF passes its own, with its title. */
+  service?: DdnsWriteService;
+  title?: string;
 }
 
-const emptyDdns = (): DHCPDdnsConfig => ({
-  present: false,
-  send_updates: "",
-  conflict_resolution: "",
-  override_client_update: "",
-  override_no_update: "",
-  update_on_renew: "",
-  replace_client_name: "",
-  ttl_percent: "",
-  generated_prefix: "",
-  qualifying_suffix: "",
-  hostname_char_replacement: "",
-  hostname_char_set: "",
-  tsig_keys: [],
-  forward_domains: [],
-  reverse_domains: [],
+/** The form for the stored config; secrets load blank, which keeps the configured one. */
+const ddnsForm = (ddns: DHCPDdnsConfig): DdnsForm => ({
+  present: ddns.present,
+  send_updates: ddns.send_updates ?? "",
+  conflict_resolution: ddns.conflict_resolution ?? "",
+  override_client_update: ddns.override_client_update ?? "",
+  override_no_update: ddns.override_no_update ?? "",
+  update_on_renew: ddns.update_on_renew ?? "",
+  replace_client_name: ddns.replace_client_name ?? "",
+  ttl_percent: ddns.ttl_percent ?? "",
+  generated_prefix: ddns.generated_prefix ?? "",
+  qualifying_suffix: ddns.qualifying_suffix ?? "",
+  hostname_char_replacement: ddns.hostname_char_replacement ?? "",
+  hostname_char_set: ddns.hostname_char_set ?? "",
+  tsig_keys: ddns.tsig_keys.map((k) => ({ ...k, secret: "", loaded_name: k.name })),
+  forward_domains: ddns.forward_domains.map((d) => ({
+    ...d,
+    dns_servers: d.dns_servers.map((s) => ({ ...s })),
+  })),
+  reverse_domains: ddns.reverse_domains.map((d) => ({
+    ...d,
+    dns_servers: d.dns_servers.map((s) => ({ ...s })),
+  })),
 });
 
 export function DHCPDdnsModal({
   open,
   onOpenChange,
   onSuccess,
-  ddns,
+  ddns: current,
   capabilities,
+  service = dhcpServerService,
+  title,
 }: DHCPDdnsModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const optionText = useCatalogProblemText();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<DHCPDdnsConfig>(emptyDdns());
-  const leaf = capabilities?.fields.dynamic_dns_update_leaf?.supported ?? false;
-  const keaCaps = capabilities?.fields.dynamic_dns_update_kea;
+  // The page remounts this dialog on every open, so the form starts from the stored config. The save
+  // is a diff against that: a reload that lands meanwhile does not turn its changes into this form's.
+  const [ddns] = useState(current);
+  const [form, setForm] = useState<DdnsForm>(() => ddnsForm(ddns));
+  const leaf = capabilities.fields.dynamic_dns_update_leaf?.supported ?? false;
+  const keaCaps = capabilities.fields.dynamic_dns_update_kea;
   const kea = keaCaps?.supported ?? false;
   const toggleValues = keaCaps?.toggle_values || [];
   const replaceClientNameValues = keaCaps?.replace_client_name_values || [];
+  const problemText = ({ problem, params }: SaveIssue<DdnsProblem>) => {
+    if (isSecretMaskProblem(problem)) {
+      return tc("rowError", { name: params.name, error: tc(problem, { field: t("ddns.tsigSecret") }) });
+    }
+    const rangeError = (field: string) => tc("rangeError", { field, min: params.min, max: params.max });
+    const serverError = (field: string) => {
+      const error = rangeError(field);
+      const row = params.server === undefined ? error : tc("rowError", { name: `${t("ddns.dnsServerId")} ${params.server}`, error });
+      return tc("rowError", { name: params.name, error: row });
+    };
+    switch (problem) {
+      case "ttlPercentRange":
+        return rangeError(t("catalog.labels.ttl-percent"));
+      case "dnsServerIdRange":
+        return serverError(t("ddns.dnsServerId"));
+      case "dnsServerPortRange":
+        return serverError(tc("port"));
+      default:
+        return t(`ddns.errors.${problem}`);
+    }
+  };
   const algorithms = keaCaps?.tsig_algorithms || [];
   const keyNames = Array.from(new Set(form.tsig_keys.map((k) => k.name.trim()).filter(Boolean)));
-
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setForm({
-      present: ddns.present,
-      send_updates: ddns.send_updates ?? "",
-      conflict_resolution: ddns.conflict_resolution ?? "",
-      override_client_update: ddns.override_client_update ?? "",
-      override_no_update: ddns.override_no_update ?? "",
-      update_on_renew: ddns.update_on_renew ?? "",
-      replace_client_name: ddns.replace_client_name ?? "",
-      ttl_percent: ddns.ttl_percent ?? "",
-      generated_prefix: ddns.generated_prefix ?? "",
-      qualifying_suffix: ddns.qualifying_suffix ?? "",
-      hostname_char_replacement: ddns.hostname_char_replacement ?? "",
-      hostname_char_set: ddns.hostname_char_set ?? "",
-      tsig_keys: ddns.tsig_keys.map((k) => ({ ...k, secret: "" })),
-      forward_domains: ddns.forward_domains.map((d) => ({
-        ...d,
-        dns_servers: d.dns_servers.map((s) => ({ ...s })),
-      })),
-      reverse_domains: ddns.reverse_domains.map((d) => ({
-        ...d,
-        dns_servers: d.dns_servers.map((s) => ({ ...s })),
-      })),
-    });
-  }, [open, ddns]);
 
   const addKey = () => {
     setForm((prev) => ({
       ...prev,
       present: true,
-      tsig_keys: [...prev.tsig_keys, { name: "", algorithm: "", secret: "" }],
+      tsig_keys: [...prev.tsig_keys, { name: "", algorithm: "", secret: "", loaded_name: null }],
     }));
   };
 
-  const updateKey = (index: number, patch: Partial<DHCPDdnsTsigKey>) => {
+  const updateKey = (index: number, patch: Partial<DdnsTsigKeyForm>) => {
     setForm((prev) => ({
       ...prev,
       tsig_keys: prev.tsig_keys.map((k, i) => (i === index ? { ...k, ...patch } : k)),
@@ -142,14 +154,13 @@ export function DHCPDdnsModal({
   };
 
   const addServer = (kind: "forward_domains" | "reverse_domains", index: number) => {
+    const idRange = capabilities.ranges.ddns_dns_server_id;
+    if (!idRange) return;
     setForm((prev) => ({
       ...prev,
       [kind]: prev[kind].map((d, i) => {
         if (i !== index) return d;
-        const used = new Set(d.dns_servers.map((s) => s.id.trim()));
-        let n = 1;
-        while (used.has(String(n))) n += 1;
-        const nextId = String(n);
+        const nextId = firstFreeId(d.dns_servers.map((s) => s.id), idRange.min, idRange);
         return {
           ...d,
           dns_servers: [...d.dns_servers, { id: nextId, address: "", port: "" }],
@@ -158,35 +169,35 @@ export function DHCPDdnsModal({
     }));
   };
 
+  const valueText = (found: DdnsValueProblem) => {
+    if (found.problem === "ddns.errors.secretInvalid") return t(found.problem, found.params);
+    return "label" in found ? t(found.problem, { field: t(found.label), value: found.params.value }) : optionText(found);
+  };
+
   const handleSubmit = async () => {
-    const problem = kea ? ddnsProblem(ddns, form) : null;
-    if (problem) {
-      setError(t(`ddns.errors.${problem}`));
+    const badValue = ddnsValueProblem(form);
+    if (badValue) {
+      setError(valueText(badValue));
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const result = await dhcpServerService.saveDdns(ddns, form, leaf, kea);
-      const saveError = failedSaveMessage(result, t("ddns.saveFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
+      await service.saveDdns(ddns, form, leaf, kea, capabilities.ranges, problemText);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("ddns.saveFailed"));
+      setError(caughtMessage(err, t("ddns.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   const domainEditor = (title: string, kind: "forward_domains" | "reverse_domains") => (
-    <div className="space-y-2">
+    <div role="group" aria-labelledby={`ddns-${kind}-label`} className="space-y-2">
       <div className="flex items-center justify-between">
-        <Label>{title}</Label>
-        <Button type="button" variant="outline" size="sm" onClick={() => addDomain(kind)}>
+        <Label id={`ddns-${kind}-label`}>{title}</Label>
+        <Button type="button" variant="outline" size="sm" onClick={() => addDomain(kind)} disabled={loading}>
           <Plus className="h-3 w-3 mr-1" />
           {tc("add")}
         </Button>
@@ -196,9 +207,10 @@ export function DHCPDdnsModal({
           <div className="flex gap-2">
             <Input
               className="font-mono"
-              placeholder="example.com"
+              placeholder={t("examplePlaceholder", { example: "example.com" })}
               value={domain.name}
               onChange={(e) => updateDomain(kind, index, { name: e.target.value })}
+              aria-label={title}
             />
             <Button
               type="button"
@@ -210,32 +222,28 @@ export function DHCPDdnsModal({
                   [kind]: prev[kind].filter((_, i) => i !== index),
                 }))
               }
+              disabled={loading}
+              aria-label={tc("removeValue", { value: domain.name || title })}
             >
               <X className="h-4 w-4" />
             </Button>
           </div>
-          <Select
-            value={domain.key_name || "__none__"}
-            onValueChange={(v) =>
-              updateDomain(kind, index, { key_name: v === "__none__" ? "" : v })
-            }
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={t("ddns.tsigKeyName")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">{tc("none")}</SelectItem>
-              {keyNames.map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="space-y-1">
+            <Label htmlFor={`ddns-${kind}-${index}-key`}>{t("ddns.tsigKeyName")}</Label>
+            <NamedListSelect
+              id={`ddns-${kind}-${index}-key`}
+              value={domain.key_name ?? ""}
+              names={keyNames}
+              onValueChange={(key_name) => updateDomain(kind, index, { key_name })}
+              disabled={loading}
+            />
+          </div>
           {domain.dns_servers.map((server, sidx) => (
             <div key={sidx} className="flex gap-2">
               <Input
                 className="w-16 font-mono"
+                inputMode="numeric"
+                aria-label={t("ddns.dnsServerId")}
                 value={server.id}
                 onChange={(e) => {
                   const dns_servers = domain.dns_servers.map((s, i) =>
@@ -246,7 +254,8 @@ export function DHCPDdnsModal({
               />
               <Input
                 className="font-mono"
-                placeholder="192.0.2.53"
+                placeholder={t("examplePlaceholder", { example: "192.0.2.53" })}
+                aria-label={t("ddns.dnsServerAddress")}
                 value={server.address ?? ""}
                 onChange={(e) => {
                   const dns_servers = domain.dns_servers.map((s, i) =>
@@ -257,7 +266,9 @@ export function DHCPDdnsModal({
               />
               <Input
                 className="w-20 font-mono"
-                placeholder="53"
+                inputMode="numeric"
+                placeholder={t("examplePlaceholder", { example: "53" })}
+                aria-label={tc("port")}
                 value={server.port ?? ""}
                 onChange={(e) => {
                   const dns_servers = domain.dns_servers.map((s, i) =>
@@ -266,9 +277,23 @@ export function DHCPDdnsModal({
                   updateDomain(kind, index, { dns_servers });
                 }}
               />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() =>
+                  updateDomain(kind, index, {
+                    dns_servers: domain.dns_servers.filter((_, i) => i !== sidx),
+                  })
+                }
+                disabled={loading}
+                aria-label={tc("removeValue", { value: server.address || server.id || t("ddns.dnsServerAddress") })}
+              >
+                <X className="h-4 w-4" />
+              </Button>
             </div>
           ))}
-          <Button type="button" variant="ghost" size="sm" onClick={() => addServer(kind, index)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => addServer(kind, index)} disabled={loading}>
             {t("ddns.addDnsServer")}
           </Button>
         </div>
@@ -285,10 +310,10 @@ export function DHCPDdnsModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[560px] max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{t("ddns.title")}</DialogTitle>
+          <DialogTitle>{title ?? t("ddns.title")}</DialogTitle>
           <DialogDescription>{t("ddns.description")}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 py-2">
+        <fieldset disabled={loading} className="space-y-4 py-2 min-w-0">
           {leaf && (
             <div className="flex items-center gap-2">
               <Checkbox
@@ -315,93 +340,53 @@ export function DHCPDdnsModal({
               </div>
               {form.present && (
                 <>
-                  <div className="space-y-1">
-                    <Label>{t("ddns.sendUpdates")}</Label>
-                    <Select
-                      value={form.send_updates || "__none__"}
-                      onValueChange={(v) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          send_updates: v === "__none__" ? "" : v,
-                        }))
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder={t("unset")} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">{t("unset")}</SelectItem>
-                        {toggleValues.map((v) => (
-                          <SelectItem key={v} value={v}>
-                            {v}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     {(
                       [
-                        ["conflict_resolution", t("ddns.conflictResolution"), toggleValues],
-                        ["override_client_update", t("ddns.overrideClientUpdate"), toggleValues],
-                        ["override_no_update", t("ddns.overrideNoUpdate"), toggleValues],
-                        ["update_on_renew", t("ddns.updateOnRenew"), toggleValues],
-                        ["replace_client_name", t("ddns.replaceClientName"), replaceClientNameValues],
-                      ] as Array<["conflict_resolution" | "override_client_update" | "override_no_update" | "update_on_renew" | "replace_client_name", string, string[]]>
+                        ["send_updates", t("catalog.labels.send-updates"), toggleValues],
+                        ["conflict_resolution", t("catalog.labels.conflict-resolution"), toggleValues],
+                        ["override_client_update", t("catalog.labels.override-client-update"), toggleValues],
+                        ["override_no_update", t("catalog.labels.override-no-update"), toggleValues],
+                        ["update_on_renew", t("catalog.labels.update-on-renew"), toggleValues],
+                        ["replace_client_name", t("catalog.labels.replace-client-name"), replaceClientNameValues],
+                      ] as Array<["send_updates" | "conflict_resolution" | "override_client_update" | "override_no_update" | "update_on_renew" | "replace_client_name", string, string[]]>
                     ).map(([field, label, options]) => (
                       <div className="space-y-1" key={field}>
-                        <Label>{label}</Label>
-                        <Select
-                          value={form[field] || "__none__"}
-                          onValueChange={(v) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              [field]: v === "__none__" ? "" : v,
-                            }))
-                          }
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder={t("unset")} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__none__">{t("unset")}</SelectItem>
-                            {options.map((o) => (
-                              <SelectItem key={o} value={o}>
-                                {o}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        <Label htmlFor={`ddns-${field}`}>{label}</Label>
+                        <NamedListSelect
+                          id={`ddns-${field}`}
+                          value={form[field] ?? ""}
+                          names={options}
+                          noneLabel={tc("notSet")}
+                          onValueChange={(v) => setForm((prev) => ({ ...prev, [field]: v }))}
+                          disabled={loading}
+                        />
                       </div>
                     ))}
-                    <div className="space-y-1">
-                      <Label>{t("ddns.ttlPercent")}</Label>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={100}
-                        placeholder={t("unset")}
-                        value={form.ttl_percent ?? ""}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, ttl_percent: e.target.value }))
-                        }
-                      />
-                    </div>
+                    <NumberField
+                      className="space-y-1"
+                      id="ddns-ttl-percent"
+                      label={t("catalog.labels.ttl-percent")}
+                      value={form.ttl_percent ?? ""}
+                      onChange={(ttl_percent) => setForm((prev) => ({ ...prev, ttl_percent }))}
+                      range={capabilities.ranges.ddns_ttl_percent}
+                    />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     {(
                       [
-                        ["generated_prefix", t("ddns.generatedPrefix"), "myhost"],
-                        ["qualifying_suffix", t("ddns.qualifyingSuffix"), "example.com"],
-                        ["hostname_char_set", t("ddns.hostnameCharSet"), "[^A-Za-z0-9.-]"],
-                        ["hostname_char_replacement", t("ddns.hostnameCharReplacement"), "-"],
+                        ["generated_prefix", t("catalog.labels.generated-prefix"), "myhost"],
+                        ["qualifying_suffix", t("catalog.labels.qualifying-suffix"), "example.com"],
+                        ["hostname_char_set", t("catalog.labels.hostname-char-set"), "[^A-Za-z0-9.-]"],
+                        ["hostname_char_replacement", t("catalog.labels.hostname-char-replacement"), "-"],
                       ] as Array<["generated_prefix" | "qualifying_suffix" | "hostname_char_set" | "hostname_char_replacement", string, string]>
                     ).map(([field, label, ph]) => (
                       <div className="space-y-1" key={field}>
-                        <Label>{label}</Label>
+                        <Label htmlFor={`ddns-${field}`}>{label}</Label>
                         <Input
+                          id={`ddns-${field}`}
                           className="font-mono"
-                          placeholder={ph}
+                          placeholder={t("examplePlaceholder", { example: ph })}
                           value={form[field] ?? ""}
                           onChange={(e) =>
                             setForm((prev) => ({ ...prev, [field]: e.target.value }))
@@ -410,10 +395,10 @@ export function DHCPDdnsModal({
                       </div>
                     ))}
                   </div>
-                  <div className="space-y-2">
+                  <div role="group" aria-labelledby="ddns-tsig-keys-label" className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <Label>{t("ddns.tsigKeys")}</Label>
-                      <Button type="button" variant="outline" size="sm" onClick={addKey}>
+                      <Label id="ddns-tsig-keys-label">{t("ddns.tsigKeys")}</Label>
+                      <Button type="button" variant="outline" size="sm" onClick={addKey} disabled={loading}>
                         <Plus className="h-3 w-3 mr-1" />
                         {tc("add")}
                       </Button>
@@ -423,6 +408,7 @@ export function DHCPDdnsModal({
                         <div className="flex gap-2">
                           <Input
                             placeholder={t("ddns.keyName")}
+                            aria-label={t("ddns.tsigKeyName")}
                             value={key.name}
                             onChange={(e) => updateKey(index, { name: e.target.value })}
                           />
@@ -436,30 +422,27 @@ export function DHCPDdnsModal({
                                 tsig_keys: prev.tsig_keys.filter((_, i) => i !== index),
                               }))
                             }
+                            disabled={loading}
+                            aria-label={tc("removeValue", { value: key.name || t("ddns.tsigKeyName") })}
                           >
                             <X className="h-4 w-4" />
                           </Button>
                         </div>
-                        <Select
-                          value={key.algorithm ?? ""}
-                          onValueChange={(v) => updateKey(index, { algorithm: v })}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder={t("unset")} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {algorithms.map((a) => (
-                              <SelectItem key={a} value={a}>
-                                {a}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
+                        <div className="space-y-1">
+                          <Label htmlFor={`ddns-key-${index}-algorithm`}>{t("ddns.tsigAlgorithm")}</Label>
+                          <NamedListSelect
+                            id={`ddns-key-${index}-algorithm`}
+                            value={key.algorithm ?? ""}
+                            names={algorithms}
+                            noneLabel={t("ddns.selectAlgorithm")}
+                            onValueChange={(algorithm) => updateKey(index, { algorithm })}
+                            disabled={loading}
+                          />
+                        </div>
+                        <SecretInput
                           className="font-mono"
-                          placeholder={t("ddns.base64Secret")}
+                          placeholder={t(hasLoadedKey(key.name.trim(), key.loaded_name) ? "ddns.secretKeep" : "ddns.base64Secret")}
+                          aria-label={t("ddns.tsigSecret")}
                           value={key.secret ?? ""}
                           onChange={(e) => updateKey(index, { secret: e.target.value })}
                         />
@@ -472,13 +455,8 @@ export function DHCPDdnsModal({
               )}
             </>
           )}
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
-        </div>
+          <FormErrorLine message={error} />
+        </fieldset>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             {tc("cancel")}

@@ -45,7 +45,7 @@ def _ops(builder):
 def test_v14_mapper_has_no_interface_identifier_path():
     mapper = get_l2tpv3_mapper("1.4")
     assert type(mapper) is L2TPv3InterfaceMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
     assert not hasattr(mapper, "get_ipv6_address_interface_identifier")
     assert not hasattr(mapper, "get_ipv6_address_interface_identifier_path")
 
@@ -53,7 +53,7 @@ def test_v14_mapper_has_no_interface_identifier_path():
 def test_v15_mapper_emits_interface_identifier_path():
     mapper = get_l2tpv3_mapper("1.5")
     assert isinstance(mapper, L2TPv3Mapper_v1_5)
-    assert mapper.versioned_interface_nodes() == frozenset({"ipv6_address_interface_identifier"})
+    assert mapper.versioned_nodes() == frozenset({"ipv6_address_interface_identifier"})
     assert mapper.get_ipv6_address_interface_identifier(IFACE, IID) == [
         "interfaces", "l2tpv3", IFACE, "ipv6", "address", "interface-identifier", IID,
     ]
@@ -97,7 +97,7 @@ def test_interface_identifier_capability_reads_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
         L2TPv3InterfaceMapper,
-        "versioned_interface_nodes",
+        "versioned_nodes",
         lambda self: frozenset(),
     )
     caps = L2TPv3InterfaceBuilderMixin(version="1.5").get_capabilities()
@@ -110,10 +110,10 @@ def test_interface_identifier_capability_reads_the_mapper(monkeypatch):
 
 def test_parse_reads_interface_identifier():
     """The shared parse reads the leaf; on 1.4 it is absent and stays None."""
-    raw = {IFACE: {"ipv6": {"address": {"interface-identifier": IID}}}}
-    parsed = get_l2tpv3_mapper("1.5").parse_interfaces_of_type(raw)
+    raw = {"interfaces": {"l2tpv3": {IFACE: {"ipv6": {"address": {"interface-identifier": IID}}}}}}
+    parsed = get_l2tpv3_mapper("1.5").parse_config(raw)
     assert parsed["interfaces"][0]["ipv6_address_interface_identifier"] == IID
-    parsed = get_l2tpv3_mapper("1.4").parse_interfaces_of_type({IFACE: {}})
+    parsed = get_l2tpv3_mapper("1.4").parse_config({"interfaces": {"l2tpv3": {IFACE: {}}}})
     assert parsed["interfaces"][0]["ipv6_address_interface_identifier"] is None
 
 
@@ -165,6 +165,37 @@ def test_batch_rejects_interface_identifier_on_1_4_without_commit():
 
 def test_modal_gates_interface_identifier_on_capability():
     text = MODAL.read_text()
-    assert "capabilities?.features.ipv6_address_interface_identifier?.supported" in text
-    assert "version_info" not in text
-    assert "is_1_5" not in text
+    assert 'l2tpv3Supports(capabilities, "ipv6_address_interface_identifier")' in text
+    assert "identifierSupported && (" in text
+    # The save ops drop the leaf from the form when the device lacks it.
+    save_ops = (REPO / "frontend/src/lib/api/l2tpv3-save-ops.ts").read_text()
+    assert 'l2tpv3Supports(caps, "ipv6_address_interface_identifier")' in save_ops
+    for source in (text, save_ops):
+        assert "version_info" not in source
+        assert "is_1_5" not in source
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_ranges_match_the_lab_validators(version):
+    assert get_l2tpv3_mapper(version).ranges() == {
+        "mtu": {"min": 68, "max": 16000},
+        "tunnel_id": {"min": 1, "max": 429496729},
+        "peer_tunnel_id": {"min": 1, "max": 429496729},
+        "session_id": {"min": 1, "max": 429496729},
+        "peer_session_id": {"min": 1, "max": 429496729},
+        "destination_port": {"min": 1, "max": 65535},
+        "source_port": {"min": 1, "max": 65535},
+        "adjust_mss": {"min": 536, "max": 65534},
+        "arp_cache_timeout": {"min": 1, "max": 86400},
+        "base_reachable_time": {"min": 1, "max": 86400},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    monkeypatch.setattr(L2TPv3InterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    monkeypatch.setattr(L2TPv3InterfaceMapper, "adjust_mss_keywords", lambda self: ["kw"])
+    caps = L2TPv3InterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
+    assert caps["values"]["adjust_mss_keywords"] == ["kw"]

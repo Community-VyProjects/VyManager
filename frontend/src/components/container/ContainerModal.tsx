@@ -13,9 +13,9 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -25,8 +25,9 @@ import {
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
-import { AlertCircle, AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { RowList } from "@/components/ui/row-list";
+import { AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { containerService } from "@/lib/api/container";
 import type {
@@ -37,25 +38,25 @@ import type {
   ContainerNetworkConfig,
 } from "@/lib/api/container";
 import {
+  containerPortPatched,
   containerProblem,
+  containerWithDrafts,
   emptyContainer,
-  DESCRIPTION_MAX,
-  HEALTH_INTERVAL_RANGE,
-  HEALTH_RETRY_RANGE,
-  HEALTH_TIMEOUT_RANGE,
-  ID_RANGE,
-  MEMORY_RANGE,
+  NO_CONTAINER_DRAFTS,
   removableVolumeDirs,
-  SHARED_MEMORY_RANGE,
-  STOP_TIMEOUT_RANGE,
-  TMPFS_SIZE_RANGE,
   VOLUME_BASE,
-  type ContainerProblem,
+  type ContainerDrafts,
+  type ContainerForm,
+  type ContainerPortRow,
 } from "@/lib/api/container-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
-import { RowList } from "./RowList";
-import { SECTION_LABEL_KEYS } from "./container-form";
+import { publishedPortsNoteKey } from "./container-form";
+import { DESCRIPTION_MAX_BYTES } from "@/lib/validators/description";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useContainerProblemText } from "./useContainerProblemText";
+import { useOptionalText } from "@/components/ui/optional-text";
+import { PartLoading } from "@/components/ui/part-loading";
 
 interface Props {
   open: boolean;
@@ -75,7 +76,7 @@ interface Props {
 /** Select item for a typed interval in seconds. */
 const CUSTOM = "custom";
 
-function seed(container: ContainerInstance | null): ContainerInstance {
+function seed(container: ContainerInstance | null): ContainerForm {
   const c = container ?? emptyContainer();
   return {
     ...c,
@@ -107,11 +108,17 @@ export function ContainerModal({
   const t = useTranslations("containers");
   const tr = useTranslations("containerResources");
   const tc = useTranslations("common");
+  const optionalText = useOptionalText();
+  const valueLabel = optionalText(t("modal.value"));
+  const problemText = useContainerProblemText();
   const isEditMode = !!container;
-  const { features, values } = capabilities;
+  const { features, values, ranges } = capabilities;
 
-  const [draft, setDraft] = useState<ContainerInstance>(() => seed(container));
+  const [draft, setDraft] = useState<ContainerForm>(() => seed(container));
+  const [drafts, setDrafts] = useState<ContainerDrafts>(NO_CONTAINER_DRAFTS);
   const attachment: ContainerNetworkAttachment | undefined = draft.networks[0];
+  const attachedNetwork = availableNetworks.find((n) => n.name === attachment?.name);
+  const portsNoteKey = publishedPortsNoteKey(draft.allow_host_networks, attachedNetwork, draft.ports.length);
   const health: ContainerHealthCheck = draft.health_check ?? {};
   const macKeywords = values.network_mac_keywords || [];
   const intervalKeywords = values.health_check_interval_keywords || [];
@@ -125,9 +132,12 @@ export function ContainerModal({
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("general");
 
-  const set = (patch: Partial<ContainerInstance>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<ContainerForm>) => setDraft((d) => ({ ...d, ...patch }));
   const setHealth = (patch: Partial<ContainerHealthCheck>) =>
     setDraft((d) => ({ ...d, health_check: { ...(d.health_check ?? {}), ...patch } }));
+  // Every field of a port row is patched from the latest form: its chip editor writes twice in one event.
+  const patchPort = (index: number, patch: Partial<ContainerPortRow>) =>
+    setDraft((d) => containerPortPatched(d, index, patch));
   const setAttachment = (patch: Partial<ContainerNetworkAttachment>) =>
     setDraft((d) => (d.networks[0] ? { ...d, networks: [{ ...d.networks[0], ...patch }] } : d));
 
@@ -135,9 +145,6 @@ export function ContainerModal({
     if (!next && saving) return;
     onOpenChange(next);
   };
-
-  const problemText = (p: ContainerProblem) =>
-    t(`problems.${p.key}`, { ...p.values, section: p.section ? t(SECTION_LABEL_KEYS[p.section]) : "" });
 
   /**
    * Sources a configured volume already uses (this container's stored ones and every other
@@ -149,11 +156,14 @@ export function ContainerModal({
   );
 
   const handleSubmit = async () => {
-    const issue = containerProblem(container, draft, {
+    const saved = containerWithDrafts(draft, drafts);
+    const issue = containerProblem(container, saved, {
       features,
+      ranges,
       existingNames: containers.map((c) => c.name),
       networks: availableNetworks,
       values,
+      intervalInSeconds: intervalSeconds,
       rules: capabilities,
       containers,
     });
@@ -170,13 +180,9 @@ export function ContainerModal({
         const source = (vol.source ?? "").trim();
         if (source.startsWith(VOLUME_BASE) && !usedVolumeSources.has(source)) dirs.add(source);
       }
-      const mkdirResult = await containerService.createContainerDirs([...dirs]);
-      if (!mkdirResult.success) {
-        setError(mkdirResult.error || t("modal.createDirsFailed"));
-        return;
-      }
+      await answeredRun(() => containerService.createContainerDirs([...dirs]), t("modal.createDirsFailed"))();
 
-      await onSubmit(draft);
+      await onSubmit(saved);
 
       // Best-effort: remove a host path this edit stopped using, unless a kept
       // volume of this container or any volume of another container still uses it.
@@ -199,14 +205,21 @@ export function ContainerModal({
       }
       onOpenChange(false);
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
   };
 
-  const pickNetwork = (name: string) =>
-    set(name ? { networks: [{ name, addresses: [], mac: "" }], allow_host_networks: false } : { networks: [] });
+  // The attachment's add-box text goes with the attachment.
+  const dropAttachment = () => {
+    set({ networks: [] });
+    setDrafts((d) => ({ ...d, addresses: "" }));
+  };
+  const pickNetwork = (name: string) => {
+    dropAttachment();
+    if (name) set({ networks: [{ name, addresses: [], mac: "" }], allow_host_networks: false });
+  };
 
   const capabilityNames = [
     ...(values.capabilities || []),
@@ -241,18 +254,18 @@ export function ContainerModal({
           <DialogDescription>{isEditMode ? t("modal.editDescription") : t("modal.addDescription")}</DialogDescription>
         </DialogHeader>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-1">
-          <TabsList className="w-full justify-start overflow-x-auto flex-nowrap">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-1 min-w-0">
+          <TabsList className="w-full justify-start">
             {tabs.map((tab) => (
-              <TabsTrigger key={tab} value={tab} className="text-xs shrink-0">
+              <TabsTrigger key={tab} value={tab} className="text-xs">
                 {t(`modal.tabs.${tab}`)}
               </TabsTrigger>
             ))}
           </TabsList>
 
-          <ScrollArea className="max-h-[55vh] mt-2 pr-4">
+          <fieldset disabled={saving} className="mt-2 min-w-0">
             {/* ---------------------------------------------------------------- General */}
-            <TabsContent value="general" className="m-0 px-1">
+            <TabsContent value="general" className="m-0">
               <div className="space-y-4 pb-2">
                 <div className="space-y-2">
                   <Label htmlFor="c-name">{t("modal.containerName")}</Label>
@@ -307,10 +320,7 @@ export function ContainerModal({
                       </div>
                       <div className="max-h-48 overflow-y-auto p-1">
                         {imagesLoading ? (
-                          <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                            {t("modal.loadingImages")}
-                          </div>
+                          <PartLoading message={t("modal.loadingImages")} />
                         ) : (
                           <>
                             {imagesError && (
@@ -361,7 +371,7 @@ export function ContainerModal({
                     id="c-desc"
                     value={draft.description ?? ""}
                     onChange={(e) => set({ description: e.target.value })}
-                    maxLength={DESCRIPTION_MAX}
+                    maxLength={DESCRIPTION_MAX_BYTES}
                     placeholder={tc("optionalDescription")}
                   />
                 </div>
@@ -370,10 +380,11 @@ export function ContainerModal({
                   <Label htmlFor="c-restart">{t("modal.restartPolicy")}</Label>
                   <NamedListSelect
                     id="c-restart"
+                    disabled={saving}
                     value={draft.restart ?? ""}
                     names={values.restart_policies || []}
                     onValueChange={(v) => set({ restart: v })}
-                    noneLabel={t("modal.defaultOption")}
+                    noneLabel={tc("default")}
                   />
                 </div>
 
@@ -382,10 +393,11 @@ export function ContainerModal({
                     <Label htmlFor="c-log">{t("modal.logDriver")}</Label>
                     <NamedListSelect
                       id="c-log"
+                      disabled={saving}
                       value={draft.log_driver ?? ""}
                       names={values.log_drivers || []}
                       onValueChange={(v) => set({ log_driver: v })}
-                      noneLabel={t("modal.defaultOption")}
+                      noneLabel={tc("default")}
                     />
                   </div>
                 )}
@@ -398,7 +410,7 @@ export function ContainerModal({
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Runtime */}
-            <TabsContent value="runtime" className="m-0 px-1">
+            <TabsContent value="runtime" className="m-0">
               <div className="space-y-4 pb-2">
                 <div className="space-y-2">
                   <Label htmlFor="c-cmd">{t("modal.command")}</Label>
@@ -414,38 +426,68 @@ export function ContainerModal({
                   <Input id="c-args" value={draft.arguments ?? ""} onChange={(e) => set({ arguments: e.target.value })} placeholder="--flag value --other" className="font-mono" />
                 </div>
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="c-cpu">{t("modal.cpuQuota")}</Label>
-                    <Input id="c-cpu" value={draft.cpu_quota ?? ""} onChange={(e) => set({ cpu_quota: e.target.value })} placeholder={t("modal.cpuQuotaPlaceholder")} className="font-mono" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="c-mem">{t("modal.memory")}</Label>
-                    <Input id="c-mem" type="number" min={MEMORY_RANGE.min} max={MEMORY_RANGE.max} value={draft.memory ?? ""} onChange={(e) => set({ memory: e.target.value })} placeholder={t("modal.memoryPlaceholder")} className="font-mono" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="c-shmem">{t("modal.sharedMemory")}</Label>
-                    <Input id="c-shmem" type="number" min={SHARED_MEMORY_RANGE.min} max={SHARED_MEMORY_RANGE.max} value={draft.shared_memory ?? ""} onChange={(e) => set({ shared_memory: e.target.value })} placeholder={t("modal.sharedMemoryPlaceholder")} className="font-mono" />
-                  </div>
+                  <NumberField
+                    id="c-cpu"
+                    label={t("modal.cpuQuota")}
+                    value={draft.cpu_quota ?? ""}
+                    onChange={(value) => set({ cpu_quota: value })}
+                    range={null}
+                    placeholder={t("modal.cpuQuotaPlaceholder")}
+                    decimal
+                    mono
+                  />
+                  <NumberField
+                    id="c-mem"
+                    label={t("modal.memory")}
+                    value={draft.memory ?? ""}
+                    onChange={(value) => set({ memory: value })}
+                    range={ranges.memory}
+                    placeholder={t("modal.memoryPlaceholder")}
+                    mono
+                  />
+                  <NumberField
+                    id="c-shmem"
+                    label={t("modal.sharedMemory")}
+                    value={draft.shared_memory ?? ""}
+                    onChange={(value) => set({ shared_memory: value })}
+                    range={ranges.shared_memory}
+                    placeholder={t("modal.sharedMemoryPlaceholder")}
+                    mono
+                  />
                 </div>
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="c-uid">{t("modal.uid")}</Label>
-                    <Input id="c-uid" type="number" min={ID_RANGE.min} max={ID_RANGE.max} value={draft.uid ?? ""} onChange={(e) => set({ uid: e.target.value })} placeholder={t("modal.idPlaceholder")} className="font-mono" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="c-gid">{t("modal.gid")}</Label>
-                    <Input id="c-gid" type="number" min={ID_RANGE.min} max={ID_RANGE.max} value={draft.gid ?? ""} onChange={(e) => set({ gid: e.target.value })} placeholder={t("modal.idPlaceholder")} className="font-mono" />
-                  </div>
+                  <NumberField
+                    id="c-uid"
+                    label={t("modal.uid")}
+                    value={draft.uid ?? ""}
+                    onChange={(value) => set({ uid: value })}
+                    range={ranges.uid}
+                    placeholder={t("modal.idPlaceholder")}
+                    mono
+                  />
+                  <NumberField
+                    id="c-gid"
+                    label={t("modal.gid")}
+                    value={draft.gid ?? ""}
+                    onChange={(value) => set({ gid: value })}
+                    range={ranges.gid}
+                    placeholder={t("modal.idPlaceholder")}
+                    mono
+                  />
                   <div className="space-y-2">
                     <Label htmlFor="c-hn">{t("modal.hostname")}</Label>
                     <Input id="c-hn" value={draft.host_name ?? ""} onChange={(e) => set({ host_name: e.target.value })} placeholder="container-host" className="font-mono" />
                   </div>
                 </div>
                 {features.stop_timeout && (
-                  <div className="space-y-2">
-                    <Label htmlFor="c-stop">{t("modal.stopTimeout")}</Label>
-                    <Input id="c-stop" type="number" min={STOP_TIMEOUT_RANGE.min} max={STOP_TIMEOUT_RANGE.max} value={draft.stop_timeout ?? ""} onChange={(e) => set({ stop_timeout: e.target.value })} className="font-mono" />
-                  </div>
+                  <NumberField
+                    id="c-stop"
+                    label={t("modal.stopTimeout")}
+                    value={draft.stop_timeout ?? ""}
+                    onChange={(value) => set({ stop_timeout: value })}
+                    range={ranges.stop_timeout}
+                    mono
+                  />
                 )}
 
                 {features.health_check && (
@@ -460,6 +502,7 @@ export function ContainerModal({
                         <Label htmlFor="c-hc-interval">{t("modal.healthInterval")}</Label>
                         <Select
                           value={intervalMode}
+                          disabled={saving}
                           onValueChange={(mode) => {
                             setIntervalSeconds(mode === CUSTOM);
                             setHealth({ interval: intervalKeywords.includes(mode) ? mode : "" });
@@ -467,7 +510,7 @@ export function ContainerModal({
                         >
                           <SelectTrigger id="c-hc-interval"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value={NONE_SENTINEL}>{t("modal.defaultOption")}</SelectItem>
+                            <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
                             {intervalKeywords.map((keyword) => (
                               <SelectItem key={keyword} value={keyword} className="font-mono">{keyword}</SelectItem>
                             ))}
@@ -476,21 +519,33 @@ export function ContainerModal({
                         </Select>
                       </div>
                       {intervalSeconds && (
-                        <div className="space-y-2">
-                          <Label htmlFor="c-hc-seconds">{t("modal.healthIntervalSeconds")}</Label>
-                          <Input id="c-hc-seconds" type="number" min={HEALTH_INTERVAL_RANGE.min} max={HEALTH_INTERVAL_RANGE.max} value={health.interval ?? ""} onChange={(e) => setHealth({ interval: e.target.value })} className="font-mono" />
-                        </div>
+                        <NumberField
+                          id="c-hc-seconds"
+                          label={t("modal.healthIntervalCustom")}
+                          value={health.interval ?? ""}
+                          onChange={(value) => setHealth({ interval: value })}
+                          range={ranges.health_check_interval}
+                          mono
+                        />
                       )}
                     </div>
                     <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-2">
-                        <Label htmlFor="c-hc-retry">{t("modal.healthRetry")}</Label>
-                        <Input id="c-hc-retry" type="number" min={HEALTH_RETRY_RANGE.min} max={HEALTH_RETRY_RANGE.max} value={health.retry ?? ""} onChange={(e) => setHealth({ retry: e.target.value })} className="font-mono" />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="c-hc-timeout">{t("modal.healthTimeout")}</Label>
-                        <Input id="c-hc-timeout" type="number" min={HEALTH_TIMEOUT_RANGE.min} max={HEALTH_TIMEOUT_RANGE.max} value={health.timeout ?? ""} onChange={(e) => setHealth({ timeout: e.target.value })} className="font-mono" />
-                      </div>
+                      <NumberField
+                        id="c-hc-retry"
+                        label={t("modal.healthRetry")}
+                        value={health.retry ?? ""}
+                        onChange={(value) => setHealth({ retry: value })}
+                        range={ranges.health_check_retry}
+                        mono
+                      />
+                      <NumberField
+                        id="c-hc-timeout"
+                        label={t("modal.healthTimeout")}
+                        value={health.timeout ?? ""}
+                        onChange={(value) => setHealth({ timeout: value })}
+                        range={ranges.health_check_timeout}
+                        mono
+                      />
                     </div>
                   </div>
                 )}
@@ -498,15 +553,16 @@ export function ContainerModal({
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Networking */}
-            <TabsContent value="networking" className="m-0 px-1">
+            <TabsContent value="networking" className="m-0">
               <div className="space-y-5 pb-2">
                 <div className="flex items-center gap-2">
                   <Checkbox
                     id="c-ahn"
                     checked={draft.allow_host_networks}
-                    onCheckedChange={(v) =>
-                      set(v === true ? { allow_host_networks: true, networks: [] } : { allow_host_networks: false })
-                    }
+                    onCheckedChange={(v) => {
+                      set({ allow_host_networks: v === true });
+                      if (v === true) dropAttachment();
+                    }}
                   />
                   <Label htmlFor="c-ahn" className="cursor-pointer">{t("modal.allowHostNetworks")}</Label>
                 </div>
@@ -517,6 +573,7 @@ export function ContainerModal({
                       <Label htmlFor="c-net">{tr("wizard.network")}</Label>
                       <NamedListSelect
                         id="c-net"
+                        disabled={saving}
                         value={attachment?.name ?? ""}
                         names={availableNetworks.map((n) => n.name)}
                         onValueChange={pickNetwork}
@@ -528,6 +585,8 @@ export function ContainerModal({
                           label={t("modal.addresses")}
                           values={attachment.addresses}
                           onChange={(addresses) => setAttachment({ addresses })}
+                          draft={drafts.addresses}
+                          onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
                           placeholder={t("modal.addressPlaceholder")}
                         />
                         {features.network_mac && (
@@ -552,47 +611,53 @@ export function ContainerModal({
                   onChange={(ports) => set({ ports })}
                   newRow={() => ({ name: "", source: "", destination: "", protocol: "", listen_addresses: [] })}
                   addLabel={t("modal.addPort")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
-                  {(row, index, update) => (
+                  {(row, index) => (
                     <>
-                      <Input aria-label={t("modal.portNamePlaceholder")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder={t("modal.portNamePlaceholder")} className="font-mono self-end" />
+                      <Input aria-label={t("modal.portNamePlaceholder")} value={row.name} onChange={(e) => patchPort(index, { name: e.target.value })} placeholder={t("modal.portNamePlaceholder")} className="font-mono self-end" />
                       <div className="space-y-1">
                         <Label htmlFor={`c-port-proto-${index}`} className="text-xs">{t("modal.protocol")}</Label>
                         <NamedListSelect
                           id={`c-port-proto-${index}`}
+                          disabled={saving}
                           value={row.protocol ?? ""}
                           names={values.port_protocols || []}
-                          onValueChange={(v) => update({ protocol: v })}
-                          noneLabel={t("modal.defaultOption")}
+                          onValueChange={(v) => patchPort(index, { protocol: v })}
+                          noneLabel={tc("default")}
                         />
                       </div>
-                      <Input aria-label={t("modal.hostPort")} value={row.source ?? ""} onChange={(e) => update({ source: e.target.value })} placeholder={t("modal.hostPort")} className="font-mono" />
-                      <Input aria-label={t("modal.containerPort")} value={row.destination ?? ""} onChange={(e) => update({ destination: e.target.value })} placeholder={t("modal.containerPort")} className="font-mono" />
+                      <Input aria-label={t("modal.hostPort")} value={row.source ?? ""} onChange={(e) => patchPort(index, { source: e.target.value })} placeholder={t("modal.hostPort")} className="font-mono" />
+                      <Input aria-label={t("modal.containerPort")} value={row.destination ?? ""} onChange={(e) => patchPort(index, { destination: e.target.value })} placeholder={t("modal.containerPort")} className="font-mono" />
                       <div className="col-span-2">
                         <MultiValueInput
                           label={t("modal.listenAddresses")}
                           values={row.listen_addresses}
-                          onChange={(listen_addresses) => update({ listen_addresses })}
+                          onChange={(listen_addresses) => patchPort(index, { listen_addresses })}
+                          draft={row.listenDraft ?? ""}
+                          onDraftChange={(listenDraft) => patchPort(index, { listenDraft })}
                           placeholder={t("modal.addressPlaceholder")}
                         />
                       </div>
                     </>
                   )}
                 </RowList>
+                {portsNoteKey && <p className="text-xs text-muted-foreground">{t(portsNoteKey)}</p>}
 
                 <MultiValueInput
                   label={t("modal.nameServers")}
                   values={draft.name_servers}
                   onChange={(name_servers) => set({ name_servers })}
+                  draft={drafts.nameServers}
+                  onDraftChange={(nameServers) => setDrafts((d) => ({ ...d, nameServers }))}
                   placeholder={t("modal.dnsServerIp")}
                 />
               </div>
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Storage */}
-            <TabsContent value="storage" className="m-0 px-1">
+            <TabsContent value="storage" className="m-0">
               <div className="space-y-5 pb-2">
                 <RowList
                   title={t("modal.volumeMounts")}
@@ -600,7 +665,7 @@ export function ContainerModal({
                   onChange={(volumes) => set({ volumes })}
                   newRow={() => ({ name: "", source: "", destination: "", mode: "", propagation: "" })}
                   addLabel={t("modal.addVolume")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, index, update, added) => (
@@ -623,20 +688,22 @@ export function ContainerModal({
                         <Label htmlFor={`c-vol-mode-${index}`} className="text-xs">{t("modal.mode")}</Label>
                         <NamedListSelect
                           id={`c-vol-mode-${index}`}
+                          disabled={saving}
                           value={row.mode ?? ""}
                           names={values.volume_modes || []}
                           onValueChange={(v) => update({ mode: v })}
-                          noneLabel={t("modal.defaultOption")}
+                          noneLabel={tc("default")}
                         />
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor={`c-vol-prop-${index}`} className="text-xs">{t("modal.propagation")}</Label>
                         <NamedListSelect
                           id={`c-vol-prop-${index}`}
+                          disabled={saving}
                           value={row.propagation ?? ""}
                           names={values.volume_propagations || []}
                           onValueChange={(v) => update({ propagation: v })}
-                          noneLabel={t("modal.defaultOption")}
+                          noneLabel={tc("default")}
                         />
                       </div>
                     </>
@@ -650,14 +717,14 @@ export function ContainerModal({
                     onChange={(tmpfs_mounts) => set({ tmpfs_mounts })}
                     newRow={() => ({ name: "", destination: "", size: "" })}
                     addLabel={t("modal.addTmpfs")}
-                    removeLabel={t("modal.removeRow")}
+                    removeLabel={tc("remove")}
                     disabled={saving}
                   >
                     {(row, _index, update) => (
                       <>
                         <Input aria-label={t("modal.mountName")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder={t("modal.mountName")} className="font-mono" />
                         <Input aria-label={t("modal.mountPath")} value={row.destination ?? ""} onChange={(e) => update({ destination: e.target.value })} placeholder={t("modal.mountPath")} className="font-mono" />
-                        <Input aria-label={t("modal.sizeMb")} type="number" min={TMPFS_SIZE_RANGE.min} max={TMPFS_SIZE_RANGE.max} value={row.size ?? ""} onChange={(e) => update({ size: e.target.value })} placeholder={t("modal.sizeMb")} className="font-mono" />
+                        <Input aria-label={t("modal.sizeMb")} inputMode="numeric" value={row.size ?? ""} onChange={(e) => update({ size: e.target.value })} placeholder={t("modal.sizeMb")} className="font-mono" />
                       </>
                     )}
                   </RowList>
@@ -669,7 +736,7 @@ export function ContainerModal({
                   onChange={(devices) => set({ devices })}
                   newRow={() => ({ name: "", source: "", destination: "" })}
                   addLabel={t("modal.addDevice")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, _index, update) => (
@@ -684,7 +751,7 @@ export function ContainerModal({
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Environment */}
-            <TabsContent value="environment" className="m-0 px-1">
+            <TabsContent value="environment" className="m-0">
               <div className="space-y-5 pb-2">
                 <RowList
                   title={t("modal.environmentVariables")}
@@ -692,13 +759,13 @@ export function ContainerModal({
                   onChange={(environments) => set({ environments })}
                   newRow={() => ({ name: "", value: "" })}
                   addLabel={t("modal.addVariable")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, _index, update) => (
                     <>
                       <Input aria-label={t("modal.variableName")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder={t("modal.variableName")} className="font-mono" />
-                      <Input aria-label={t("modal.valueOptional")} value={row.value ?? ""} onChange={(e) => update({ value: e.target.value })} placeholder={t("modal.valueOptional")} className="font-mono" />
+                      <Input aria-label={valueLabel} value={row.value ?? ""} onChange={(e) => update({ value: e.target.value })} placeholder={valueLabel} className="font-mono" />
                     </>
                   )}
                 </RowList>
@@ -709,7 +776,7 @@ export function ContainerModal({
                   onChange={(labels) => set({ labels })}
                   newRow={() => ({ name: "", value: "" })}
                   addLabel={t("modal.addLabel")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, _index, update) => (
@@ -723,7 +790,7 @@ export function ContainerModal({
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Security */}
-            <TabsContent value="security" className="m-0 px-1">
+            <TabsContent value="security" className="m-0">
               <div className="space-y-5 pb-2">
                 <div className="space-y-3">
                   <p className="text-sm font-semibold">{t("modal.hostAccess")}</p>
@@ -769,27 +836,22 @@ export function ContainerModal({
                   onChange={(sysctl_params) => set({ sysctl_params })}
                   newRow={() => ({ name: "", value: "" })}
                   addLabel={t("modal.addParameter")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, _index, update) => (
                     <>
                       <Input aria-label={t("modal.parameterName")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder="net.ipv4.ip_forward" className="font-mono" />
-                      <Input aria-label={t("modal.valueOptional")} value={row.value ?? ""} onChange={(e) => update({ value: e.target.value })} placeholder={t("modal.valueOptional")} className="font-mono" />
+                      <Input aria-label={valueLabel} value={row.value ?? ""} onChange={(e) => update({ value: e.target.value })} placeholder={valueLabel} className="font-mono" />
                     </>
                   )}
                 </RowList>
               </div>
             </TabsContent>
-          </ScrollArea>
+          </fieldset>
         </Tabs>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-2">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        {error && <div className="mt-2"><FormErrorLine message={error} /></div>}
 
         <DialogFooter className="mt-2">
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>

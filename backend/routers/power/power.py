@@ -18,11 +18,12 @@ import re
 import uuid
 from contextlib import AbstractAsyncContextManager
 
-from session_vyos_service import get_session_vyos_service
+from session_vyos_service import get_live_vyos_service
+from vyos_builders.value_checks import iso_date
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.power import PowerMapper
 from vyos_service import VyOSService
-from fastapi_permissions import require_read_permission, require_write_permission
+from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup
 from events.event_manager import event_manager, EVENT_POWER_STATUS
@@ -32,9 +33,22 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vyos/power", tags=["power"])
 
 
+# The timezone of a device that has none set.
+_DEFAULT_ZONE = ZoneInfo("UTC")
+
+
 def _utcnow() -> datetime:
     """Naive UTC now, the form scheduledTime is stored in."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _current_offset(zone: ZoneInfo) -> timedelta:
+    """The zone's UTC offset now.
+
+    powerctrl.py schedules and reports with the offset in force when it runs,
+    also for a date on the other side of a daylight-saving change.
+    """
+    return _utcnow().replace(tzinfo=timezone.utc).astimezone(zone).utcoffset() or timedelta()
 
 
 def _utc(scheduled_time: Optional[datetime]) -> Optional[datetime]:
@@ -55,7 +69,13 @@ _AT_TIME = re.compile(r"(?:[01]?\d|2[0-3]):[0-5]?\d", re.ASCII)
 # the same bound.
 _IN_MINUTES = re.compile(r"[1-9]\d{0,6}", re.ASCII)
 _AT_DETAIL = "Time (HH:MM) required for 'at' action"
+_DATE_DETAIL = "Date must be a calendar date (YYYY-MM-DD)"
+_DATE_ACTION_DETAIL = "A date can only be given for the 'at' action"
+_PASSED_DETAIL = "That date and time has already passed on the router"
+_NO_TIMEZONE_DETAIL = "Could not read the router's timezone"
 _IN_DETAIL = "Minutes (a whole number from 1 to 9999999) required for 'in' action"
+# A crash of powerctrl.py also comes back with HTTP 200.
+_TRACEBACK_MARKER = "Traceback (most recent call last)"
 # powerctrl.py answers a rejected request with HTTP 200 and one of these lines.
 _REJECTED_MARKERS = ("Invalid", "Error", "Failed", "Could not", "Incorrect")
 
@@ -73,6 +93,10 @@ class PowerActionRequest(BaseModel):
     )
     value: Optional[str] = Field(
         None, description="Value for 'at' (HH:MM) or 'in' (minutes)"
+    )
+    date: Optional[str] = Field(
+        None,
+        description="Day for 'at' (YYYY-MM-DD) in the router's timezone; without it the next time the clock reads 'value'",
     )
 
 
@@ -116,7 +140,7 @@ def _power_mapper(service: VyOSService) -> PowerMapper:
 # ========================================================================
 
 
-def parse_scheduled_time(output: str, vyos_timezone: Optional[str] = None) -> Optional[datetime]:
+def parse_scheduled_time(output: str, zone: ZoneInfo = _DEFAULT_ZONE) -> Optional[datetime]:
     """
     Parse scheduled time from VyOS 'show reboot' output and convert to UTC.
 
@@ -124,9 +148,7 @@ def parse_scheduled_time(output: str, vyos_timezone: Optional[str] = None) -> Op
 
     Args:
         output: VyOS command output
-        vyos_timezone: VyOS timezone (e.g., "America/Chicago"). If provided,
-                      the parsed time is treated as being in this timezone
-                      and converted to UTC.
+        zone: The device's timezone, which the parsed time is read in.
 
     Returns:
         datetime in UTC, or None if parsing fails
@@ -140,32 +162,13 @@ def parse_scheduled_time(output: str, vyos_timezone: Optional[str] = None) -> Op
         r"(Reboot|Poweroff) is scheduled (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", output
     )
 
-    if match:
-        time_str = match.group(2)
-        try:
-            # Parse the time string
-            parsed_time = datetime.strptime(time_str, "%Y-%m-%d %H:%M:%S")
-
-            # If we know VyOS's timezone, convert to UTC
-            if vyos_timezone:
-                try:
-                    # Treat parsed time as being in VyOS's timezone
-                    local_time = parsed_time.replace(tzinfo=ZoneInfo(vyos_timezone))
-                    # Convert to UTC
-                    utc_time = local_time.astimezone(ZoneInfo("UTC"))
-                    # Return as naive datetime in UTC (for database storage)
-                    return utc_time.replace(tzinfo=None)
-                except Exception:
-                    # Fall back to treating as UTC
-                    return parsed_time
-            else:
-                # No timezone info, treat as UTC (old behavior)
-                return parsed_time
-
-        except ValueError:
-            return None
-
-    return None
+    if not match:
+        return None
+    try:
+        reported = datetime.strptime(match.group(2), "%Y-%m-%d %H:%M:%S")
+        return reported - _current_offset(zone)
+    except (ValueError, OverflowError):
+        return None
 
 
 async def get_scheduled_power_status(
@@ -267,28 +270,57 @@ async def get_scheduled_power_status(
     return status(scheduled=True)
 
 
-async def get_vyos_timezone(service) -> Optional[str]:
+async def get_vyos_timezone(service) -> ZoneInfo:
     """
     Get the timezone configured on the VyOS device.
 
     Returns:
-        Timezone string (e.g., "America/Chicago") or None if not found
+        The timezone, UTC when none is set. Raises when the config cannot be
+        read or the name is unknown here.
     """
+    full_config = await run_in_threadpool(service.get_full_config)
+    name = full_config.get("system", {}).get("time-zone")
+    return ZoneInfo(name) if name else _DEFAULT_ZONE
+
+
+def _dated_start(time: str, day: str, zone: ZoneInfo) -> datetime:
+    """The device-local time to send so the action fires at ``time`` on ``day``; 400 when it cannot.
+
+    The device counts the minutes to the given time with its current UTC
+    offset, so a date after a daylight-saving change would fire an hour off;
+    the time sent carries that difference. A time already passed is refused
+    here: the device answers it with a traceback, or acts at once when it
+    passed less than a minute ago. A time the clock reads twice, when
+    daylight-saving time ends, means the first of the two still ahead; one it
+    skips when that time starts fires an hour later by the clock.
+    """
+    now = _utcnow()
     try:
-        full_config = await run_in_threadpool(service.get_full_config)
-        return full_config.get("system", {}).get("time-zone")
-    except Exception:
-        return None
+        iso_date("Date", day)
+        wanted = datetime.strptime(f"{day} {time}", "%Y-%m-%d %H:%M")
+        for fold in (0, 1):
+            local = wanted.replace(tzinfo=zone, fold=fold)
+            fires_at = local.astimezone(timezone.utc).replace(tzinfo=None)
+            if fires_at > now:
+                return fires_at + _current_offset(zone)
+    except (ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail=_DATE_DETAIL)
+    raise HTTPException(status_code=400, detail=_PASSED_DETAIL)
 
 
 def _action_path(
-    mapper: PowerMapper, body: PowerActionRequest
+    mapper: PowerMapper, body: PowerActionRequest, zone: ZoneInfo
 ) -> tuple[list[str], Optional[datetime]]:
     """Op path for the action and, for 'in', the UTC time it fires; 400 on a bad value."""
+    if body.date is not None and body.action != "at":
+        raise HTTPException(status_code=400, detail=_DATE_ACTION_DETAIL)
     if body.action == "at":
         if not body.value or not _AT_TIME.fullmatch(body.value):
             raise HTTPException(status_code=400, detail=_AT_DETAIL)
-        return mapper.get_at_path(body.value), None
+        if body.date is None:
+            return mapper.get_at_path(body.value), None
+        start = _dated_start(body.value, body.date, zone)
+        return mapper.get_at_path(start.strftime("%H:%M"), start.date()), None
     if body.action == "in":
         minutes = (body.value or "").lstrip("0")
         if not _IN_MINUTES.fullmatch(minutes):
@@ -300,16 +332,24 @@ def _action_path(
 
 
 def _check_reply(response) -> None:
-    """500 when the device call failed, 400 when powerctrl rejected the request."""
-    if response.status != 200 or response.error:
+    """500 when the device call failed or powerctrl crashed, 400 when it rejected the request."""
+    crashed = isinstance(response.result, str) and _TRACEBACK_MARKER in response.result
+    if response.status != 200 or response.error or crashed:
         logger.warning(
-            "Power action failed (status %s): %s", response.status, response.error
+            "Power action failed (status %s): %s",
+            response.status,
+            response.result if crashed else response.error,
         )
         raise HTTPException(status_code=500, detail="VyOS command failed")
     if isinstance(response.result, str) and any(
         marker in response.result for marker in _REJECTED_MARKERS
     ):
         raise HTTPException(status_code=400, detail=response.result.strip())
+
+
+def _shown_name(user) -> Optional[str]:
+    """The name an action is recorded under: a user without a name is shown by their email."""
+    return user.get("name") or user.get("email")
 
 
 async def _mark_cancelled(request: Request, user, instance_id) -> None:
@@ -327,7 +367,7 @@ async def _mark_cancelled(request: Request, user, instance_id) -> None:
               AND cancelled = false
             """,
             user["id"],
-            user["name"],
+            _shown_name(user),
             instance_id,
             _utcnow(),
         )
@@ -359,7 +399,7 @@ async def _store_schedule(request: Request, kind: str, scheduled_time: datetime,
             kind,
             scheduled_time,
             user["id"],
-            user["name"],
+            _shown_name(user),
         )
 
 
@@ -370,14 +410,22 @@ async def _run_power_action(
 
     Returns the scheduled UTC time for 'at' and 'in', else None.
     """
-    service = get_session_vyos_service(request)
+    service = get_live_vyos_service(request)
     user = request.state.user
-    instance_id = request.state.instance["id"]
+    instance_id = require_instance(request)["id"]
 
-    path, scheduled_time = _action_path(_power_mapper(service), body)
-
-    # 'at' replies with the device-local time, so the timezone converts it.
-    vyos_timezone = await get_vyos_timezone(service) if body.action == "at" else None
+    # 'at' takes and replies with the device-local time, so the timezone converts it.
+    # Without it a date could fire at another hour, so that is refused; a time
+    # alone is read by the device itself and only its stored copy may be off.
+    zone = _DEFAULT_ZONE
+    if body.action == "at":
+        try:
+            zone = await get_vyos_timezone(service)
+        except Exception as exc:
+            logger.warning("Could not read the timezone for a scheduled %s: %r", kind, exc)
+            if body.date is not None:
+                raise HTTPException(status_code=502, detail=_NO_TIMEZONE_DETAIL)
+    path, scheduled_time = _action_path(_power_mapper(service), body, zone)
 
     try:
         if kind == "reboot":
@@ -388,7 +436,7 @@ async def _run_power_action(
 
         if body.action == "at":
             output = response.result if isinstance(response.result, str) else ""
-            scheduled_time = parse_scheduled_time(output, vyos_timezone)
+            scheduled_time = parse_scheduled_time(output, zone)
             if not scheduled_time:
                 logger.warning("Could not read the scheduled %s time from %r", kind, response.result)
     except HTTPException:
@@ -420,7 +468,7 @@ async def reboot_system(request: Request, body: PowerActionRequest):
 
     Options:
     - now: Reboot immediately without confirmation
-    - at: Reboot at specific time (HH:MM format)
+    - at: Reboot at specific time (HH:MM format), on a date when one is given
     - in: Reboot in X minutes
     - cancel: Cancel a pending reboot
     """
@@ -433,7 +481,7 @@ async def reboot_system(request: Request, body: PowerActionRequest):
     elif body.action == "cancel":
         message = "Reboot cancelled"
     elif scheduled_time:
-        message = f"Reboot scheduled for {scheduled_time}"
+        message = f"Reboot scheduled for {scheduled_time} UTC"
     else:
         message = "Reboot scheduled"
 
@@ -452,7 +500,7 @@ async def poweroff_system(request: Request, body: PowerActionRequest):
 
     Options:
     - now: Poweroff immediately without confirmation
-    - at: Poweroff at specific time (HH:MM format)
+    - at: Poweroff at specific time (HH:MM format), on a date when one is given
     - in: Poweroff in X minutes
     - cancel: Cancel a pending poweroff
     """
@@ -465,7 +513,7 @@ async def poweroff_system(request: Request, body: PowerActionRequest):
     elif body.action == "cancel":
         message = "Poweroff cancelled"
     elif scheduled_time:
-        message = f"Poweroff scheduled for {scheduled_time}"
+        message = f"Poweroff scheduled for {scheduled_time} UTC"
     else:
         message = "Poweroff scheduled"
 
@@ -487,8 +535,8 @@ async def get_power_status(request: Request):
     """
     await require_read_permission(request, FeatureGroup.POWER)
 
-    service = get_session_vyos_service(request)
-    instance_id = request.state.instance["id"]
+    service = get_live_vyos_service(request)
+    instance_id = require_instance(request)["id"]
     return await get_scheduled_power_status(
         lambda: request_scoped_conn(request),
         instance_id,

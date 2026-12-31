@@ -1,10 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { EntityGroupSpec, FieldSpec, SectionSpec, SelectOption } from "./types";
-import { fieldSegment, groupScope, optionSegment, sectionSegment } from "./messageKeys";
+import { EntityGroupSpec, FieldSpec, SectionSpec } from "./types";
+import { fieldSegment, groupScope, sectionSegment } from "./messageKeys";
 
-type GroupText = "label" | "plural" | "add" | "newItem" | "empty" | "idPlaceholder";
+type GroupText = "label" | "plural" | "empty" | "idPlaceholder";
 
 /**
  * Translates schema labels at render time (see messageKeys.ts for the key
@@ -21,30 +21,15 @@ export function useSchemaText() {
   };
 
   return {
-    field: (scope: string | undefined, f: FieldSpec): string => {
+    field: (scope: string | undefined, f: FieldSpec<string>): string => {
       const seg = fieldSegment(f);
       return lookup(
         [...(scope ? [`schema.${scope}.${seg}.label`] : []), `schema.fields.${seg}.label`],
         f.label
       );
     },
-    fieldHelp: (scope: string | undefined, f: FieldSpec): string | undefined => {
-      if (!f.help) return undefined;
-      const seg = fieldSegment(f);
-      return lookup(
-        [...(scope ? [`schema.${scope}.${seg}.help`] : []), `schema.fields.${seg}.help`],
-        f.help
-      );
-    },
-    section: (s: SectionSpec): string => lookup([`schema.sections.${sectionSegment(s)}`], s.title),
-    sectionDescription: (s: SectionSpec): string | undefined =>
-      s.description
-        ? lookup([`schema.sectionDescriptions.${sectionSegment(s)}`], s.description)
-        : undefined,
-    // Options whose label is the raw config value are shown as-is.
-    option: (o: SelectOption): string =>
-      o.label === o.value ? o.label : lookup([`schema.options.${optionSegment(o.value)}`], o.label),
-    group: (g: EntityGroupSpec, part: GroupText, fallback: string): string =>
+    section: (s: SectionSpec<string>): string => lookup([`schema.sections.${sectionSegment(s)}`], s.title),
+    group: (g: EntityGroupSpec<string>, part: GroupText, fallback: string): string =>
       lookup([`schema.${groupScope(g)}.group.${part}`], fallback),
   };
 }

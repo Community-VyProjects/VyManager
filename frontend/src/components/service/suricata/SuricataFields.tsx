@@ -2,12 +2,19 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import type { InterfaceName } from "@/lib/api/show";
-import { isSuricataInterfaceName } from "@/lib/suricata-model";
+import { isSuricataInterfaceName, type SuricataIssue } from "@/lib/api/suricata-save-ops";
+
+/** Translates a save-check issue from its message key. */
+export function useIssueText(): (issue: SuricataIssue) => string {
+  const t = useTranslations("suricata");
+  return (issue) => t(`issues.${issue.problem}`, issue.params);
+}
 
 export function IssueList({
   items,
@@ -17,18 +24,12 @@ export function IssueList({
   tone: "block" | "warn";
 }) {
   if (items.length === 0) return null;
-  const block = tone === "block";
+  if (tone === "block") return <FormErrorLine message={items.join("\n")} />;
   return (
-    <div
-      className={
-        block
-          ? "rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-          : "rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
-      }
-    >
+    <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
       <ul className="space-y-1">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
         ))}
       </ul>
     </div>
@@ -49,7 +50,7 @@ export function InterfacePicker({
   const t = useTranslations("suricata");
   const tc = useTranslations("common");
   const [query, setQuery] = useState("");
-  const [custom, setCustom] = useState("");
+  const [customDraft, setCustomDraft] = useState("");
   const [customError, setCustomError] = useState<string | null>(null);
 
   const names = useMemo(() => {
@@ -67,13 +68,13 @@ export function InterfacePicker({
   }
 
   function addCustom() {
-    const name = custom.trim();
+    const name = customDraft.trim();
     if (!isSuricataInterfaceName(name)) {
       setCustomError(t("interfaceNameError"));
       return;
     }
     setCustomError(null);
-    setCustom("");
+    setCustomDraft("");
     toggle(name, true);
   }
 
@@ -112,9 +113,9 @@ export function InterfacePicker({
       </div>
       <div className="flex gap-2">
         <Input
-          value={custom}
+          value={customDraft}
           onChange={(event) => {
-            setCustom(event.target.value);
+            setCustomDraft(event.target.value);
             setCustomError(null);
           }}
           placeholder={t("otherInterfaceName")}
@@ -127,11 +128,11 @@ export function InterfacePicker({
             }
           }}
         />
-        <Button type="button" variant="outline" disabled={disabled || !custom.trim()} onClick={addCustom}>
+        <Button type="button" variant="outline" disabled={disabled || !customDraft.trim()} onClick={addCustom}>
           {tc("add")}
         </Button>
       </div>
-      {customError ? <p className="text-sm text-destructive">{customError}</p> : null}
+      <FormErrorLine message={customError} />
       <p className="text-sm text-muted-foreground">
         <Label className="font-normal text-muted-foreground">
           {selected.length === 0 ? t("noneSelected") : t("watchingCount", { count: selected.length })}

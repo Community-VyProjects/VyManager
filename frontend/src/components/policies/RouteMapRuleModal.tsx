@@ -1,25 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { AlertCircle } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { routeMapService, type RouteMap, type RouteMapCapabilities, type RouteMapRule } from "@/lib/api/route-map";
 import {
-  emptyRuleForm,
+  NO_DRAFTS,
+  normalizeRuleForm,
   routeMapRuleProblem,
-  ruleActions,
   ruleFormFrom,
+  withDrafts,
+  type RouteMapRuleDrafts,
   type RouteMapRuleForm,
 } from "@/lib/api/route-map-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { isDescriptionProblem } from "@/lib/validators/description";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { RouteMapRuleFields } from "./RouteMapRuleFields";
 import {
   problemTab,
-  ruleProblemArgs,
-  suggestedRuleNumber,
+  ruleIssueParams,
+  startingRuleForm,
   type RouteMapPickers,
   type RouteMapRuleTab,
 } from "./route-map-rule-form";
@@ -31,7 +34,7 @@ interface RouteMapRuleModalProps {
   routeMap: RouteMap;
   /** The stored rule on edit; null on create. */
   existing?: RouteMapRule | null;
-  capabilities: RouteMapCapabilities | null;
+  capabilities: RouteMapCapabilities;
   pickers: RouteMapPickers;
   /** One message per picker list the page could not load. */
   pickerErrors: string[];
@@ -50,48 +53,51 @@ export function RouteMapRuleModal({
   const t = useTranslations("routeMapRuleModal");
   const tm = useTranslations("routeMap");
   const tc = useTranslations("common");
-  const tr = useTranslations("routeMapRuleModal.errors");
   const isEdit = modalIsEdit(existing);
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<RouteMapRuleTab>("basic");
   const [form, setForm] = useState<RouteMapRuleForm>(() =>
-    existing
-      ? ruleFormFrom(existing)
-      : emptyRuleForm(suggestedRuleNumber(routeMap.rules, capabilities), ruleActions(capabilities)[0]),
+    existing ? ruleFormFrom(existing) : startingRuleForm(routeMap.rules, capabilities),
   );
-  const ruleNumber = lockedIdentity(existing, (r) => String(r.rule_number), form.rule_number);
+  const [drafts, setDrafts] = useState<RouteMapRuleDrafts>(NO_DRAFTS);
+  const ruleNumber = lockedIdentity(existing, (r) => r.rule_number, form.rule_number);
 
-  const handleSubmit = async () => {
-    const problem = routeMapRuleProblem(
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const saved = withDrafts(form, drafts);
+    const issue = routeMapRuleProblem(
       existing ?? null,
-      form,
+      saved,
       capabilities,
       routeMap.rules.map((r) => r.rule_number),
     );
-    if (problem) {
-      setError(tr(problem.key, ruleProblemArgs(problem)));
-      setTab(problemTab(problem.key));
+    if (issue) {
+      const { problem: key } = issue;
+      const params = ruleIssueParams(issue, (label) => t(label));
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
+      setTab(problemTab(issue));
       return;
     }
     // The write target is the stored rule number on edit, never the form.
-    const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
-    const target = write.kind === "update" ? Number(write.name) : Number(form.rule_number.trim());
-    setLoading(true);
+    const write = modalWriteKind(existing ? { name: existing.rule_number } : null);
+    const target = write.kind === "update" ? write.name : normalizeRuleForm(saved).rule_number;
+    setSaving(true);
     setError(null);
     try {
-      await routeMapService.saveRule(routeMap.name, target, existing ?? null, form, capabilities);
-      onOpenChange(false);
-      onSuccess();
+      await routeMapService.saveRule(routeMap.name, target, existing ?? null, saved, capabilities);
     } catch (err) {
-      setError((err as ApiError).message || (isEdit ? t("updateFailed") : t("addFailed")));
+      setError(caughtMessage(err, isEdit ? t("updateFailed") : t("addFailed")));
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
+    onOpenChange(false);
+    onSuccess();
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
+    if (!next && saving) return;
     onOpenChange(next);
   };
 
@@ -99,45 +105,42 @@ export function RouteMapRuleModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
-            {isEdit ? t("titleEdit", { number: ruleNumber.value }) : t("titleAdd", { name: routeMap.name })}
-          </DialogTitle>
-          <DialogDescription>{isEdit ? t("descriptionEdit") : t("descriptionAdd")}</DialogDescription>
+          <DialogTitle>{isEdit ? t("titleEdit", { number: ruleNumber.value }) : tm("page.addRule")}</DialogTitle>
+          <DialogDescription>
+            {isEdit
+              ? t("descriptionEdit", { number: ruleNumber.value, name: routeMap.name })
+              : t("descriptionAdd", { name: routeMap.name })}
+          </DialogDescription>
         </DialogHeader>
 
-        {pickerErrors.map((message) => (
-          <p key={message} className="text-sm text-destructive whitespace-pre-wrap">
-            {message}
-          </p>
-        ))}
+        <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <FormErrorLine message={pickerErrors.length > 0 ? pickerErrors.join("\n") : null} />
 
-        <RouteMapRuleFields
-          idPrefix="route-map-rule"
-          form={{ ...form, rule_number: ruleNumber.value }}
-          onChange={setForm}
-          ruleNumberLocked={ruleNumber.disabled}
-          disabled={loading}
-          capabilities={capabilities}
-          pickers={pickers}
-          tab={tab}
-          onTabChange={setTab}
-        />
+          <RouteMapRuleFields
+            idPrefix="route-map-rule"
+            form={{ ...form, rule_number: ruleNumber.value }}
+            onChange={setForm}
+            drafts={drafts}
+            onDraftsChange={setDrafts}
+            ruleNumberLocked={ruleNumber.disabled}
+            saving={saving}
+            capabilities={capabilities}
+            pickers={pickers}
+            tab={tab}
+            onTabChange={setTab}
+          />
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+          <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (isEdit ? tc("saving") : t("adding")) : isEdit ? tc("saveChanges") : tm("page.addRule")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("saving") : isEdit ? tc("saveChanges") : tm("page.addRule")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

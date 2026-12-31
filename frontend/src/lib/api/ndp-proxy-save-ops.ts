@@ -1,0 +1,224 @@
+import type {
+  BatchOperation,
+  NdpProxyBatchGroup,
+  NdpProxyInterface,
+  NdpProxyPrefix,
+} from "./ndp-proxy";
+import { canonicalPrefix, isFamilyAddressOrPrefix } from "../validators/ip-address";
+import { parseWhole, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { flag, leaf, text, textOrNull } from "../save-ops";
+
+/** `prefix <p> mode` allowed: on both labs; static is the lab default. */
+export const PREFIX_MODES = ["static", "auto", "interface"] as const;
+export type PrefixMode = (typeof PREFIX_MODES)[number];
+
+function isPrefixMode(value: string | null): value is PrefixMode {
+  return (PREFIX_MODES as readonly string[]).includes(value ?? "");
+}
+
+// ---------------------------------------------------------------------------
+// Drafts (the modals' raw field values) and the one normalizer
+// ---------------------------------------------------------------------------
+
+export interface PrefixDraft {
+  prefix: string;
+  disabled: boolean;
+  mode: PrefixMode;
+  interface: string;
+}
+
+export interface InterfaceDraft {
+  name: string;
+  disabled: boolean;
+  enableRouterBit: boolean;
+  timeout: string;
+  ttl: string;
+  prefixes: PrefixDraft[];
+}
+
+export function prefixDraft(prefix: NdpProxyPrefix | null): PrefixDraft {
+  return {
+    prefix: prefix?.prefix ?? "",
+    disabled: prefix?.disabled ?? false,
+    // An unset mode is the lab default.
+    mode: isPrefixMode(prefix?.mode ?? null) ? (prefix?.mode as PrefixMode) : "static",
+    interface: prefix?.interface ?? "",
+  };
+}
+
+export function interfaceDraft(iface: NdpProxyInterface | null): InterfaceDraft {
+  return {
+    name: iface?.name ?? "",
+    disabled: iface?.disabled ?? false,
+    enableRouterBit: iface?.enable_router_bit ?? false,
+    timeout: text(iface?.timeout),
+    ttl: text(iface?.ttl),
+    prefixes: (iface?.prefixes ?? []).map(prefixDraft),
+  };
+}
+
+/** Trimmed prefix; static (the default) is stored as unset. The forwarding interface is kept as loaded: `withPrefixMode` clears it when the user leaves interface mode. */
+export function normalizePrefixDraft(draft: PrefixDraft): NdpProxyPrefix {
+  return {
+    prefix: text(draft.prefix),
+    disabled: draft.disabled,
+    mode: draft.mode === "static" ? null : draft.mode,
+    interface: textOrNull(draft.interface),
+  };
+}
+
+/** The row after the user picks `mode`: leaving interface mode drops the forwarding interface; any other change keeps it. */
+export function withPrefixMode(draft: PrefixDraft, mode: PrefixMode): PrefixDraft {
+  const leavingInterface = draft.mode === "interface" && mode !== "interface";
+  return { ...draft, mode, interface: leavingInterface ? "" : draft.interface };
+}
+
+/** What the save check and the emit both read: trimmed names and whole numbers (blank is unset). */
+export function normalizeInterfaceDraft(draft: InterfaceDraft): NdpProxyInterface {
+  return {
+    name: text(draft.name),
+    disabled: draft.disabled,
+    enable_router_bit: draft.enableRouterBit,
+    timeout: parseWhole(draft.timeout),
+    ttl: parseWhole(draft.ttl),
+    prefixes: draft.prefixes.map(normalizePrefixDraft),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Save checks
+// ---------------------------------------------------------------------------
+
+export type RouteRefreshProblem = SaveIssue<"outOfRange">;
+
+/** Why the typed route-refresh cannot be saved, or null (blank means the default). */
+export function routeRefreshProblem(value: string, range: NumberRange): RouteRefreshProblem | null {
+  return rangeIssue("outOfRange", value, range);
+}
+
+export type PrefixProblem = SaveIssue<
+  | "prefixRequired"
+  | "prefixInvalid"
+  | "prefixDuplicate"
+  | "fwdInterfaceRequired"
+>;
+
+/**
+ * Why a prefix row cannot join the interface, or null. `otherPrefixes` are the
+ * interface's other rows. The lab tag takes an IPv6 address or prefix.
+ */
+export function prefixProblem(draft: PrefixDraft, otherPrefixes: readonly string[]): PrefixProblem | null {
+  const prefix = normalizePrefixDraft(draft);
+  if (!prefix.prefix) return saveIssue("prefixRequired");
+  const valid = isFamilyAddressOrPrefix(prefix.prefix, "ipv6");
+  if (!valid) return saveIssue("prefixInvalid");
+  if (otherPrefixes.some((other) => canonicalPrefix(text(other)) === canonicalPrefix(prefix.prefix))) {
+    return saveIssue("prefixDuplicate", { prefix: prefix.prefix });
+  }
+  if (draft.mode === "interface" && !prefix.interface) {
+    return saveIssue("fwdInterfaceRequired", { prefix: prefix.prefix });
+  }
+  return null;
+}
+
+export type InterfaceProblem = SaveIssue<
+  | "interfaceRequired"
+  | "interfaceExists"
+  | "timeoutRange"
+  | "ttlRange"
+>;
+
+export interface InterfaceRanges {
+  timeout: NumberRange;
+  ttl: NumberRange;
+}
+
+/**
+ * The first reason the interface cannot be saved, or null. `existingNames` are
+ * the configured interfaces on create; null on edit, where the name is fixed.
+ * Prefix rows are checked by `prefixProblem` when they are added or edited.
+ */
+export function interfaceProblem(
+  draft: InterfaceDraft,
+  existingNames: readonly string[] | null,
+  ranges: InterfaceRanges
+): InterfaceProblem | null {
+  const name = text(draft.name);
+  if (!name) return saveIssue("interfaceRequired");
+  if (existingNames !== null && existingNames.includes(name)) {
+    return saveIssue("interfaceExists", { name });
+  }
+  const outside = rangeIssue("timeoutRange", draft.timeout, ranges.timeout)
+    ?? rangeIssue("ttlRange", draft.ttl, ranges.ttl);
+  if (outside) return outside;
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Emits
+// ---------------------------------------------------------------------------
+
+/** The global route-refresh change (a set replaces the value; clearing deletes it). */
+export function routeRefreshGroups(before: number | null, after: number | null): NdpProxyBatchGroup[] {
+  const ops: BatchOperation[] = [];
+  leaf(ops, "set_route_refresh", "delete_route_refresh", before, after);
+  return ops.length ? [{ interface: null, prefix: null, operations: ops }] : [];
+}
+
+function prefixOps(before: NdpProxyPrefix | null, after: NdpProxyPrefix): BatchOperation[] {
+  const ops: BatchOperation[] = [];
+  if (!before) ops.push({ op: "set_prefix" });
+  flag(ops, "set_prefix_disable", "delete_prefix_disable", before?.disabled ?? false, after.disabled);
+  // A loaded explicit `static` and an unset mode are the same lab default.
+  const beforeMode = before?.mode && before.mode !== "static" ? before.mode : null;
+  leaf(ops, "set_prefix_mode", "delete_prefix_mode", beforeMode, after.mode);
+  leaf(ops, "set_prefix_interface", "delete_prefix_interface", before?.interface, after.interface);
+  return ops;
+}
+
+/**
+ * Every group for creating (`original` null) or editing one interface: only the
+ * changed leaves, removed prefixes deleted by id, new prefixes created. Nothing
+ * is deleted and re-set, so children the screen does not show stay.
+ */
+export function interfaceSaveGroups(
+  original: NdpProxyInterface | null,
+  updated: NdpProxyInterface
+): NdpProxyBatchGroup[] {
+  const name = updated.name;
+  const groups: NdpProxyBatchGroup[] = [];
+  const ifaceOps: BatchOperation[] = [];
+  if (!original) ifaceOps.push({ op: "set_interface" });
+  flag(ifaceOps, "set_interface_disable", "delete_interface_disable", original?.disabled ?? false, updated.disabled);
+  flag(
+    ifaceOps,
+    "set_interface_enable_router_bit",
+    "delete_interface_enable_router_bit",
+    original?.enable_router_bit ?? false,
+    updated.enable_router_bit
+  );
+  leaf(ifaceOps, "set_interface_timeout", "delete_interface_timeout", original?.timeout, updated.timeout);
+  leaf(ifaceOps, "set_interface_ttl", "delete_interface_ttl", original?.ttl, updated.ttl);
+  if (ifaceOps.length) groups.push({ interface: name, prefix: null, operations: ifaceOps });
+
+  const before = new Map((original?.prefixes ?? []).map((p) => [p.prefix, p]));
+  const after = new Map(updated.prefixes.map((p) => [p.prefix, p]));
+  for (const prefix of before.keys()) {
+    if (!after.has(prefix)) groups.push({ interface: name, prefix, operations: [{ op: "delete_prefix" }] });
+  }
+  for (const [prefix, row] of after) {
+    const ops = prefixOps(before.get(prefix) ?? null, row);
+    if (ops.length) groups.push({ interface: name, prefix, operations: ops });
+  }
+  return groups;
+}
+
+export function interfaceDeleteGroups(name: string): NdpProxyBatchGroup[] {
+  return [{ interface: name, prefix: null, operations: [{ op: "delete_interface" }] }];
+}
+
+/** `delete service ndp-proxy`, bare node included. */
+export function ndpProxyDeleteGroups(): NdpProxyBatchGroup[] {
+  return [{ interface: null, prefix: null, operations: [{ op: "delete_ndp_proxy" }] }];
+}

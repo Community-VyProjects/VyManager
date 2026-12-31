@@ -265,3 +265,16 @@ def test_no_empty_1_4_version_file_and_no_short_builder_name():
     assert not (versions / "v1_4.py").exists()
     assert not (BACKEND / "vyos_builders" / "nat66" / "nat66.py").exists()
     assert (BACKEND / "vyos_builders" / "nat66" / "nat66_batch_builder.py").exists()
+
+
+def test_ranges_match_the_lab_validators():
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert NAT66BatchBuilder(version).get_capabilities()["ranges"] == {
+            "rule_number": {"min": 1, "max": 999999},
+        }
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    monkeypatch.setattr(NAT66Mapper, "ranges", lambda self: {"x": {"min": 7, "max": 9}})
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert NAT66BatchBuilder(version).get_capabilities()["ranges"] == {"x": {"min": 7, "max": 9}}

@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { macsecDeleteOps, macsecSaveOps, type MacsecDraft } from "./macsec-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -124,12 +125,38 @@ export interface MacsecConfigResponse {
   total: number;
 }
 
+/** Numeric leaves whose bounds the backend serves. */
+export type MacsecRangeKey =
+  | "mtu"
+  | "replay_window"
+  | "mka_priority"
+  | "adjust_mss"
+  | "arp_cache_timeout"
+  | "base_reachable_time"
+  | "dup_addr_detect_transmits"
+  | "dhcp_default_route_distance"
+  | "pd_id"
+  | "pd_length"
+  | "pd_interface_address"
+  | "pd_sla_id";
+
+export type MacsecRanges = Record<MacsecRangeKey, NumberRange>;
+
 export interface MacsecCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
   values: {
     cipher: string[];
     source_validation: string[];
+    ipv6_accept_dad: string[];
+    /** `ip adjust-mss` / `ipv6 adjust-mss` keywords beside a number. */
+    adjust_mss_keywords: string[];
+  };
+  ranges: MacsecRanges;
+  /** Lab `node.def` defaults: the value the device uses while the leaf is unset. */
+  defaults: {
+    mtu: string;
+    mka_priority: string;
   };
 }
 
@@ -166,7 +193,7 @@ class MacsecService {
   }
 
   /**
-   * Commit one batch; a rejected commit throws its error as an ApiError. An
+   * Commit one batch; a rejected commit throws `rejectedCommit`, whose detail is the device's text. An
    * empty op list has nothing to send, so no POST is made.
    */
   async batchConfigure(
@@ -178,10 +205,7 @@ class MacsecService {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
+    throwIfFailed(result);
     // The commit landed; a failed cache refresh must not report it as failed.
     // The page reloads the config after every save anyway.
     try {

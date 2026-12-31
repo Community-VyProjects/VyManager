@@ -94,12 +94,14 @@ CASES = [
         "set",
         BASE + ["log", "eve", "filename", "eve.json"],
     ),
+    ("delete_log_eve_filename", (), "delete", BASE + ["log", "eve", "filename"]),
     (
         "set_log_eve_filetype",
         ("syslog",),
         "set",
         BASE + ["log", "eve", "filetype", "syslog"],
     ),
+    ("delete_log_eve_filetype", (), "delete", BASE + ["log", "eve", "filetype"]),
     ("set_log_eve_type", ("alert",), "set", BASE + ["log", "eve", "type", "alert"]),
     (
         "delete_log_eve_type",
@@ -129,7 +131,6 @@ def test_suricata_capabilities_follow_the_device():
     v14 = SuricataBatchBuilder(version="1.4").get_capabilities()
     v15 = SuricataBatchBuilder(version="1.5").get_capabilities()
     assert v14["features"]["suricata"]["supported"] is False
-    assert v14["features"]["eve_log"]["supported"] is False
     assert v15["features"]["suricata"]["supported"] is True
     assert v15["features"]["eve_log"]["filetypes"] == ["regular", "syslog"]
     assert "alert" in v15["features"]["eve_log"]["types"]
@@ -139,22 +140,36 @@ def test_suricata_capabilities_follow_the_device():
 @pytest.mark.parametrize(
     "method, args, detail",
     [
-        ("set_interface", ("tailscale0",), "Invalid interface name"),
-        ("set_interface", ("eth0\n",), "Invalid interface name"),
-        ("set_interface", ("eth0.\u0661\u0660",), "Invalid interface name"),
+        ("set_interface", ("eth0\n",), "interface must be an interface name"),
+        ("set_interface", ("eth0.\u0661\u0660",), "interface must be an interface name"),
+        ("set_interface", ("eth\x000",), "interface must be an interface name"),
+        ("set_interface", ("eth0\x7f",), "interface must be an interface name"),
+        ("set_interface", ("eth0\u00a0eth1",), "interface must be an interface name"),
+        ("set_interface", ("eth0\u2028",), "interface must be an interface name"),
+        ("set_interface", ("eth0 eth1",), "interface must be an interface name"),
+        ("set_interface", ("eth0,eth1",), "interface must be an interface name"),
+        ("set_interface", ("eth'0",), "interface must be an interface name"),
+        ("set_interface", ("",), "interface must be an interface name"),
+        ("delete_interface", ("eth0\n",), "interface must be an interface name"),
         ("set_address_group", ("home-net\n",), "Group names must be"),
         ("set_port_group", ("http-ports\n",), "Group names must be"),
         ("set_log_eve_filename", ("eve.json\n",), "Invalid log file name"),
+        ("set_log_eve_filename", ("eve\x7f.json",), "Invalid log file name"),
+        ("set_log_eve_filename", ("eve\x85.json",), "Invalid log file name"),
+        ("set_log_eve_filename", ("eve\u2028.json",), "Invalid log file name"),
+        ("set_log_eve_filename", ("eve\u2029.json",), "Invalid log file name"),
+        ("set_log_eve_filename", ("a,b.json",), "Invalid log file name"),
         ("set_address_group", ("Home",), "Group names must be"),
-        ("set_address", ("home-net", "192.168.1.1/24"), "Invalid address or prefix"),
-        ("set_address", ("home-net", "not-an-ip"), "Invalid address or prefix"),
-        ("set_address", ("home-net", "10.0.0.1,10.0.0.2"), "Invalid address or prefix"),
-        ("set_address", ("home-net", "!!10.0.0.1"), "Invalid address or prefix"),
-        ("set_port", ("http-ports", "0"), "Invalid port or port range"),
-        ("set_port", ("http-ports", "00"), "Invalid port or port range"),
-        ("set_port", ("http-ports", "65536"), "Invalid port or port range"),
-        ("set_port", ("http-ports", "0065536"), "Invalid port or port range"),
-        ("set_port", ("http-ports", "99999"), "Invalid port or port range"),
+        ("set_address", ("home-net", "192.168.1.1/24"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_address", ("home-net", "not-an-ip"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_address", ("home-net", "10.0.0.1,10.0.0.2"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_address", ("home-net", "!!10.0.0.1"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_port", ("http-ports", "0"), "port must be a number from 1 to 65535"),
+        ("set_port", ("http-ports", "00"), "port must be a number from 1 to 65535"),
+        ("set_port", ("http-ports", "65536"), "port must be a number from 1 to 65535"),
+        ("set_port", ("http-ports", "0065536"), "port must be a number from 1 to 65535"),
+        ("set_port", ("http-ports", "99999"), "port must be a number from 1 to 65535"),
+        ("set_port", ("http-ports", "00000000080"), "port must be a number from 1 to 65535"),
         ("set_port", ("http-ports", "١٠"), "Invalid port or port range"),
         ("set_port", ("http-ports", "80,443"), "Invalid port or port range"),
         ("set_port", ("http-ports", "+80"), "Invalid port or port range"),
@@ -164,10 +179,10 @@ def test_suricata_capabilities_follow_the_device():
         ("set_port", ("http-ports", "1-2-3"), "Invalid port or port range"),
         ("set_port", ("http-ports", "000001-2"), "Invalid port or port range"),
         ("set_port", ("http-ports", "1005-1001"), "Port range start must not exceed the end"),
-        ("set_address", ("home-net", "fe80::1%eth0"), "Invalid address or prefix"),
-        ("set_address", ("home-net", "2001:db8::1/32"), "Invalid address or prefix"),
-        ("set_log_eve_filetype", ("redis",), "Invalid log destination"),
-        ("set_log_eve_type", ("geoip",), "Invalid log type"),
+        ("set_address", ("home-net", "fe80::1%eth0"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_address", ("home-net", "2001:db8::1/32"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_log_eve_filetype", ("redis",), "log destination must be one of: regular, syslog"),
+        ("set_log_eve_type", ("geoip",), "log type must be one of: "),
         ("set_address_group_ref", ("external-net", "!"), "Invalid group reference"),
     ],
 )
@@ -179,14 +194,106 @@ def test_suricata_rejects_values_the_device_rejects(method, args, detail):
 
 @pytest.mark.parametrize(
     "value",
-    # The lab port-range validator accepts leading zeros and /etc/services names.
-    ["080", "00080", "1-080", "!080", "065535", "http", "!http", "http-alt"],
+    # Ports, a range, a negation and /etc/services names.
+    ["80", "65535", "1-80", "!80", "http", "!http", "http-alt"],
 )
 def test_suricata_port_accepts_what_the_device_accepts(value):
     builder = SuricataBatchBuilder(version="1.5")
     builder.set_port("http-ports", value)
     builder.delete_port("http-ports", value)
     assert [item["path"][-1] for item in builder.get_operations()] == [value, value]
+
+
+# Each row: the value, and whether the 1.5 lab validators of `address-group <name> address` take it.
+# One value the validators take is refused on purpose and has no row: the bare number `10`.
+LAB_ADDRESSES = [
+    ("10.0.0.1", True),
+    ("0.0.0.0/0", True),
+    ("10.0.0.1/32", True),
+    ("10.0.0.0/8", True),
+    ("!10.0.0.1", True),
+    ("!10.0.0.0/8", True),
+    ("2001:db8::1", True),
+    ("2001:DB8::1", True),
+    ("::/0", True),
+    ("::1/128", True),
+    ("2001:db8::/32", True),
+    ("::ffff:0:0/96", True),
+    ("!2001:db8::1", True),
+    ("!2001:db8::/32", True),
+    ("10.0.0.0/33", False),
+    ("10.0.0.0/08", False),
+    ("10.0.0.0/255.0.0.0", False),
+    ("10.0.0.0/0.255.255.255", False),
+    ("10.0.0.0/", False),
+    ("010.0.0.1", False),
+    ("!10.0.0.1/8", False),
+    ("! 10.0.0.1", False),
+    ("!", False),
+    ("2001:db8::/129", False),
+    ("2001:db8::/032", False),
+    ("::ffff:192.0.2.1", False),
+    ("::192.0.2.0/120", False),
+    ("!fe80::1%eth0", False),
+    ("10.0.0.1-10.0.0.2", False),
+]
+
+
+@pytest.mark.parametrize("value, taken", LAB_ADDRESSES)
+@pytest.mark.parametrize("method", ["set_address", "delete_address"])
+def test_suricata_address_takes_what_the_device_takes(method, value, taken):
+    builder = SuricataBatchBuilder(version="1.5")
+    if taken:
+        getattr(builder, method)("home-net", value)
+        assert [item["path"][-1] for item in builder.get_operations()] == [value]
+        return
+    with pytest.raises(ValueError, match="^address must be an IPv4 or IPv6 address, or a prefix with no host bits set$"):
+        getattr(builder, method)("home-net", value)
+    assert builder.get_operations() == []
+
+
+# The lab port-range validator takes a leading zero and stores the value as typed.
+PADDED_PORTS = ["080", "00080", "0000000080", "00000000080", "1-080", "01-80", "!080", "065535"]
+
+
+@pytest.mark.parametrize("value", PADDED_PORTS)
+def test_suricata_set_port_refuses_a_padded_number(value):
+    """A port the op writes is a plain decimal, alone or as an end of a range."""
+    builder = SuricataBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^port must be a number from 1 to 65535$"):
+        builder.set_port("http-ports", value)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("value", PADDED_PORTS)
+def test_suricata_delete_port_names_the_stored_spelling(value):
+    """``port`` is a ``multi:`` list: a delete names the value the device holds, padded or not."""
+    builder = SuricataBatchBuilder(version="1.5")
+    builder.delete_port("http-ports", value)
+    assert builder.get_operations() == [{"op": "delete", "path": BASE + ["port-group", "http-ports", "port", value]}]
+
+
+@pytest.mark.parametrize("value", ["0", "000", "65536", "0065536", "1-65536", "5-01", "\u0661\u0660", "+80", "80,443"])
+def test_suricata_delete_port_still_checks_the_port(value):
+    builder = SuricataBatchBuilder(version="1.5")
+    with pytest.raises(ValueError):
+        builder.delete_port("http-ports", value)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    # interface-exists passes any existing interface, outside the node.def regex too.
+    ["eth0", "eth0.10.20", "tailscale0", "lo", "pod-web"],
+)
+def test_suricata_interface_accepts_existing_interfaces(name):
+    builder = SuricataBatchBuilder(version="1.5")
+    builder.set_interface(name)
+    builder.delete_interface(name)
+    assert [item["path"] for item in builder.get_operations()] == [
+        BASE + ["interface", name],
+        BASE + ["interface", name],
+    ]
 
 
 def test_parse_suricata_config_splits_exclusions_and_implicit_log():
@@ -219,9 +326,36 @@ def test_parse_suricata_config_splits_exclusions_and_implicit_log():
     assert parsed.log.types == []
 
 
-def test_parse_missing_suricata_is_unconfigured():
+UNCONFIGURED = {
+    "configured": False,
+    "interfaces": [],
+    "address_groups": [],
+    "port_groups": [],
+    "log": {
+        "enabled": False,
+        "filename": None,
+        "filetype": None,
+        "types": [],
+        "types_set": False,
+    },
+}
+
+
+@pytest.mark.parametrize(
+    "full_config",
+    [{}, {"service": {}}, {"service": {"ssh": {}}}, {"service": None}],
+)
+def test_parse_missing_suricata_returns_the_full_shape(full_config):
+    assert SuricataMapperV1_5("1.5").parse_config(full_config) == UNCONFIGURED
     assert parse_suricata_config(None).configured is False
-    assert parse_suricata_config({}).configured is False
+
+
+def test_parse_bare_suricata_node_is_configured():
+    # Key membership: a bare `service suricata` node is present.
+    parsed = parse_suricata_config({})
+    assert parsed.configured is True
+    assert parsed.interfaces == []
+    assert parsed.log.enabled is False
 
 
 def test_parse_bare_eve_node_is_logging_on():
@@ -244,7 +378,7 @@ def test_registry_mapper_parses_on_both_versions():
         mapper = CommandMapperRegistry.get_mapper("suricata", version)
         assert isinstance(mapper, SuricataMapper)
         assert SuricataConfig(**mapper.parse_config(tree)).interfaces == ["eth0"]
-    assert SuricataMapper("1.5").parse_config({}) == {"configured": False}
+    assert SuricataMapper("1.5").parse_config({}) == UNCONFIGURED
 
 
 @pytest.mark.parametrize(
@@ -284,7 +418,6 @@ def test_capabilities_and_ops_follow_the_mapper_not_the_version(monkeypatch):
     builder = SuricataBatchBuilder(version="1.5")
     caps = builder.get_capabilities()
     assert caps["features"]["suricata"]["supported"] is False
-    assert caps["features"]["eve_log"]["supported"] is False
     with pytest.raises(ValueError, match="not supported"):
         builder.set_interface("eth0")
     assert builder.get_operations() == []

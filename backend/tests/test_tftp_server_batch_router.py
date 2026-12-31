@@ -145,6 +145,7 @@ def test_config_returns_the_parse(client):
     resp = client.http.get("/vyos/tftp-server/config")
     assert resp.status_code == 200, resp.text
     assert resp.json() == {
+        "configured": True,
         "directory": "/config/tftp",
         "allow_upload": True,
         "port": "69",

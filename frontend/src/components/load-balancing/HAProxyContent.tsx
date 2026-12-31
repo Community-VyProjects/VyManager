@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -14,89 +15,34 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter,
-  DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  AlertCircle, Database, Globe, Info, Loader2, Pencil, Plus,
-  RefreshCw, Search, Server, Shield, Trash2, Zap,
+  AlertCircle, Database, Globe, Info, Pencil, Plus,
+  RefreshCw, Search, Server, Settings2, Trash2, Zap,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
-  lbService, LBConfig, LBCapabilities, LBBackend, LBService,
+  lbService, type LBConfig, type LBCapabilities,
 } from "@/lib/api/load-balancing";
+import { backendDeleteIssue, usesSsl } from "@/lib/api/load-balancing-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { HAPROXY_TABS } from "@/lib/query-tabs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { HAProxyBackendModal } from "./HAProxyBackendModal";
 import { HAProxyServiceModal } from "./HAProxyServiceModal";
+import { HAProxyGlobalsModal } from "./HAProxyGlobalsModal";
 import { HAProxyQuickSetupModal } from "./HAProxyQuickSetupModal";
+import { SslIcon, useHaproxyIssueText } from "./HAProxyFields";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
-// ============================================================================
-// Delete Dialog
-// ============================================================================
-
-function DeleteDialog({
-  open, onOpenChange, title, description, onConfirm,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  title: string;
-  description: string;
-  onConfirm: () => Promise<void>;
-}) {
-  const t = useTranslations("haproxy");
-  const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => { if (open) setError(null); }, [open]);
-
-  const handleConfirm = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      await onConfirm();
-      onOpenChange(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("deleteFailed"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {error && (
-          <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
-          <Button variant="destructive" onClick={handleConfirm} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {tc("delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ============================================================================
-// Main content
-// ============================================================================
+type OpenDialog = "globals" | "quickSetup" | "backend" | "service";
 
 export function HAProxyContent() {
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
+  const issueText = useHaproxyIssueText();
   const { canWrite } = usePermissions();
   const canEdit = canWrite(FeatureGroup.LOAD_BALANCING);
 
@@ -109,43 +55,97 @@ export function HAProxyContent() {
   const [backendSearch, setBackendSearch] = useState("");
   const [serviceSearch, setServiceSearch] = useState("");
 
-  // Create modals (edit is handled on the detail page)
-  const [backendModalOpen, setBackendModalOpen] = useState(false);
-  const [serviceModalOpen, setServiceModalOpen] = useState(false);
-  const [quickSetupOpen, setQuickSetupOpen] = useState(false);
+  // Create dialogs; an edit starts on the detail page.
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  // Delete modals
-  const [deleteBackendTarget, setDeleteBackendTarget] = useState<LBBackend | null>(null);
-  const [deleteServiceTarget, setDeleteServiceTarget] = useState<LBService | null>(null);
+  const [tab, setTab] = useLinkedSection(HAPROXY_TABS);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       const [cap, cfg] = await Promise.all([
         lbService.getCapabilities(),
         lbService.getConfig(refresh),
       ]);
+      if (overtaken()) return;
       setCapabilities(cap);
       setConfig(cfg);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("failedToLoad"));
+      if (!overtaken()) setError(caughtMessage(err, t("failedToLoad")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const handleRefresh = async () => {
+  const handleRefresh = () => {
     setRefreshing(true);
-    await loadData(true);
-    setRefreshing(false);
+    return loadData(true);
   };
 
-  const backends = config?.reverse_proxy.backends ?? [];
-  const services = config?.reverse_proxy.services ?? [];
+  const reload = () => void handleRefresh();
+  const closeDialog = (open: boolean) => {
+    if (!open) setDialog(null);
+  };
+
+  const proxy = config?.reverse_proxy;
+  const localAddresses = config?.local_addresses ?? [];
+  const backends = proxy?.backends ?? [];
+  const services = proxy?.services ?? [];
+
+  const openConfirm = (action: Pick<PageConfirmAction, "title" | "description" | "confirmLabel" | "run">) => {
+    setConfirm({ ...action, failedMessage: tc("deleteFailed"), destructive: true, onSuccess: reload });
+    setConfirmOpen(true);
+  };
+
+  const confirmRemove = (description: string) =>
+    openConfirm({
+      title: t("content.removeTitle"),
+      description,
+      confirmLabel: tc("remove"),
+      run: () => lbService.deleteReverseProxy(),
+    });
+
+  // VyOS refuses the section without a backend or without a service, so the last one goes with the whole of it.
+  const confirmDeleteBackend = (name: string) => {
+    if (backends.length === 1) {
+      confirmRemove(t("content.removeLastBackend", { name }));
+      return;
+    }
+    openConfirm({
+      title: t("content.deleteBackendTitle", { name }),
+      description: t("content.deleteBackendDescription"),
+      confirmLabel: tc("delete"),
+      run: async () => {
+        const issue = backendDeleteIssue(services, name);
+        if (issue) throw new Error(issueText(issue));
+        await lbService.deleteBackend(name);
+      },
+    });
+  };
+
+  const confirmDeleteService = (name: string) => {
+    if (services.length === 1) {
+      confirmRemove(t("content.removeLastService", { name }));
+      return;
+    }
+    openConfirm({
+      title: t("content.deleteServiceTitle", { name }),
+      description: t("content.deleteServiceDescription"),
+      confirmLabel: tc("delete"),
+      run: () => lbService.deleteService(name),
+    });
+  };
 
   const filteredBackends = backends.filter(
     (b) =>
@@ -160,11 +160,11 @@ export function HAProxyContent() {
   );
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
+  }
+
+  if (error && !config) {
+    return <PageLoadFailed message={error} onRetry={() => void handleRefresh()} busy={refreshing} />;
   }
 
   return (
@@ -182,21 +182,34 @@ export function HAProxyContent() {
             )}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={handleRefresh} disabled={refreshing}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
-          {tc("refresh")}
-        </Button>
+        <div className="flex items-center gap-2">
+          {canEdit && proxy?.configured && (
+            <Button
+              variant="outline" size="sm" className="text-destructive hover:text-destructive"
+              disabled={refreshing}
+              onClick={() => confirmRemove(t("content.removeDescription"))}
+            >
+              <Trash2 className="h-4 w-4 mr-2" />
+              {t("content.remove")}
+            </Button>
+          )}
+          {canEdit && (
+            <Button variant="outline" size="sm" onClick={() => setDialog("globals")} disabled={refreshing}>
+              <Settings2 className="h-4 w-4 mr-2" />
+              {t("globals.title")}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={handleRefresh} disabled={refreshing}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
+            {tc("refresh")}
+          </Button>
+        </div>
       </div>
 
-      {error && (
-        <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          {error}
-        </div>
-      )}
+      <FormErrorLine message={error} />
 
       {/* VyOS constraint: both backend + service must exist together */}
-      {config && backends.length === 0 && services.length === 0 && (
+      {backends.length === 0 && services.length === 0 && (
         <div className="flex items-start gap-3 rounded-lg border border-blue-500/30 bg-blue-500/5 p-4">
           <Info className="h-4 w-4 text-blue-500 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
@@ -206,7 +219,7 @@ export function HAProxyContent() {
             </p>
           </div>
           {canEdit && (
-            <Button size="sm" onClick={() => setQuickSetupOpen(true)} className="shrink-0">
+            <Button size="sm" disabled={refreshing} onClick={() => setDialog("quickSetup")} className="shrink-0">
               <Zap className="h-3.5 w-3.5 mr-1.5" />
               {t("quickSetup")}
             </Button>
@@ -215,7 +228,7 @@ export function HAProxyContent() {
       )}
 
       {/* Imbalance warning */}
-      {config && ((backends.length > 0 && services.length === 0) || (backends.length === 0 && services.length > 0)) && (
+      {((backends.length > 0 && services.length === 0) || (backends.length === 0 && services.length > 0)) && (
         <div className="flex items-start gap-3 rounded-lg border border-yellow-500/30 bg-yellow-500/5 p-4">
           <AlertCircle className="h-4 w-4 text-yellow-600 dark:text-yellow-400 shrink-0 mt-0.5" />
           <div>
@@ -275,7 +288,7 @@ export function HAProxyContent() {
       </div>
 
       {/* Tabs */}
-      <Tabs defaultValue="backends">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="backends">
             {t("backends")}
@@ -287,9 +300,6 @@ export function HAProxyContent() {
           </TabsTrigger>
         </TabsList>
 
-        {/* ------------------------------------------------------------------ */}
-        {/* Backends tab                                                        */}
-        {/* ------------------------------------------------------------------ */}
         <TabsContent value="backends" className="mt-4">
           <div className="rounded-lg border border-border bg-card">
             <div className="flex items-center justify-between p-4 border-b border-border">
@@ -298,18 +308,19 @@ export function HAProxyContent() {
                 <Input
                   className="pl-9 h-8 text-sm"
                   placeholder={t("content.searchBackends")}
+                  aria-label={t("content.searchBackends")}
                   value={backendSearch}
                   onChange={(e) => setBackendSearch(e.target.value)}
                 />
               </div>
               {canEdit && (
-                <Button size="sm" onClick={() => setBackendModalOpen(true)}>
+                <Button size="sm" disabled={refreshing} onClick={() => setDialog("backend")}>
                   <Plus className="h-3.5 w-3.5 mr-1" /> {t("content.addBackend")}
                 </Button>
               )}
             </div>
 
-            {filteredBackends.length === 0 ? (
+            {backends.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-14 text-center">
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted mb-3">
                   <Database className="h-5 w-5 text-muted-foreground" />
@@ -323,13 +334,13 @@ export function HAProxyContent() {
                 {canEdit && (
                   <div className="flex gap-2">
                     {services.length === 0 && (
-                      <Button size="sm" onClick={() => setQuickSetupOpen(true)}>
+                      <Button size="sm" disabled={refreshing} onClick={() => setDialog("quickSetup")}>
                         <Zap className="h-3.5 w-3.5 mr-1" /> {t("quickSetup")}
                       </Button>
                     )}
-                    <Button size="sm" variant="outline" onClick={() => setBackendModalOpen(true)}>
+                    <Button size="sm" variant="outline" disabled={refreshing} onClick={() => setDialog("backend")}>
                       <Plus className="h-3.5 w-3.5 mr-1" />
-                      {services.length === 0 ? t("content.backendOnly") : t("content.addFirstBackend")}
+                      {services.length === 0 ? t("content.backendOnly") : t("content.addBackend")}
                     </Button>
                   </div>
                 )}
@@ -341,9 +352,9 @@ export function HAProxyContent() {
                     <TableRow>
                       <TableHead>{tc("name")}</TableHead>
                       <TableHead>{t("mode")}</TableHead>
-                      <TableHead>{t("balance")}</TableHead>
+                      <TableHead>{t("balanceAlgorithm")}</TableHead>
                       <TableHead>{t("servers")}</TableHead>
-                      <TableHead>{t("content.health")}</TableHead>
+                      <TableHead>{t("healthCheck")}</TableHead>
                       <TableHead>SSL</TableHead>
                       <TableHead>{t("rules")}</TableHead>
                       <TableHead className="w-20" />
@@ -364,12 +375,14 @@ export function HAProxyContent() {
                           )}
                         </TableCell>
                         <TableCell>
-                          {backend.mode && (
+                          {backend.mode ? (
                             <Badge variant="outline" className="text-xs uppercase">{backend.mode}</Badge>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">{tc("default")}</span>
                           )}
                         </TableCell>
                         <TableCell>
-                          <span className="text-sm text-muted-foreground">{backend.balance ?? "—"}</span>
+                          <span className="text-sm text-muted-foreground">{backend.balance ?? tc("default")}</span>
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1.5">
@@ -378,21 +391,21 @@ export function HAProxyContent() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          {backend.health_check ? (
-                            <Badge variant="secondary" className="text-xs">{backend.health_check}</Badge>
+                          {backend.http_check || backend.health_check ? (
+                            <Badge variant="secondary" className="text-xs">{backend.http_check ? t("httpCheck") : backend.health_check}</Badge>
                           ) : (
                             <span className="text-xs text-muted-foreground">—</span>
                           )}
                         </TableCell>
                         <TableCell>
-                          {backend.ssl
-                            ? <Shield className="h-3.5 w-3.5 text-green-500" />
+                          {usesSsl(backend.ssl)
+                            ? <SslIcon />
                             : <span className="text-xs text-muted-foreground">—</span>
                           }
                         </TableCell>
                         <TableCell>
                           {backend.rules.length > 0 ? (
-                            <Link href={`/load-balancing/haproxy/backend/${encodeURIComponent(backend.name)}#rules`}>
+                            <Link href={`/load-balancing/haproxy/backend/${encodeURIComponent(backend.name)}?tab=rules`}>
                               <Badge variant="secondary" className="text-xs cursor-pointer hover:bg-secondary/80">
                                 {t("content.ruleCount", { count: backend.rules.length })}
                               </Badge>
@@ -402,23 +415,34 @@ export function HAProxyContent() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <Link href={`/load-balancing/haproxy/backend/${encodeURIComponent(backend.name)}`}>
-                              <Button variant="ghost" size="sm" className="h-7 w-7 p-0">
-                                <Pencil className="h-3.5 w-3.5" />
+                          {canEdit && (
+                            <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                              <Button asChild variant="ghost" size="sm" className="h-7 w-7 p-0">
+                                <Link href={`/load-balancing/haproxy/backend/${encodeURIComponent(backend.name)}`} aria-label={tc("edit")}>
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Link>
                               </Button>
-                            </Link>
-                            <Button
-                              variant="ghost" size="sm"
-                              className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                              onClick={() => setDeleteBackendTarget(backend)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
+                              <Button
+                                variant="ghost" size="sm"
+                                className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                                disabled={refreshing}
+                                aria-label={tc("delete")}
+                                onClick={() => confirmDeleteBackend(backend.name)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
+                    {filteredBackends.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
+                          {tc("noMatch", { search: backendSearch })}
+                        </TableCell>
+                      </TableRow>
+                    )}
                   </TableBody>
                 </Table>
               </ScrollArea>
@@ -426,9 +450,6 @@ export function HAProxyContent() {
           </div>
         </TabsContent>
 
-        {/* ------------------------------------------------------------------ */}
-        {/* Services tab                                                        */}
-        {/* ------------------------------------------------------------------ */}
         <TabsContent value="services" className="mt-4">
           <div className="rounded-lg border border-border bg-card">
             <div className="flex items-center justify-between p-4 border-b border-border">
@@ -437,18 +458,19 @@ export function HAProxyContent() {
                 <Input
                   className="pl-9 h-8 text-sm"
                   placeholder={t("content.searchServices")}
+                  aria-label={t("content.searchServices")}
                   value={serviceSearch}
                   onChange={(e) => setServiceSearch(e.target.value)}
                 />
               </div>
               {canEdit && (
-                <Button size="sm" onClick={() => setServiceModalOpen(true)}>
+                <Button size="sm" disabled={refreshing} onClick={() => setDialog("service")}>
                   <Plus className="h-3.5 w-3.5 mr-1" /> {t("content.addService")}
                 </Button>
               )}
             </div>
 
-            {filteredServices.length === 0 ? (
+            {services.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-14 text-center">
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted mb-3">
                   <Globe className="h-5 w-5 text-muted-foreground" />
@@ -462,13 +484,13 @@ export function HAProxyContent() {
                 {canEdit && (
                   <div className="flex gap-2">
                     {backends.length === 0 && (
-                      <Button size="sm" onClick={() => setQuickSetupOpen(true)}>
+                      <Button size="sm" disabled={refreshing} onClick={() => setDialog("quickSetup")}>
                         <Zap className="h-3.5 w-3.5 mr-1" /> {t("quickSetup")}
                       </Button>
                     )}
-                    <Button size="sm" variant="outline" onClick={() => setServiceModalOpen(true)}>
+                    <Button size="sm" variant="outline" disabled={refreshing} onClick={() => setDialog("service")}>
                       <Plus className="h-3.5 w-3.5 mr-1" />
-                      {backends.length === 0 ? t("content.serviceOnly") : t("content.addFirstService")}
+                      {backends.length === 0 ? t("content.serviceOnly") : t("content.addService")}
                     </Button>
                   </div>
                 )}
@@ -480,7 +502,7 @@ export function HAProxyContent() {
                     <TableRow>
                       <TableHead>{tc("name")}</TableHead>
                       <TableHead>{t("mode")}</TableHead>
-                      <TableHead>{t("port")}</TableHead>
+                      <TableHead>{tc("port")}</TableHead>
                       <TableHead>{t("backends")}</TableHead>
                       <TableHead>SSL</TableHead>
                       <TableHead>{t("rules")}</TableHead>
@@ -502,8 +524,10 @@ export function HAProxyContent() {
                           )}
                         </TableCell>
                         <TableCell>
-                          {svc.mode && (
+                          {svc.mode ? (
                             <Badge variant="outline" className="text-xs uppercase">{svc.mode}</Badge>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">{tc("default")}</span>
                           )}
                         </TableCell>
                         <TableCell>
@@ -524,9 +548,9 @@ export function HAProxyContent() {
                           )}
                         </TableCell>
                         <TableCell>
-                          {svc.ssl ? (
+                          {usesSsl(svc.ssl) ? (
                             <div className="flex items-center gap-1">
-                              <Shield className="h-3.5 w-3.5 text-green-500" />
+                              <SslIcon />
                               {svc.redirect_http_to_https && (
                                 <Badge variant="outline" className="text-xs">{t("content.redirectBadge")}</Badge>
                               )}
@@ -537,7 +561,7 @@ export function HAProxyContent() {
                         </TableCell>
                         <TableCell>
                           {svc.rules.length > 0 ? (
-                            <Link href={`/load-balancing/haproxy/service/${encodeURIComponent(svc.name)}#rules`}>
+                            <Link href={`/load-balancing/haproxy/service/${encodeURIComponent(svc.name)}?tab=rules`}>
                               <Badge variant="secondary" className="text-xs cursor-pointer hover:bg-secondary/80">
                                 {t("content.ruleCount", { count: svc.rules.length })}
                               </Badge>
@@ -547,23 +571,34 @@ export function HAProxyContent() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <Link href={`/load-balancing/haproxy/service/${encodeURIComponent(svc.name)}`}>
-                              <Button variant="ghost" size="sm" className="h-7 w-7 p-0">
-                                <Pencil className="h-3.5 w-3.5" />
+                          {canEdit && (
+                            <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                              <Button asChild variant="ghost" size="sm" className="h-7 w-7 p-0">
+                                <Link href={`/load-balancing/haproxy/service/${encodeURIComponent(svc.name)}`} aria-label={tc("edit")}>
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Link>
                               </Button>
-                            </Link>
-                            <Button
-                              variant="ghost" size="sm"
-                              className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                              onClick={() => setDeleteServiceTarget(svc)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
+                              <Button
+                                variant="ghost" size="sm"
+                                className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                                disabled={refreshing}
+                                aria-label={tc("delete")}
+                                onClick={() => confirmDeleteService(svc.name)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
+                    {filteredServices.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                          {tc("noMatch", { search: serviceSearch })}
+                        </TableCell>
+                      </TableRow>
+                    )}
                   </TableBody>
                 </Table>
               </ScrollArea>
@@ -572,61 +607,33 @@ export function HAProxyContent() {
         </TabsContent>
       </Tabs>
 
-      {/* Modals */}
-      <HAProxyQuickSetupModal
-        open={quickSetupOpen}
-        onOpenChange={setQuickSetupOpen}
-        onSuccess={() => loadData(true)}
-      />
+      {proxy && capabilities && dialog === "quickSetup" && (
+        <HAProxyQuickSetupModal
+          proxy={proxy}
+          localAddresses={localAddresses}
+          capabilities={capabilities}
+          onOpenChange={closeDialog}
+          onSuccess={reload}
+        />
+      )}
+      {proxy && capabilities && dialog === "globals" && (
+        <HAProxyGlobalsModal proxy={proxy} capabilities={capabilities} onOpenChange={closeDialog} onSuccess={reload} />
+      )}
+      {proxy && capabilities && dialog === "backend" && (
+        <HAProxyBackendModal backend={null} proxy={proxy} capabilities={capabilities} onOpenChange={closeDialog} onSuccess={reload} />
+      )}
+      {proxy && capabilities && dialog === "service" && (
+        <HAProxyServiceModal
+          service={null}
+          proxy={proxy}
+          localAddresses={localAddresses}
+          capabilities={capabilities}
+          onOpenChange={closeDialog}
+          onSuccess={reload}
+        />
+      )}
 
-      <HAProxyBackendModal
-        open={backendModalOpen}
-        onOpenChange={setBackendModalOpen}
-        backend={null}
-        capabilities={capabilities}
-        onSuccess={() => loadData(true)}
-      />
-
-      <HAProxyServiceModal
-        open={serviceModalOpen}
-        onOpenChange={setServiceModalOpen}
-        service={null}
-        backends={backends}
-        capabilities={capabilities}
-        onSuccess={() => loadData(true)}
-      />
-
-      <DeleteDialog
-        open={!!deleteBackendTarget}
-        onOpenChange={(o) => !o && setDeleteBackendTarget(null)}
-        title={t("content.deleteBackendTitle", { name: String(deleteBackendTarget?.name) })}
-        description={
-          backends.length === 1 && services.length > 0
-            ? t("content.deleteLastBackendWarning")
-            : t("content.deleteBackendDescription")
-        }
-        onConfirm={async () => {
-          await lbService.deleteBackend(deleteBackendTarget!.name);
-          setDeleteBackendTarget(null);
-          await loadData(true);
-        }}
-      />
-
-      <DeleteDialog
-        open={!!deleteServiceTarget}
-        onOpenChange={(o) => !o && setDeleteServiceTarget(null)}
-        title={t("content.deleteServiceTitle", { name: String(deleteServiceTarget?.name) })}
-        description={
-          services.length === 1 && backends.length > 0
-            ? t("content.deleteLastServiceWarning")
-            : t("content.deleteServiceDescription")
-        }
-        onConfirm={async () => {
-          await lbService.deleteService(deleteServiceTarget!.name);
-          setDeleteServiceTarget(null);
-          await loadData(true);
-        }}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

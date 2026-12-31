@@ -17,7 +17,7 @@ class PPPoEServerMapperV1_5(PPPoEServerMapper):
         return BASE + ["authentication", "any-login"]
 
     def get_interface_vlan_mon(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan-mon"]
+        return self._interface(iface) + ["vlan-mon"]
 
     def get_ppp_ipv6_peer_interface_id_secret(self, value: str) -> List[str]:
         return BASE + ["ppp-options", "ipv6-peer-interface-id-secret", value]

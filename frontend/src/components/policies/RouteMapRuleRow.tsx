@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TableRow, TableCell } from "@/components/ui/table";
 import type { RouteMapRule } from "@/lib/api/route-map";
+import { actionMessageKey } from "@/lib/rule-list";
 import { cn } from "@/lib/utils";
 import {
   routeMapMatchOverviewBadges,
@@ -56,6 +57,7 @@ export function RouteMapRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: rule.rule_number,
     disabled: !canWrite || dragDisabled,
+    attributes: { roleDescription: tc("ruleDrag.roleDescription") },
   });
 
   const style = {
@@ -65,6 +67,7 @@ export function RouteMapRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled
   };
 
   const counts = routeMapRuleCounts(rule);
+  const actionKey = actionMessageKey(rule.action);
 
   return (
     <TableRow ref={setNodeRef} style={style} className="group">
@@ -74,7 +77,7 @@ export function RouteMapRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled
             {...attributes}
             {...listeners}
             type="button"
-            aria-label={t("page.dragRule", { number: String(rule.rule_number) })}
+            aria-label={t("page.dragRule", { number: rule.rule_number })}
             disabled={dragDisabled}
             className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors disabled:cursor-not-allowed"
           >
@@ -96,7 +99,7 @@ export function RouteMapRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled
               : "bg-red-500/10 text-red-500 border-red-500/20"
           }
         >
-          {rule.action === "permit" ? tr("permit") : rule.action === "deny" ? tr("deny") : rule.action}
+          {actionKey ? tr(actionKey) : rule.action}
         </Badge>
       </TableCell>
       <TableCell>{rule.description || empty}</TableCell>
@@ -135,7 +138,14 @@ export function RouteMapRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled
       <TableCell className="text-right">
         {canWrite && (
           <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-            <Button variant="ghost" size="sm" onClick={() => onEdit(rule)} className="h-8" disabled={disabled}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onEdit(rule)}
+              className="h-8"
+              aria-label={tr("titleEdit", { number: rule.rule_number })}
+              disabled={disabled}
+            >
               <Pencil className="h-4 w-4 mr-1" />
               {tc("edit")}
             </Button>
@@ -144,6 +154,7 @@ export function RouteMapRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled
               size="sm"
               onClick={() => onDelete(rule)}
               className="h-8 text-destructive hover:text-destructive"
+              aria-label={t("page.deleteRule", { number: rule.rule_number })}
               disabled={disabled}
             >
               <Trash2 className="h-4 w-4 mr-1" />

@@ -2,23 +2,18 @@ import type {
   PrefixList,
   PrefixListBatchOperation,
   PrefixListCapabilitiesResponse,
-  PrefixListRange,
-  PrefixListRangeKey,
   PrefixListRule,
   PrefixListType,
 } from "./prefix-list";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
-import { ipv6Key } from "./pim6-save-ops";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { isRuleNumberTaken } from "../rule-list";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
+import { wholeText, type NumberRange } from "../validators/number-range";
+import { isPlainName } from "../validators/tag-name";
+import { leaf, requiredLeaf, text } from "../save-ops";
 
-/** Lab `description` bound (list and rule), used when capabilities have not loaded. */
-export const DESCRIPTION_MAX_LENGTH = 255;
-/** Lab tag regex of a prefix-list / prefix-list6 name. */
-export const LIST_NAME_PATTERN = /^[-_a-zA-Z0-9]+$/;
-/** Lab `allowed:` of rule action, used when capabilities have not loaded. */
-export const RULE_ACTIONS = ["permit", "deny"];
-
-type Caps = PrefixListCapabilitiesResponse | null;
+type Caps = PrefixListCapabilitiesResponse;
 type Op = PrefixListBatchOperation;
 
 // ============================================================================
@@ -39,40 +34,39 @@ export interface PrefixListRuleForm {
   le: string;
 }
 
-export function emptyRuleForm(ruleNumber: string = ""): PrefixListRuleForm {
-  return { rule_number: ruleNumber, action: "", description: "", prefix: "", ge: "", le: "" };
+export function emptyRuleForm(ruleNumber: string = "", action: string = ""): PrefixListRuleForm {
+  return { rule_number: ruleNumber, action, description: "", prefix: "", ge: "", le: "" };
 }
-
-const str = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
 
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PrefixListRule): PrefixListRuleForm {
   return {
-    rule_number: String(rule.rule_number),
-    action: str(rule.action),
-    description: str(rule.description),
-    prefix: str(rule.prefix),
-    ge: str(rule.ge),
-    le: str(rule.le),
+    rule_number: rule.rule_number,
+    action: text(rule.action),
+    description: text(rule.description),
+    prefix: text(rule.prefix),
+    ge: text(rule.ge),
+    le: text(rule.le),
   };
 }
 
 export function listFormFrom(list: PrefixList): PrefixListForm {
-  return { name: list.name, description: str(list.description) };
+  return { name: list.name, description: text(list.description) };
 }
 
 // ============================================================================
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
+/** Trims every field; the rule number, ge and le are whole numbers (`024` is `24`). */
 export function normalizeRuleForm(form: PrefixListRuleForm): PrefixListRuleForm {
   return {
-    rule_number: form.rule_number.trim(),
+    rule_number: wholeText(form.rule_number),
     action: form.action.trim(),
     description: form.description.trim(),
     prefix: form.prefix.trim(),
-    ge: form.ge.trim(),
-    le: form.le.trim(),
+    ge: wholeText(form.ge),
+    le: wholeText(form.le),
   };
 }
 
@@ -84,30 +78,19 @@ export function normalizeListForm(form: PrefixListForm): PrefixListForm {
 // Emits
 // ============================================================================
 
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(setOp: string, deleteOp: string, before: string, after: string): Op[] {
-  if (after && after !== before) return [{ op: setOp, value: after }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** A required leaf (action, prefix): the lab verify needs it, so it is only ever replaced. */
-function required(setOp: string, before: string, after: string): Op[] {
-  return after && after !== before ? [{ op: setOp, value: after }] : [];
-}
-
 export function listCreateOps(form: PrefixListForm): Op[] {
   const f = normalizeListForm(form);
-  return [
-    { op: "create_prefix_list" },
-    ...leaf("set_prefix_list_description", "delete_prefix_list_description", "", f.description),
-  ];
+  const ops: Op[] = [{ op: "create_prefix_list" }];
+  leaf(ops, "set_prefix_list_description", "delete_prefix_list_description", "", f.description);
+  return ops;
 }
 
 export function listUpdateOps(original: PrefixList, updated: PrefixListForm): Op[] {
   const b = normalizeListForm(listFormFrom(original));
   const a = normalizeListForm(updated);
-  return leaf("set_prefix_list_description", "delete_prefix_list_description", b.description, a.description);
+  const ops: Op[] = [];
+  leaf(ops, "set_prefix_list_description", "delete_prefix_list_description", b.description, a.description);
+  return ops;
 }
 
 export function listDeleteOps(): Op[] {
@@ -122,27 +105,26 @@ export function ruleDeleteOps(): Op[] {
 export function ruleSaveOps(original: PrefixListRule | null, updated: PrefixListRuleForm): Op[] {
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm());
   const after = normalizeRuleForm(updated);
-  return [
-    ...(original ? [] : [{ op: "create_rule" }]),
-    ...required("set_rule_action", before.action, after.action),
-    ...leaf("set_rule_description", "delete_rule_description", before.description, after.description),
-    ...required("set_rule_prefix", before.prefix, after.prefix),
-    ...leaf("set_rule_ge", "delete_rule_ge", before.ge, after.ge),
-    ...leaf("set_rule_le", "delete_rule_le", before.le, after.le),
-  ];
+  const ops: Op[] = original ? [] : [{ op: "create_rule" }];
+  requiredLeaf(ops, "set_rule_action", before.action, after.action);
+  leaf(ops, "set_rule_description", "delete_rule_description", before.description, after.description);
+  requiredLeaf(ops, "set_rule_prefix", before.prefix, after.prefix);
+  leaf(ops, "set_rule_ge", "delete_rule_ge", before.ge, after.ge);
+  leaf(ops, "set_rule_le", "delete_rule_le", before.le, after.le);
+  return ops;
 }
 
 // ============================================================================
 // Save checks
 // ============================================================================
 
-export type PrefixListRuleProblemKey =
+type PrefixListRuleProblemKey =
   | "ruleNumberRequired"
   | "ruleNumberRange"
   | "ruleNumberTaken"
   | "actionRequired"
   | "actionInvalid"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "prefixRequired"
   | "prefixInvalidIpv4"
   | "prefixInvalidIpv6"
@@ -153,67 +135,17 @@ export type PrefixListRuleProblemKey =
   | "geAboveLe"
   | "ruleDuplicate";
 
-export interface PrefixListRuleProblem {
-  key: PrefixListRuleProblemKey;
-  min?: number;
-  max?: number;
-  length?: number;
-  /** The rule this one duplicates (ruleDuplicate). */
-  rule?: number;
-}
-
-export type PrefixListProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | "descriptionTooLong";
-
-export interface PrefixListProblem {
-  key: PrefixListProblemKey;
-  max?: number;
-}
-
-export function prefixListRange(caps: Caps, key: PrefixListRangeKey): PrefixListRange | null {
-  const range = caps?.ranges?.[key];
-  return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
-}
+type PrefixListProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | DescriptionProblemKey;
 
 /** The ge / le range of this list type. */
-export function lengthRange(caps: Caps, listType: PrefixListType): PrefixListRange | null {
-  return prefixListRange(caps, listType === "ipv6" ? "prefix_length_ipv6" : "prefix_length_ipv4");
-}
-
-export function descriptionMaxLength(caps: Caps): number {
-  return caps?.description_max_length || DESCRIPTION_MAX_LENGTH;
-}
-
-export function ruleActions(caps: Caps): string[] {
-  return caps?.values?.rule_actions?.length ? caps.values.rule_actions : RULE_ACTIONS;
-}
-
-function inRange(value: string, range: PrefixListRange | null): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  if (!range) return true;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
-/**
- * A prefix of the list's family the lab validator takes: no host bits, no
- * zone index, and for IPv6 no dotted IPv4 tail (::ffff:10.0.0.0/104 is
- * rejected; the hex form ::ffff:a00:0/104 is valid).
- */
-export function prefixValid(listType: PrefixListType, value: string): boolean {
-  if (listType === "ipv6") return !value.split("/")[0].includes(".") && isIpv6Prefix(value);
-  return isIPv4Prefix(value);
+export function lengthRange(caps: Caps, listType: PrefixListType): NumberRange {
+  return caps.ranges[listType === "ipv6" ? "prefix_length_ipv6" : "prefix_length_ipv4"];
 }
 
 /** The length of a `<address>/<length>` prefix, or null when it has none. */
 export function prefixLengthOf(prefix: string): number | null {
   const match = /\/(\d{1,3})$/.exec(prefix.trim());
   return match ? Number(match[1]) : null;
-}
-
-/** How many rules a pending reorder renumbers: those not already at their sorted slot. */
-export function reorderMoveCount(order: number[]): number {
-  const slots = [...order].sort((a, b) => a - b);
-  return order.filter((number, i) => number !== slots[i]).length;
 }
 
 /** A rule batch the lab would reject, or null. */
@@ -224,63 +156,63 @@ export function prefixListRuleProblem(
   caps: Caps,
   /** The list's rules as loaded; on edit the edited rule is skipped. */
   existingRules: PrefixListRule[],
-): PrefixListRuleProblem | null {
+): SaveIssue<PrefixListRuleProblemKey> | null {
   const f = normalizeRuleForm(updated);
-  const existingRuleNumbers = existingRules.map((r) => r.rule_number);
 
   if (!original) {
-    if (!f.rule_number) return { key: "ruleNumberRequired" };
-    const ruleRange = prefixListRange(caps, "rule");
-    if (!inRange(f.rule_number, ruleRange)) return { key: "ruleNumberRange", min: ruleRange?.min, max: ruleRange?.max };
-    if (existingRuleNumbers.includes(Number(f.rule_number))) return { key: "ruleNumberTaken" };
+    if (!f.rule_number) return saveIssue("ruleNumberRequired");
+    const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
+    if (outside) return outside;
+    if (isRuleNumberTaken(f.rule_number, existingRules.map((r) => r.rule_number))) {
+      return saveIssue("ruleNumberTaken", { rule: f.rule_number });
+    }
   }
   // Lab verify: a rule needs an action and a prefix.
-  if (!f.action) return { key: "actionRequired" };
-  if (!ruleActions(caps).includes(f.action)) return { key: "actionInvalid" };
-  const maxLength = descriptionMaxLength(caps);
-  if (f.description.length > maxLength) return { key: "descriptionTooLong", max: maxLength };
-  if (!f.prefix) return { key: "prefixRequired" };
-  if (!prefixValid(listType, f.prefix)) return { key: listType === "ipv6" ? "prefixInvalidIpv6" : "prefixInvalidIpv4" };
+  if (!f.action) return saveIssue("actionRequired");
+  if (!caps.values.rule_actions.includes(f.action)) return saveIssue("actionInvalid", { value: f.action });
+  const described = descriptionIssue(f.description, caps.description_max_length);
+  if (described) return described;
+  if (!f.prefix) return saveIssue("prefixRequired");
+  if (!isFamilyPrefix(f.prefix, listType)) {
+    return saveIssue(listType === "ipv6" ? "prefixInvalidIpv6" : "prefixInvalidIpv4", { value: f.prefix });
+  }
 
   const range = lengthRange(caps, listType);
-  if (f.ge && !inRange(f.ge, range)) return { key: "geRange", min: range?.min, max: range?.max };
-  if (f.le && !inRange(f.le, range)) return { key: "leRange", min: range?.min, max: range?.max };
+  const outside = rangeIssue("geRange", f.ge, range, { value: f.ge }) ?? rangeIssue("leRange", f.le, range, { value: f.le });
+  if (outside) return outside;
   // 1.5 verify (1.4 has none, and anything that passes commits there too):
   // ge >= prefix length, le >= prefix length, ge <= le; equal is allowed.
   const length = prefixLengthOf(f.prefix) ?? 0;
-  if (f.ge && Number(f.ge) < length) return { key: "geBelowLength", length };
-  if (f.le && Number(f.le) < length) return { key: "leBelowLength", length };
-  if (f.ge && f.le && Number(f.ge) > Number(f.le)) return { key: "geAboveLe" };
+  if (f.ge && Number(f.ge) < length) return saveIssue("geBelowLength", { length });
+  if (f.le && Number(f.le) < length) return saveIssue("leBelowLength", { length });
+  if (f.ge && f.le && Number(f.ge) > Number(f.le)) return saveIssue("geAboveLe");
   // Both 1.4 and 1.5 reject a rule whose whole config equals another rule's
   // in the same list.
-  const key = ruleCompareKey(listType, f);
+  const key = ruleCompareKey(f);
   const twin = existingRules.find(
-    (r) => r.rule_number !== original?.rule_number && ruleCompareKey(listType, ruleFormFrom(r)) === key,
+    (r) => r.rule_number !== original?.rule_number && ruleCompareKey(ruleFormFrom(r)) === key,
   );
-  if (twin) return { key: "ruleDuplicate", rule: twin.rule_number };
+  if (twin) return saveIssue("ruleDuplicate", { rule: twin.rule_number });
   return null;
 }
 
 /**
  * Compare key of a rule's whole config (action, description, prefix, ge, le):
- * IPv6 prefix text lowercased and compressed, ge/le numeric.
+ * prefix keyed by `canonicalPrefix` (lowercased, IPv6 expanded), ge/le as the normalizer reads them.
  */
-export function ruleCompareKey(listType: PrefixListType, form: PrefixListRuleForm): string {
+function ruleCompareKey(form: PrefixListRuleForm): string {
   const f = normalizeRuleForm(form);
-  const prefix = listType === "ipv6" ? ipv6Key(f.prefix) : f.prefix.toLowerCase();
-  const num = (value: string) => (/^\d+$/.test(value) ? String(Number(value)) : value);
-  return JSON.stringify([f.action, f.description, prefix, num(f.ge), num(f.le)]);
+  const prefix = canonicalPrefix(f.prefix);
+  return JSON.stringify([f.action, f.description, prefix, f.ge, f.le]);
 }
 
 /** A list create or edit the lab would reject, or null. `existingNames` (same family) is null on edit. */
-export function prefixListProblem(form: PrefixListForm, existingNames: string[] | null, caps: Caps): PrefixListProblem | null {
+export function prefixListProblem(form: PrefixListForm, existingNames: string[] | null, caps: Caps): SaveIssue<PrefixListProblemKey> | null {
   const f = normalizeListForm(form);
   if (existingNames) {
-    if (!f.name) return { key: "nameRequired" };
-    if (!LIST_NAME_PATTERN.test(f.name)) return { key: "nameInvalid" };
-    if (existingNames.includes(f.name)) return { key: "nameTaken" };
+    if (!f.name) return saveIssue("nameRequired");
+    if (!isPlainName(f.name)) return saveIssue("nameInvalid", { name: f.name });
+    if (existingNames.includes(f.name)) return saveIssue("nameTaken", { name: f.name });
   }
-  const maxLength = descriptionMaxLength(caps);
-  if (f.description.length > maxLength) return { key: "descriptionTooLong", max: maxLength };
-  return null;
+  return descriptionIssue(f.description, caps.description_max_length);
 }

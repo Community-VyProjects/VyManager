@@ -1,15 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, CheckCircle2, CircleAlert, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleAlert, RefreshCw } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { PartLoading } from "@/components/ui/part-loading";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { TransceiverStatus } from "@/lib/api/types/ethernet";
 import { opticSeverity } from "@/lib/optic-status";
+import { answeredMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
 
 const measurementKeys = ["temperature", "voltage", "laser_bias", "tx_power", "rx_power"] as const;
 type MeasurementKey = (typeof measurementKeys)[number];
@@ -31,49 +35,38 @@ export function TransceiverDiagnosticsDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = async () => {
+  const [loads] = useState(() => new Loads());
+
+  /** Reads one interface; `loading` is set by the caller. "" is a failure the backend gave no text for. */
+  const read = useCallback(async (name: string) => {
+    const overtaken = loads.begin();
+    try {
+      const result = await ethernetService.getTransceiver(name);
+      if (!overtaken()) setStatus(result);
+    } catch (err) {
+      if (!overtaken()) setError(answeredMessage(err, ""));
+    } finally {
+      if (!overtaken()) setLoading(false);
+    }
+  }, [loads]);
+
+  const refresh = () => {
     if (!interfaceName) return;
     setLoading(true);
     setError(null);
-    try {
-      setStatus(await ethernetService.getTransceiver(interfaceName));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("transceiver.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
+    void read(interfaceName);
   };
 
   useEffect(() => {
-    if (!open || !interfaceName) {
-      setStatus(null);
-      setError(null);
-      return;
-    }
-
-    let cancelled = false;
     setStatus(null);
     setError(null);
-    setLoading(true);
-
-    void ethernetService.getTransceiver(interfaceName)
-      .then((result) => {
-        if (!cancelled) setStatus(result);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          // "" = no backend message; the translated fallback is resolved at render time
-          setError(err instanceof Error ? err.message : "");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
+    setLoading(open && interfaceName !== null);
+    if (!open || !interfaceName) return;
+    void read(interfaceName);
     return () => {
-      cancelled = true;
+      loads.begin(); // an answer still on its way is for an interface no longer shown
     };
-  }, [open, interfaceName]);
+  }, [open, interfaceName, read, loads]);
 
   const currentSeverity = opticSeverity(status);
   return (
@@ -85,14 +78,14 @@ export function TransceiverDiagnosticsDialog({
               <DialogTitle className="font-mono">{t("transceiver.title", { name: interfaceName ?? "" })}</DialogTitle>
               <DialogDescription>{t("transceiver.description")}</DialogDescription>
             </div>
-            <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
+            <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
               <RefreshCw className={loading ? "animate-spin" : ""} /> {tc("refresh")}
             </Button>
           </div>
         </DialogHeader>
 
-        {loading && !status ? <div className="flex items-center gap-2 py-8 text-muted-foreground"><Loader2 className="animate-spin" /> {t("transceiver.reading")}</div> : null}
-        {error !== null ? <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"><XCircle className="size-4" />{error || t("transceiver.loadFailed")}</div> : null}
+        {loading && !status ? <PartLoading message={t("transceiver.reading")} /> : null}
+        <FormErrorLine message={error === null ? null : error || t("transceiver.loadFailed")} />
         {status ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -101,7 +94,7 @@ export function TransceiverDiagnosticsDialog({
               {currentSeverity === "alarm" ? <Badge variant="destructive"><CircleAlert /> {t("transceiver.alarm")}</Badge> : null}
               {currentSeverity === "none" ? <span className="text-sm text-muted-foreground">{t("transceiver.noOptical")}</span> : null}
               {currentSeverity === "absent" ? <span className="text-sm text-muted-foreground">{t("transceiver.notDetected")}</span> : null}
-              {currentSeverity === "error" ? <Badge variant="outline">{t("transceiver.error")}</Badge> : null}
+              {currentSeverity === "error" ? <Badge variant="outline">{tc("error")}</Badge> : null}
             </div>
             {currentSeverity === "error" ? <pre className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{status.raw?.trim() || t("transceiver.unableToRead")}</pre> : null}
             {currentSeverity === "ok" || currentSeverity === "warning" || currentSeverity === "alarm" ? (

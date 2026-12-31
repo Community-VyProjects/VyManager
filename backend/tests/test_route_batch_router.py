@@ -145,7 +145,7 @@ def test_config_parses_every_leaf(client):
     assert policy["default_log"] is True
     assert policy["interfaces"] == ["eth0", "eth1.7"]
     r10, r20 = policy["rules"]
-    assert (r10["rule_number"], r10["disable"], r10["log"], r10["action"]) == (10, True, True, "accept")
+    assert (r10["rule_number"], r10["disable"], r10["log"], r10["action"]) == ("10", True, True, "accept")
     m10 = r10["match"]
     assert m10["source_mac_address"] == "00:11:22:33:44:55"
     assert m10["source_group_port"] == "GPOR" and m10["source_group_mac"] == "GMAC"
@@ -246,6 +246,8 @@ def test_rule_op_without_rule_number_is_400(client, operations, detail):
         ({"op": "nope"}, "Unknown operation: nope"),
         ({"op": "restore_rule", "value": "x"}, "Invalid operation: restore_rule"),
         ({"op": "_mapper"}, "Invalid operation: _mapper"),
+        ({"op": "set_rule_description", "value": "a" * 256}, "description must be one line of at most 255 bytes"),
+        ({"op": "set_rule_description", "value": "it's"}, "description must not contain a quote character"),
     ],
 )
 def test_bad_operation_is_400_and_nothing_runs(client, operation, detail):
@@ -262,7 +264,7 @@ def test_bad_operation_is_400_and_nothing_runs(client, operation, detail):
         ({"op": "set_vrf", "value": "RED"}, "policy route set vrf is not supported on this device"),
         ({"op": "set_match_tcp_mss", "value": "1400"}, "policy route tcp mss is not supported on this device"),
         ({"op": "set_match_source_geoip_asn", "value": "64500"}, "policy route geoip is not supported on this device"),
-        ({"op": "set_match_ipsec", "value": "match-ipsec-in"}, "policy route ipsec match-ipsec-in is not supported on this device"),
+        ({"op": "set_match_ipsec", "value": "match-ipsec-in"}, "ipsec must be one of: match-ipsec, match-none"),
     ],
 )
 def test_version_gate_is_400_on_1_4(client_14, operation, detail):
@@ -347,8 +349,8 @@ def test_reorder_same_order_commits_nothing(client):
 @pytest.mark.parametrize(
     "numbers,status,detail",
     [
-        ([10], 400, "rule_numbers must list every rule of the policy"),
-        ([10, 20, 30], 400, "rule_numbers must list every rule of the policy"),
+        ([10], 400, "The new order must list every configured rule number exactly once"),
+        ([10, 20, 30], 400, "The new order must list every configured rule number exactly once"),
     ],
 )
 def test_reorder_rejects_a_partial_list(client, numbers, status, detail):

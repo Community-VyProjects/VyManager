@@ -1,28 +1,33 @@
 """VyOS 1.5 IPSec mapper.
 
-Path methods for leaves that do not exist on 1.4 live here. The builder
-checks the allowlist before calling them.
+Path methods for leaves that do not exist on 1.4 live here. The shared
+class's ``_VERSIONED_NODES`` table names them, and the builder checks that
+allowlist before calling them.
 """
 
-from typing import FrozenSet, List
+from typing import Dict, List
+
+from vyos_builders.value_checks import interface_name
 
 from ..ipsec import IPSecMapper
+
+# Lab validators of the 1.5-only leaves.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "retransmission_attempts": {"min": 1, "max": 65535},
+    # A decimal (``--float``).
+    "retransmission_base": {"min": 1, "max": 5},
+    "retransmission_timeout": {"min": 1, "max": 1000},
+}
+
 
 class IPSecMapperV1_5(IPSecMapper):
     """VyOS 1.5 IPSec mapper."""
 
-    def versioned_nodes(self) -> FrozenSet[str]:
-        return frozenset({
-            "retransmission",
-            "childless",
-            "pool_range",
-            "always_send_cert",
-            "s2s_unique",
-            "ppk",
-            "ra_bind",
-            "ra_childless",
-            "proposal_esn",
-        })
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {
+            **super().ranges(),
+            **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()},
+        }
 
     def connection_types(self) -> List[str]:
         return ["initiate", "trap", "none"]
@@ -94,8 +99,11 @@ class IPSecMapperV1_5(IPSecMapper):
     def get_ra_connection_auth_ppk_required_path(self, conn: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "connection", conn, "authentication", "ppk", "required"]
 
+    def get_ra_connection_bind_node_path(self, conn: str) -> List[str]:
+        return ["vpn", "ipsec", "remote-access", "connection", conn, "bind"]
+
     def get_ra_connection_bind_path(self, conn: str, value: str) -> List[str]:
-        return ["vpn", "ipsec", "remote-access", "connection", conn, "bind", value]
+        return self.get_ra_connection_bind_node_path(conn) + [interface_name("bind", value)]
 
     def get_ra_connection_childless_path(self, conn: str, value: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "connection", conn, "childless", value]

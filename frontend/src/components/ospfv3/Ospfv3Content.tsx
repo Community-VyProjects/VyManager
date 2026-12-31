@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
+import { PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
   Table,
@@ -39,9 +41,9 @@ import {
   Loader2,
   Search,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   ospfv3Service,
+  type Ospfv3WriteService,
   Ospfv3Config,
   Ospfv3Capabilities,
   Ospfv3Area,
@@ -50,45 +52,82 @@ import {
 } from "@/lib/api/ospfv3";
 import {
   ospfv3DefaultInformationProblem,
+  ospfv3DeleteSubjectPresent,
   ospfv3DistanceProblem,
   ospfv3GracefulRestartProblem,
-  ospfv3Int,
   ospfv3ParametersProblem,
-  ospfv3ProblemArgs,
   ospfv3Range,
   ospfv3RouterIdsWithDraft,
-  type Ospfv3Problem,
+  type Ospfv3DeleteSubject,
+  type Ospfv3DistanceProblem,
 } from "@/lib/api/ospfv3-save-ops";
-import { routeMapService } from "@/lib/api/route-map";
-import { bfdService } from "@/lib/api/bfd";
-import { accessListService } from "@/lib/api/access-list";
-import type { ApiError } from "@/lib/types/api";
+import { parseWhole } from "@/lib/validators/number-range";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { Ospfv3AreaModal } from "./Ospfv3AreaModal";
 import { Ospfv3InterfaceModal } from "./Ospfv3InterfaceModal";
 import { Ospfv3RedistributeModal } from "./Ospfv3RedistributeModal";
-import { DeleteOspfv3Modal } from "./DeleteOspfv3Modal";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { useTranslations } from "next-intl";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { OSPFV3_TABS } from "@/lib/query-tabs";
+import { useOspfv3ProblemText } from "./useOspfv3ProblemText";
 
-export function Ospfv3Content() {
+/** The label of each distance field a range error names. */
+const DISTANCE_LABELS = {
+  global_value: "advanced.globalDistance",
+  external: "advanced.external",
+  inter_area: "advanced.interArea",
+  intra_area: "advanced.intraArea",
+} as const satisfies Record<Ospfv3DistanceProblem["problem"], string>;
+
+/**
+ * A host that shows this screen for its own copy of the OSPFv3 tree (a VRF).
+ * The host owns the data, the write permission and the page header.
+ */
+interface Ospfv3Scope {
+  /** Sends the saves below the host's node. */
+  service: Ospfv3WriteService;
+  config: Ospfv3Config;
+  capabilities: Ospfv3Capabilities;
+  canWrite: boolean;
+  /** The only interfaces OSPFv3 can take here (a VRF's members). */
+  interfaces: string[];
+  /** The host's words where the page's own text says "global" or names the router. */
+  text: { overviewDescription: string; deleteDescription: string };
+  /** Re-reads the device; ``config`` then arrives as a new prop. */
+  reload: () => Promise<void>;
+}
+
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["routeMaps", "accessLists", "bfdProfiles"] as const;
+
+export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
+  const problemText = useOspfv3ProblemText();
   const { canWrite } = usePermissions();
-  const hasWritePermission = canWrite(FeatureGroup.OSPFV3);
+  const hasWritePermission = scope ? scope.canWrite : canWrite(FeatureGroup.OSPFV3);
+  const service: Ospfv3WriteService = scope?.service ?? ospfv3Service;
+  const scopeConfig = scope?.config;
+  const scoped = scope !== undefined;
 
-  const [config, setConfig] = useState<Ospfv3Config | null>(null);
-  const [capabilities, setCapabilities] = useState<Ospfv3Capabilities | null>(null);
+  const [loadedConfig, setConfig] = useState<Ospfv3Config | null>(null);
+  const [loadedCapabilities, setCapabilities] = useState<Ospfv3Capabilities | null>(null);
+  const config = scope ? scope.config : loadedConfig;
+  const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState("overview");
-
-  // Policy names for dropdowns
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  const [accessListNames, setAccessListNames] = useState<string[]>([]);
-  const [bfdProfileNames, setBfdProfileNames] = useState<string[]>([]);
+  const [activeTab, setActiveTab] = useLinkedSection(OSPFV3_TABS, { of: { protocol: "ospfv3" } });
 
   // Search filters
   const [areaSearch, setAreaSearch] = useState("");
@@ -97,18 +136,20 @@ export function Ospfv3Content() {
   // Area modal state
   const [areaModalOpen, setAreaModalOpen] = useState(false);
   const [editingArea, setEditingArea] = useState<Ospfv3Area | null>(null);
-  const [deletingArea, setDeletingArea] = useState<string | null>(null);
 
   // Interface modal state
   const [ifaceModalOpen, setIfaceModalOpen] = useState(false);
   const [editingIface, setEditingIface] = useState<Ospfv3Interface | null>(null);
-  const [deletingIface, setDeletingIface] = useState<string | null>(null);
 
   // Redistribute modal state
   const [redistModalOpen, setRedistModalOpen] = useState(false);
   const [editingRedist, setEditingRedist] = useState<Ospfv3Redistribute | null>(null);
-  const [deletingRedist, setDeletingRedist] = useState<Ospfv3Redistribute | null>(null);
-  const [deletingOspfv3, setDeletingOspfv3] = useState(false);
+  // The modals seed their fields from props on mount; a new key on every open remounts them.
+  const [modalKey, setModalKey] = useState(0);
+
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<Ospfv3DeleteSubject | null>(null);
 
   // Overview edit state
   const [overviewEditing, setOverviewEditing] = useState(false);
@@ -147,44 +188,45 @@ export function Ospfv3Content() {
   const [grHelperPlannedOnly, setGrHelperPlannedOnly] = useState(false);
   const [grHelperGraceTime, setGrHelperGraceTime] = useState("");
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       setLoading(true);
       setError(null);
-      const [configData, capData] = await Promise.all([
-        ospfv3Service.getConfig(refresh),
-        ospfv3Service.getCapabilities(),
-      ]);
-      setConfig(configData);
-      setCapabilities(capData);
+      // A host passes its own config and capabilities; only the pick lists load here.
+      if (!scoped) {
+        const [configData, capData] = await Promise.all([
+          ospfv3Service.getConfig(refresh),
+          ospfv3Service.getCapabilities(),
+        ]);
+        if (overtaken()) return;
+        setConfig(configData);
+        setCapabilities(capData);
+      }
 
-      // Picker names come from features with their own permissions. A 403
-      // leaves the picker empty without a message; any other failure says so.
-      const failed: string[] = [];
-      const names = (load: Promise<string[]>, message: string) =>
-        load.catch((err: unknown) => {
-          if ((err as ApiError).status !== 403) failed.push(message);
-          return [] as string[];
-        });
-      const [rmNames, aclNames, bfdNames] = await Promise.all([
-        names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("page.loadRouteMapsFailed")),
-        names(accessListService.getConfig().then((c) => c.ipv6_lists.map((al) => al.number)), t("page.loadAccessListsFailed")),
-        names(bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)), t("page.loadBfdProfilesFailed")),
-      ]);
-      setRouteMapNames(rmNames);
-      setAccessListNames(aclNames);
-      setBfdProfileNames(bfdNames);
-      setListErrors(failed);
+      const picks = await readPickLists(PICKS, pickListText);
+      if (overtaken()) return;
+      setLists(picks.lists);
+      setListErrors(picks.errors);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      if (!overtaken()) setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, scoped, pickListText, loads]);
 
+  // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
     loadData();
-  }, [loadData]);
+  }, [loadData, scopeConfig]);
+
+  // A section is typed into only between Edit and its save.
+  const overviewLocked = !overviewEditing || overviewSaving;
+  const diLocked = !diEditing || diSaving;
+  const advancedLocked = !advancedEditing || advancedSaving;
+
+  const reload = () => (scope ? scope.reload() : loadData(true));
 
   // Stats
   const areaCount = config?.areas.length ?? 0;
@@ -200,33 +242,19 @@ export function Ospfv3Content() {
     !ifaceSearch || i.name.toLowerCase().includes(ifaceSearch.toLowerCase())
   ) ?? [];
 
-  const problemText = (problem: Ospfv3Problem) => t(`validation.${problem.key}`, ospfv3ProblemArgs(problem));
-  const rangeProps = (key: Parameters<typeof ospfv3Range>[1]) => {
-    const range = ospfv3Range(capabilities, key);
-    return { min: range?.min, max: range?.max };
-  };
-
   // ==========================================================================
   // Area handlers
   // ==========================================================================
 
   const handleCreateArea = async (area: Ospfv3Area) => {
-    await ospfv3Service.createArea(area);
-    await loadData(true);
+    await service.createArea(area);
+    await reload();
   };
 
   const handleUpdateArea = async (area: Ospfv3Area) => {
     if (!editingArea) return;
-    await ospfv3Service.updateArea(editingArea, area);
-    setEditingArea(null);
-    await loadData(true);
-  };
-
-  const handleDeleteArea = async () => {
-    if (!deletingArea) return;
-    await ospfv3Service.deleteArea(deletingArea);
-    setDeletingArea(null);
-    await loadData(true);
+    await service.updateArea(editingArea, area);
+    await reload();
   };
 
   // ==========================================================================
@@ -234,22 +262,14 @@ export function Ospfv3Content() {
   // ==========================================================================
 
   const handleCreateInterface = async (iface: Ospfv3Interface) => {
-    await ospfv3Service.createInterface(iface);
-    await loadData(true);
+    await service.createInterface(iface);
+    await reload();
   };
 
   const handleUpdateInterface = async (iface: Ospfv3Interface) => {
     if (!editingIface) return;
-    await ospfv3Service.updateInterface(editingIface, iface);
-    setEditingIface(null);
-    await loadData(true);
-  };
-
-  const handleDeleteInterface = async () => {
-    if (!deletingIface) return;
-    await ospfv3Service.deleteInterface(deletingIface);
-    setDeletingIface(null);
-    await loadData(true);
+    await service.updateInterface(editingIface, iface);
+    await reload();
   };
 
   // ==========================================================================
@@ -258,26 +278,78 @@ export function Ospfv3Content() {
 
   const handleSubmitRedistribute = async (entry: Ospfv3Redistribute) => {
     if (editingRedist) {
-      await ospfv3Service.updateRedistribute(editingRedist, entry);
+      await service.updateRedistribute(editingRedist, entry);
     } else {
-      await ospfv3Service.addRedistribute(entry);
+      await service.addRedistribute(entry);
     }
-    setEditingRedist(null);
-    await loadData(true);
+    await reload();
   };
 
-  const handleDeleteRedistribute = async () => {
-    if (!deletingRedist) return;
-    await ospfv3Service.removeRedistribute(deletingRedist.protocol);
-    setDeletingRedist(null);
-    await loadData(true);
+  // ==========================================================================
+  // Modal opens
+  // ==========================================================================
+
+  const openAreaModal = (area: Ospfv3Area | null) => {
+    setEditingArea(area);
+    setModalKey((k) => k + 1);
+    setAreaModalOpen(true);
   };
 
-  const handleDeleteOspfv3 = async () => {
-    await ospfv3Service.deleteOspfv3();
-    setDeletingOspfv3(false);
-    await loadData(true);
+  const openIfaceModal = (iface: Ospfv3Interface | null) => {
+    setEditingIface(iface);
+    setModalKey((k) => k + 1);
+    setIfaceModalOpen(true);
   };
+
+  const openRedistModal = (entry: Ospfv3Redistribute | null) => {
+    setEditingRedist(entry);
+    setModalKey((k) => k + 1);
+    setRedistModalOpen(true);
+  };
+
+  // ==========================================================================
+  // Page deletes
+  // ==========================================================================
+
+  const openDelete = (subject: Ospfv3DeleteSubject) => {
+    if (!hasWritePermission) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
+  /** Each named-object delete; the whole-protocol delete is its own branch below. */
+  const DELETE_ACTIONS = {
+    area: (name: string) => service.deleteArea(name),
+    interface: (name: string) => service.deleteInterface(name),
+    redistribute: (protocol: string) => service.removeRedistribute(protocol),
+  };
+
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: Ospfv3DeleteSubject): PageConfirmAction => {
+    const shared = { failedMessage: tc("deleteFailed"), destructive: true, onSuccess: () => void reload() };
+    if (subject.kind === "ospfv3") {
+      return {
+        ...shared,
+        title: t("overview.deleteOspfv3"),
+        description: scope ? scope.text.deleteDescription : t("delete.allDescription"),
+        confirmLabel: t("overview.deleteOspfv3"),
+        run: () => service.deleteOspfv3(),
+      };
+    }
+    return {
+      ...shared,
+      title: t("delete.title", { type: subject.kind }),
+      description: t.rich("delete.description", { type: subject.kind, name: subject.name, mono }),
+      confirmLabel: t("delete.confirm", { type: subject.kind }),
+      run: () => DELETE_ACTIONS[subject.kind](subject.name),
+    };
+  };
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && ospfv3DeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ==========================================================================
   // Overview save
@@ -299,7 +371,7 @@ export function Ospfv3Content() {
       router_id: routerId.trim() || null,
       log_adjacency_changes: logAdjChanges,
       log_adjacency_changes_detail: logAdjChanges && logAdjDetail,
-      auto_cost_reference_bandwidth: ospfv3Int(refBandwidth),
+      auto_cost_reference_bandwidth: parseWhole(refBandwidth),
     };
     const problem = ospfv3ParametersProblem(draft, capabilities);
     if (problem) {
@@ -309,11 +381,11 @@ export function Ospfv3Content() {
     try {
       setOverviewSaving(true);
       setOverviewError(null);
-      await ospfv3Service.updateParameters(config, draft);
-      await loadData(true);
+      await service.updateParameters(config, draft);
+      await reload();
       setOverviewEditing(false);
     } catch (err) {
-      setOverviewError((err as ApiError).message || t("page.saveParametersFailed"));
+      setOverviewError(caughtMessage(err, t("page.saveParametersFailed")));
     } finally {
       setOverviewSaving(false);
     }
@@ -339,8 +411,8 @@ export function Ospfv3Content() {
     const draft = {
       enabled: diEnabled,
       always: diAlways,
-      metric: ospfv3Int(diMetric),
-      metric_type: ospfv3Int(diMetricType),
+      metric: parseWhole(diMetric),
+      metric_type: parseWhole(diMetricType),
       route_map: diRouteMap || null,
     };
     const problem = ospfv3DefaultInformationProblem(draft, capabilities);
@@ -351,11 +423,11 @@ export function Ospfv3Content() {
     try {
       setDiSaving(true);
       setDiError(null);
-      await ospfv3Service.updateDefaultInformation(config.default_information, draft);
-      await loadData(true);
+      await service.updateDefaultInformation(config.default_information, draft);
+      await reload();
       setDiEditing(false);
     } catch (err) {
-      setDiError((err as ApiError).message || t("page.saveDefaultInfoFailed"));
+      setDiError(caughtMessage(err, t("page.saveDefaultInfoFailed")));
     } finally {
       setDiSaving(false);
     }
@@ -389,35 +461,44 @@ export function Ospfv3Content() {
     // A helper router ID typed but not added is saved too, or blocks the save.
     let helperRouterIds = grHelperRouterIds;
     if (grEnabled && grHelperEnable) {
-      const pending = ospfv3RouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
-      if (pending.problem) {
-        setGrHelperRouterIdError(problemText(pending.problem));
-        setAdvancedError(problemText(pending.problem));
+      const merged = ospfv3RouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
+      if (merged.problem) {
+        setGrHelperRouterIdError(problemText(merged.problem));
+        setAdvancedError(problemText(merged.problem));
         return;
       }
-      helperRouterIds = pending.ids;
+      helperRouterIds = merged.ids;
     }
     const distance = {
-      global_value: ospfv3Int(distGlobal),
+      global_value: parseWhole(distGlobal),
       ospfv3: {
-        external: ospfv3Int(distExternal),
-        inter_area: ospfv3Int(distInterArea),
-        intra_area: ospfv3Int(distIntraArea),
+        external: parseWhole(distExternal),
+        inter_area: parseWhole(distInterArea),
+        intra_area: parseWhole(distIntraArea),
       },
     };
     const gracefulRestart = {
       enabled: grEnabled,
-      grace_period: ospfv3Int(grPeriod),
+      grace_period: parseWhole(grPeriod),
       helper: {
         enable: grHelperEnable,
         router_ids: grHelperEnable ? helperRouterIds : [],
         lsa_check_disable: grHelperLsaCheck,
         planned_only: grHelperPlannedOnly,
-        supported_grace_time: ospfv3Int(grHelperGraceTime),
+        supported_grace_time: parseWhole(grHelperGraceTime),
       },
     };
-    const problem = ospfv3DistanceProblem(distance, capabilities)
-      ?? ospfv3GracefulRestartProblem(gracefulRestart, capabilities);
+    const distanceProblem = ospfv3DistanceProblem(distance, capabilities);
+    if (distanceProblem) {
+      const field = t(DISTANCE_LABELS[distanceProblem.problem]);
+      const error = tc("rangeError", { field, ...distanceProblem.params });
+      // "Global Distance" names its card itself.
+      setAdvancedError(distanceProblem.problem === "global_value"
+        ? error
+        : tc("rowError", { name: t("advanced.administrativeDistance"), error }));
+      return;
+    }
+    const problem = ospfv3GracefulRestartProblem(gracefulRestart, capabilities);
     if (problem) {
       setAdvancedError(problemText(problem));
       return;
@@ -425,11 +506,11 @@ export function Ospfv3Content() {
     try {
       setAdvancedSaving(true);
       setAdvancedError(null);
-      await ospfv3Service.updateAdvanced(config, { distance, gracefulRestart });
-      await loadData(true);
+      await service.updateAdvanced(config, { distance, gracefulRestart });
+      await reload();
       setAdvancedEditing(false);
     } catch (err) {
-      setAdvancedError((err as ApiError).message || t("page.saveAdvancedFailed"));
+      setAdvancedError(caughtMessage(err, t("page.saveAdvancedFailed")));
     } finally {
       setAdvancedSaving(false);
     }
@@ -439,59 +520,52 @@ export function Ospfv3Content() {
   // Render
   // ==========================================================================
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+  if (loading && !config) {
+    return <PaneLoading />;
   }
 
   if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PaneLoadFailed message={error} onRetry={() => loadData()} />;
   }
 
   return (
     <>
-      <div className="flex flex-col h-full">
+      <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
         {/* Header */}
-        <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">{t("page.title")}</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("page.subtitle")}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+        <div className={scoped ? "pb-4 border-b border-border" : "p-6 pb-4 border-b border-border"}>
+          <div className={scoped ? "flex items-center justify-end" : "flex items-center justify-between mb-4"}>
+            {/* A host has its own title and refresh. */}
+            {!scoped && (
+              <div>
+                <h1 className="text-2xl font-bold text-foreground">{t("page.title")}</h1>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("page.subtitle")}
+                </p>
+              </div>
+            )}
+            {/* In a host this row takes no room while it has nothing to show. */}
+            <div className={scoped ? "flex items-center gap-2 mb-4 empty:hidden" : "flex items-center gap-2"}>
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
-                {tc("refresh")}
-              </Button>
+              {!scoped && (
+                <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={loading}>
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  {tc("refresh")}
+                </Button>
+              )}
             </div>
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
           {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm space-y-1">
-              {listErrors.map((message) => (
-                <p key={message}>{message}</p>
-              ))}
+            <div className="mb-4">
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -555,7 +629,7 @@ export function Ospfv3Content() {
         </div>
 
         {/* Tabs Content */}
-        <div className="flex-1 p-6 pt-4 overflow-auto">
+        <div className={scoped ? "pt-4" : "flex-1 p-6 pt-4 overflow-auto"}>
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="overview">{t("tabs.overview")}</TabsTrigger>
@@ -586,7 +660,7 @@ export function Ospfv3Content() {
             <TabsContent value="overview">
               <div className="flex items-center justify-between mb-4">
                 <p className="text-sm text-muted-foreground">
-                  {t("overview.description")}
+                  {scope ? scope.text.overviewDescription : t("overview.description")}
                 </p>
                 {hasWritePermission && (
                   !overviewEditing ? (
@@ -596,20 +670,20 @@ export function Ospfv3Content() {
                           size="sm"
                           variant="outline"
                           className="text-destructive hover:text-destructive"
-                          onClick={() => setDeletingOspfv3(true)}
+                          onClick={() => openDelete({ kind: "ospfv3" })} disabled={loading}
                         >
                           <Trash2 className="h-4 w-4 mr-2" />
                           {t("overview.deleteOspfv3")}
                         </Button>
                       )}
-                      <Button size="sm" variant="outline" onClick={startEditOverview}>
+                      <Button size="sm" variant="outline" onClick={startEditOverview} disabled={loading}>
                         <Pencil className="h-4 w-4 mr-2" />
                         {t("overview.editParameters")}
                       </Button>
                     </div>
                   ) : (
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { setOverviewEditing(false); setOverviewError(null); }}>
+                      <Button size="sm" variant="outline" onClick={() => { setOverviewEditing(false); setOverviewError(null); }} disabled={overviewSaving}>
                         {tc("cancel")}
                       </Button>
                       <Button size="sm" onClick={saveOverview} disabled={overviewSaving}>
@@ -622,8 +696,8 @@ export function Ospfv3Content() {
               </div>
 
               {overviewError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                  {overviewError}
+                <div className="mb-4">
+                  <FormErrorLine message={overviewError} />
                 </div>
               )}
 
@@ -638,23 +712,22 @@ export function Ospfv3Content() {
                         <Input
                           id="ospfv3-router-id"
                           value={overviewEditing ? routerId : (config?.parameters.router_id ?? "")}
-                          disabled={!overviewEditing}
+                          disabled={overviewLocked}
                           onChange={(e) => setRouterId(e.target.value)}
                           placeholder={t("overview.routerIdPlaceholder")}
                         />
                       </div>
-                      <div>
-                        <Label htmlFor="ospfv3-ref-bandwidth" className="text-sm">{t("overview.referenceBandwidth")}</Label>
-                        <Input
-                          id="ospfv3-ref-bandwidth"
-                          type="number"
-                          value={overviewEditing ? refBandwidth : (config?.auto_cost_reference_bandwidth != null ? String(config.auto_cost_reference_bandwidth) : "")}
-                          disabled={!overviewEditing}
-                          onChange={(e) => setRefBandwidth(e.target.value)}
-                          {...rangeProps("reference_bandwidth")}
-                          placeholder={t("overview.referenceBandwidthPlaceholder")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-ref-bandwidth"
+                        label={t("overview.referenceBandwidth")}
+                        value={overviewEditing ? refBandwidth : String(config?.auto_cost_reference_bandwidth ?? "")}
+                        onChange={setRefBandwidth}
+                        range={ospfv3Range(capabilities, "reference_bandwidth")}
+                        placeholder={tc("defaultPlaceholder", { value: "100 Mbps" })}
+                        disabled={overviewLocked}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -668,7 +741,7 @@ export function Ospfv3Content() {
                         <Checkbox
                           id="ospfv3-log-adj"
                           checked={overviewEditing ? logAdjChanges : config?.log_adjacency_changes === true}
-                          disabled={!overviewEditing}
+                          disabled={overviewLocked}
                           onCheckedChange={(checked) => setLogAdjChanges(!!checked)}
                         />
                         <Label htmlFor="ospfv3-log-adj">{t("overview.logAdjacencyChanges")}</Label>
@@ -677,7 +750,7 @@ export function Ospfv3Content() {
                         <Checkbox
                           id="ospfv3-log-adj-detail"
                           checked={overviewEditing ? logAdjChanges && logAdjDetail : config?.log_adjacency_changes_detail}
-                          disabled={!overviewEditing || !logAdjChanges}
+                          disabled={overviewLocked || !logAdjChanges}
                           onCheckedChange={(checked) => setLogAdjDetail(!!checked)}
                         />
                         <Label htmlFor="ospfv3-log-adj-detail">{t("overview.logAdjacencyChangesDetail")}</Label>
@@ -693,13 +766,13 @@ export function Ospfv3Content() {
                       <h3 className="font-semibold">{t("fields.defaultInformation")}</h3>
                       {hasWritePermission && (
                         !diEditing ? (
-                          <Button size="sm" variant="outline" onClick={startEditDI}>
+                          <Button size="sm" variant="outline" onClick={startEditDI} disabled={loading}>
                             <Pencil className="h-4 w-4 mr-2" />
                             {tc("edit")}
                           </Button>
                         ) : (
                           <div className="flex gap-2">
-                            <Button size="sm" variant="outline" onClick={() => { setDiEditing(false); setDiError(null); }}>
+                            <Button size="sm" variant="outline" onClick={() => { setDiEditing(false); setDiError(null); }} disabled={diSaving}>
                               {tc("cancel")}
                             </Button>
                             <Button size="sm" onClick={saveDI} disabled={diSaving}>
@@ -712,8 +785,8 @@ export function Ospfv3Content() {
                     </div>
 
                     {diError && (
-                      <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                        {diError}
+                      <div className="mb-4">
+                        <FormErrorLine message={diError} />
                       </div>
                     )}
 
@@ -722,7 +795,7 @@ export function Ospfv3Content() {
                         <Checkbox
                           id="ospfv3-di-enabled"
                           checked={diEditing ? diEnabled : config?.default_information.enabled}
-                          disabled={!diEditing}
+                          disabled={diLocked}
                           onCheckedChange={(checked) => setDiEnabled(!!checked)}
                         />
                         <Label htmlFor="ospfv3-di-enabled">{tc("enabled")}</Label>
@@ -731,29 +804,28 @@ export function Ospfv3Content() {
                         <Checkbox
                           id="ospfv3-di-always"
                           checked={diEditing ? diAlways : config?.default_information.always}
-                          disabled={!diEditing || !diEnabled}
+                          disabled={diLocked || !diEnabled}
                           onCheckedChange={(checked) => setDiAlways(!!checked)}
                         />
                         <Label htmlFor="ospfv3-di-always">{t("overview.always")}</Label>
                       </div>
-                      <div>
-                        <Label htmlFor="ospfv3-di-metric" className="text-sm">{t("fields.metric")}</Label>
-                        <Input
-                          id="ospfv3-di-metric"
-                          type="number"
-                          value={diEditing ? diMetric : (config?.default_information.metric != null ? String(config.default_information.metric) : "")}
-                          disabled={!diEditing || !diEnabled}
-                          onChange={(e) => setDiMetric(e.target.value)}
-                          {...rangeProps("metric")}
-                          placeholder={tc("default")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-di-metric"
+                        label={t("fields.metric")}
+                        value={diEditing ? diMetric : String(config?.default_information.metric ?? "")}
+                        onChange={setDiMetric}
+                        range={ospfv3Range(capabilities, "metric")}
+                        placeholder={tc("default")}
+                        disabled={diLocked || !diEnabled}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                       <div>
                         <Label htmlFor="ospfv3-di-metric-type" className="text-sm">{t("fields.metricType")}</Label>
                         <Select
                           value={(diEditing ? diMetricType : (config?.default_information.metric_type != null ? String(config.default_information.metric_type) : "")) || NONE_SENTINEL}
                           onValueChange={(v) => setDiMetricType(v === NONE_SENTINEL ? "" : v)}
-                          disabled={!diEditing || !diEnabled}
+                          disabled={diLocked || !diEnabled}
                         >
                           <SelectTrigger id="ospfv3-di-metric-type">
                             <SelectValue placeholder={tc("default")} />
@@ -771,8 +843,8 @@ export function Ospfv3Content() {
                         <NamedListSelect
                           id="ospfv3-di-route-map"
                           value={diEditing ? diRouteMap : (config?.default_information.route_map ?? "")}
-                          names={routeMapNames}
-                          disabled={!diEditing || !diEnabled}
+                          names={lists.routeMaps}
+                          disabled={diLocked || !diEnabled}
                           onValueChange={setDiRouteMap}
                         />
                       </div>
@@ -798,13 +870,14 @@ export function Ospfv3Content() {
                         value={areaSearch}
                         onChange={(e) => setAreaSearch(e.target.value)}
                         placeholder={t("areas.filterPlaceholder")}
+                        aria-label={t("areas.filterPlaceholder")}
                         className="pl-8 h-9 w-48"
                       />
                     </div>
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }}>
+                  <Button size="sm" onClick={() => openAreaModal(null)} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addArea")}
                   </Button>
@@ -820,7 +893,7 @@ export function Ospfv3Content() {
                       {t("areas.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }}>
+                      <Button size="sm" onClick={() => openAreaModal(null)} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addArea")}
                       </Button>
@@ -889,10 +962,9 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
-                                    onClick={() => {
-                                      setEditingArea(area);
-                                      setAreaModalOpen(true);
-                                    }}
+                                    aria-label={tc("edit")}
+                                    disabled={loading}
+                                    onClick={() => openAreaModal(area)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -902,7 +974,8 @@ export function Ospfv3Content() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
-                                      onClick={() => setDeletingArea(area.area_id)}
+                                      aria-label={tc("delete")}
+                                      onClick={() => openDelete({ kind: "area", name: area.area_id })} disabled={loading}
                                     >
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
@@ -935,13 +1008,14 @@ export function Ospfv3Content() {
                         value={ifaceSearch}
                         onChange={(e) => setIfaceSearch(e.target.value)}
                         placeholder={t("interfaces.filterPlaceholder")}
+                        aria-label={t("interfaces.filterPlaceholder")}
                         className="pl-8 h-9 w-48"
                       />
                     </div>
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }}>
+                  <Button size="sm" onClick={() => openIfaceModal(null)} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {tc("addInterface")}
                   </Button>
@@ -957,7 +1031,7 @@ export function Ospfv3Content() {
                       {t("interfaces.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }}>
+                      <Button size="sm" onClick={() => openIfaceModal(null)} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {tc("addInterface")}
                       </Button>
@@ -976,7 +1050,7 @@ export function Ospfv3Content() {
                           <TableHead>{t("fields.priority")}</TableHead>
                           <TableHead>{t("fields.networkType")}</TableHead>
                           <TableHead>{t("fields.passive")}</TableHead>
-                          <TableHead>BFD</TableHead>
+                          <TableHead>{t("fields.bfd")}</TableHead>
                           <TableHead>{t("fields.instanceId")}</TableHead>
                           {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -993,16 +1067,16 @@ export function Ospfv3Content() {
                               )}
                             </TableCell>
                             <TableCell>
-                              {iface.cost != null ? iface.cost : <span className="text-muted-foreground">{t("values.auto")}</span>}
+                              {iface.cost != null ? iface.cost : <span className="text-muted-foreground">{tc("shown.auto")}</span>}
                             </TableCell>
                             <TableCell>
-                              {iface.priority != null ? iface.priority : <span className="text-muted-foreground">{t("values.default")}</span>}
+                              {iface.priority != null ? iface.priority : <span className="text-muted-foreground">{tc("shown.default")}</span>}
                             </TableCell>
                             <TableCell>
                               {iface.network ? (
                                 <Badge variant="outline">{iface.network}</Badge>
                               ) : (
-                                <span className="text-muted-foreground">{t("values.default")}</span>
+                                <span className="text-muted-foreground">{tc("shown.default")}</span>
                               )}
                             </TableCell>
                             <TableCell>
@@ -1031,10 +1105,9 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
-                                    onClick={() => {
-                                      setEditingIface(iface);
-                                      setIfaceModalOpen(true);
-                                    }}
+                                    aria-label={tc("edit")}
+                                    disabled={loading}
+                                    onClick={() => openIfaceModal(iface)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -1042,7 +1115,8 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
-                                    onClick={() => setDeletingIface(iface.name)}
+                                    aria-label={tc("delete")}
+                                    onClick={() => openDelete({ kind: "interface", name: iface.name })} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1067,7 +1141,7 @@ export function Ospfv3Content() {
                   {t("redistribute.description")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }}>
+                  <Button size="sm" onClick={() => openRedistModal(null)} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addRedistribute")}
                   </Button>
@@ -1083,7 +1157,7 @@ export function Ospfv3Content() {
                       {t("redistribute.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }}>
+                      <Button size="sm" onClick={() => openRedistModal(null)} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addRedistribute")}
                       </Button>
@@ -1108,13 +1182,13 @@ export function Ospfv3Content() {
                           <TableRow key={entry.protocol}>
                             <TableCell className="font-medium">{entry.protocol}</TableCell>
                             <TableCell>
-                              {entry.metric ?? <span className="text-muted-foreground">{t("values.default")}</span>}
+                              {entry.metric ?? <span className="text-muted-foreground">{tc("shown.default")}</span>}
                             </TableCell>
                             <TableCell>
                               {entry.metric_type ? (
                                 <Badge variant="outline">{t("values.type", { type: String(entry.metric_type) })}</Badge>
                               ) : (
-                                <span className="text-muted-foreground">{t("values.default")}</span>
+                                <span className="text-muted-foreground">{tc("shown.default")}</span>
                               )}
                             </TableCell>
                             <TableCell>
@@ -1131,10 +1205,9 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
-                                    onClick={() => {
-                                      setEditingRedist(entry);
-                                      setRedistModalOpen(true);
-                                    }}
+                                    aria-label={tc("edit")}
+                                    disabled={loading}
+                                    onClick={() => openRedistModal(entry)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -1142,7 +1215,8 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
-                                    onClick={() => setDeletingRedist(entry)}
+                                    aria-label={tc("delete")}
+                                    onClick={() => openDelete({ kind: "redistribute", name: entry.protocol })} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1168,13 +1242,13 @@ export function Ospfv3Content() {
                 </p>
                 {hasWritePermission && (
                   !advancedEditing ? (
-                    <Button size="sm" variant="outline" onClick={startEditAdvanced}>
+                    <Button size="sm" variant="outline" onClick={startEditAdvanced} disabled={loading}>
                       <Pencil className="h-4 w-4 mr-2" />
                       {t("advanced.editAdvanced")}
                     </Button>
                   ) : (
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { setAdvancedEditing(false); setAdvancedError(null); }}>
+                      <Button size="sm" variant="outline" onClick={() => { setAdvancedEditing(false); setAdvancedError(null); }} disabled={advancedSaving}>
                         {tc("cancel")}
                       </Button>
                       <Button size="sm" onClick={saveAdvanced} disabled={advancedSaving}>
@@ -1187,8 +1261,8 @@ export function Ospfv3Content() {
               </div>
 
               {advancedError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                  {advancedError}
+                <div className="mb-4">
+                  <FormErrorLine message={advancedError} />
                 </div>
               )}
 
@@ -1198,54 +1272,50 @@ export function Ospfv3Content() {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("advanced.administrativeDistance")}</h3>
                     <div className="space-y-4">
-                      <div>
-                        <Label htmlFor="ospfv3-dist-global" className="text-sm">{t("advanced.globalDistance")}</Label>
-                        <Input
-                          id="ospfv3-dist-global"
-                          type="number"
-                          value={advancedEditing ? distGlobal : (config?.distance.global_value != null ? String(config.distance.global_value) : "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setDistGlobal(e.target.value)}
-                          placeholder="110"
-                          {...rangeProps("distance")}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ospfv3-dist-external" className="text-sm">{t("advanced.external")}</Label>
-                        <Input
-                          id="ospfv3-dist-external"
-                          type="number"
-                          value={advancedEditing ? distExternal : (config?.distance.ospfv3.external != null ? String(config.distance.ospfv3.external) : "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setDistExternal(e.target.value)}
-                          placeholder={tc("default")}
-                          {...rangeProps("distance")}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ospfv3-dist-inter-area" className="text-sm">{t("advanced.interArea")}</Label>
-                        <Input
-                          id="ospfv3-dist-inter-area"
-                          type="number"
-                          value={advancedEditing ? distInterArea : (config?.distance.ospfv3.inter_area != null ? String(config.distance.ospfv3.inter_area) : "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setDistInterArea(e.target.value)}
-                          placeholder={tc("default")}
-                          {...rangeProps("distance")}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ospfv3-dist-intra-area" className="text-sm">{t("advanced.intraArea")}</Label>
-                        <Input
-                          id="ospfv3-dist-intra-area"
-                          type="number"
-                          value={advancedEditing ? distIntraArea : (config?.distance.ospfv3.intra_area != null ? String(config.distance.ospfv3.intra_area) : "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setDistIntraArea(e.target.value)}
-                          placeholder={tc("default")}
-                          {...rangeProps("distance")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-dist-global"
+                        label={t("advanced.globalDistance")}
+                        value={advancedEditing ? distGlobal : String(config?.distance.global_value ?? "")}
+                        onChange={setDistGlobal}
+                        range={ospfv3Range(capabilities, "distance")}
+                        placeholder="110"
+                        disabled={advancedLocked}
+                        className=""
+                        labelClassName="text-sm"
+                      />
+                      <NumberField
+                        id="ospfv3-dist-external"
+                        label={t("advanced.external")}
+                        value={advancedEditing ? distExternal : String(config?.distance.ospfv3.external ?? "")}
+                        onChange={setDistExternal}
+                        range={ospfv3Range(capabilities, "distance")}
+                        placeholder={tc("default")}
+                        disabled={advancedLocked}
+                        className=""
+                        labelClassName="text-sm"
+                      />
+                      <NumberField
+                        id="ospfv3-dist-inter-area"
+                        label={t("advanced.interArea")}
+                        value={advancedEditing ? distInterArea : String(config?.distance.ospfv3.inter_area ?? "")}
+                        onChange={setDistInterArea}
+                        range={ospfv3Range(capabilities, "distance")}
+                        placeholder={tc("default")}
+                        disabled={advancedLocked}
+                        className=""
+                        labelClassName="text-sm"
+                      />
+                      <NumberField
+                        id="ospfv3-dist-intra-area"
+                        label={t("advanced.intraArea")}
+                        value={advancedEditing ? distIntraArea : String(config?.distance.ospfv3.intra_area ?? "")}
+                        onChange={setDistIntraArea}
+                        range={ospfv3Range(capabilities, "distance")}
+                        placeholder={tc("default")}
+                        disabled={advancedLocked}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -1259,28 +1329,27 @@ export function Ospfv3Content() {
                         <Checkbox
                           id="ospfv3-gr-enabled"
                           checked={advancedEditing ? grEnabled : config?.graceful_restart.enabled}
-                          disabled={!advancedEditing}
+                          disabled={advancedLocked}
                           onCheckedChange={(checked) => setGrEnabled(!!checked)}
                         />
                         <Label htmlFor="ospfv3-gr-enabled">{t("advanced.enableGracefulRestart")}</Label>
                       </div>
-                      <div>
-                        <Label htmlFor="ospfv3-gr-period" className="text-sm">{t("advanced.gracePeriod")}</Label>
-                        <Input
-                          id="ospfv3-gr-period"
-                          type="number"
-                          value={advancedEditing ? grPeriod : (config?.graceful_restart.grace_period != null ? String(config.graceful_restart.grace_period) : "")}
-                          disabled={!advancedEditing || !grEnabled}
-                          onChange={(e) => setGrPeriod(e.target.value)}
-                          {...rangeProps("grace_period")}
-                          placeholder={t("advanced.gracePeriodPlaceholder")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-gr-period"
+                        label={t("advanced.gracePeriod")}
+                        value={advancedEditing ? grPeriod : String(config?.graceful_restart.grace_period ?? "")}
+                        onChange={setGrPeriod}
+                        range={ospfv3Range(capabilities, "grace_period")}
+                        placeholder={tc("defaultPlaceholder", { value: "120" })}
+                        disabled={advancedLocked || !grEnabled}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                       <div className="flex items-center gap-3">
                         <Checkbox
                           id="ospfv3-gr-helper"
                           checked={advancedEditing ? grHelperEnable : config?.graceful_restart.helper.enable}
-                          disabled={!advancedEditing || !grEnabled}
+                          disabled={advancedLocked || !grEnabled}
                           onCheckedChange={(checked) => setGrHelperEnable(!!checked)}
                         />
                         <Label htmlFor="ospfv3-gr-helper">{t("advanced.enableHelper")}</Label>
@@ -1296,6 +1365,8 @@ export function Ospfv3Content() {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  disabled={advancedLocked}
+                                  aria-label={tc("delete")}
                                   onClick={() => setGrHelperRouterIds((ids) => ids.filter((x) => x !== id))}
                                 >
                                   <Trash2 className="h-3 w-3" />
@@ -1310,11 +1381,14 @@ export function Ospfv3Content() {
                                 value={grHelperRouterIdDraft}
                                 onChange={(e) => { setGrHelperRouterIdDraft(e.target.value); setGrHelperRouterIdError(null); }}
                                 placeholder="192.0.2.1"
+                                disabled={advancedLocked}
                               />
                               <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                disabled={advancedLocked}
+                                aria-label={tc("add")}
                                 onClick={() => {
                                   const { ids, problem } = ospfv3RouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
                                   if (problem) {
@@ -1331,7 +1405,7 @@ export function Ospfv3Content() {
                             </div>
                           )}
                           {advancedEditing && grHelperRouterIdError && (
-                            <p className="text-sm text-destructive">{grHelperRouterIdError}</p>
+                            <FormErrorLine message={grHelperRouterIdError} />
                           )}
                         </div>
                       </div>
@@ -1339,7 +1413,7 @@ export function Ospfv3Content() {
                         <Checkbox
                           id="ospfv3-gr-lsa-check"
                           checked={advancedEditing ? grHelperLsaCheck : config?.graceful_restart.helper.lsa_check_disable}
-                          disabled={!advancedEditing || !grEnabled}
+                          disabled={advancedLocked || !grEnabled}
                           onCheckedChange={(checked) => setGrHelperLsaCheck(!!checked)}
                         />
                         <Label htmlFor="ospfv3-gr-lsa-check">{t("advanced.disableLsaCheck")}</Label>
@@ -1348,23 +1422,22 @@ export function Ospfv3Content() {
                         <Checkbox
                           id="ospfv3-gr-planned"
                           checked={advancedEditing ? grHelperPlannedOnly : config?.graceful_restart.helper.planned_only}
-                          disabled={!advancedEditing || !grEnabled}
+                          disabled={advancedLocked || !grEnabled}
                           onCheckedChange={(checked) => setGrHelperPlannedOnly(!!checked)}
                         />
                         <Label htmlFor="ospfv3-gr-planned">{t("advanced.plannedOnly")}</Label>
                       </div>
-                      <div>
-                        <Label htmlFor="ospfv3-gr-grace-time" className="text-sm">{t("advanced.supportedGraceTime")}</Label>
-                        <Input
-                          id="ospfv3-gr-grace-time"
-                          type="number"
-                          value={advancedEditing ? grHelperGraceTime : (config?.graceful_restart.helper.supported_grace_time != null ? String(config.graceful_restart.helper.supported_grace_time) : "")}
-                          disabled={!advancedEditing || !grEnabled}
-                          onChange={(e) => setGrHelperGraceTime(e.target.value)}
-                          {...rangeProps("supported_grace_time")}
-                          placeholder={tc("default")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-gr-grace-time"
+                        label={t("advanced.supportedGraceTime")}
+                        value={advancedEditing ? grHelperGraceTime : String(config?.graceful_restart.helper.supported_grace_time ?? "")}
+                        onChange={setGrHelperGraceTime}
+                        range={ospfv3Range(capabilities, "supported_grace_time")}
+                        placeholder={tc("default")}
+                        disabled={advancedLocked || !grEnabled}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -1376,79 +1449,45 @@ export function Ospfv3Content() {
 
       {/* Modals */}
       <Ospfv3AreaModal
+        key={`area-${modalKey}`}
         open={areaModalOpen}
         onOpenChange={setAreaModalOpen}
         onSubmit={editingArea ? handleUpdateArea : handleCreateArea}
         existingArea={editingArea}
         existingAreaIds={config?.areas.map((a) => a.area_id) ?? []}
-        accessListNames={accessListNames}
+        accessListNames={lists.accessLists.ipv6}
         capabilities={capabilities}
       />
 
       <Ospfv3InterfaceModal
+        key={`iface-${modalKey}`}
         open={ifaceModalOpen}
         onOpenChange={setIfaceModalOpen}
         onSubmit={editingIface ? handleUpdateInterface : handleCreateInterface}
         existingInterface={editingIface}
         capabilities={capabilities}
-        bfdProfileNames={bfdProfileNames}
+        bfdProfileNames={lists.bfdProfiles}
         areaIds={(config?.areas ?? []).map((a) => a.area_id)}
         configuredInterfaces={(config?.interfaces ?? []).map((i) => i.name)}
+        memberInterfaces={scope?.interfaces}
       />
 
       <Ospfv3RedistributeModal
+        key={`redist-${modalKey}`}
         open={redistModalOpen}
-        onOpenChange={(open) => {
-          setRedistModalOpen(open);
-          if (!open) setEditingRedist(null);
-        }}
+        onOpenChange={setRedistModalOpen}
         onSubmit={handleSubmitRedistribute}
         capabilities={capabilities}
         existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
         existingEntry={editingRedist}
-        routeMapNames={routeMapNames}
+        routeMapNames={lists.routeMaps}
       />
 
-      {deletingOspfv3 && (
-        <DeleteOspfv3Modal
-          open={deletingOspfv3}
-          onOpenChange={(open) => !open && setDeletingOspfv3(false)}
-          itemType=""
-          itemName=""
-          wholeProtocol
-          onConfirm={handleDeleteOspfv3}
-        />
-      )}
-
-      {deletingArea && (
-        <DeleteOspfv3Modal
-          open={!!deletingArea}
-          onOpenChange={(open) => !open && setDeletingArea(null)}
-          itemType={t("delete.itemArea")}
-          itemName={deletingArea}
-          onConfirm={handleDeleteArea}
-        />
-      )}
-
-      {deletingIface && (
-        <DeleteOspfv3Modal
-          open={!!deletingIface}
-          onOpenChange={(open) => !open && setDeletingIface(null)}
-          itemType={t("delete.itemInterface")}
-          itemName={deletingIface}
-          onConfirm={handleDeleteInterface}
-        />
-      )}
-
-      {deletingRedist && (
-        <DeleteOspfv3Modal
-          open={!!deletingRedist}
-          onOpenChange={(open) => !open && setDeletingRedist(null)}
-          itemType={t("delete.itemRedistribute")}
-          itemName={deletingRedist.protocol}
-          onConfirm={handleDeleteRedistribute}
-        />
-      )}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
     </>
   );
 }

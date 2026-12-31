@@ -10,6 +10,8 @@
 import { apiClient } from "./client";
 import { orgQuery } from "./org-context";
 import { ApiError } from "@/lib/types/api";
+import type { InterfaceName } from "./show";
+import { downloadBlob } from "@/lib/download";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -19,7 +21,7 @@ export interface Site {
   id: string;
   name: string;
   description?: string | null;
-  role: "ADMIN" | "OPERATOR" | "VIEWER";
+  role: "ADMIN" | "OPERATOR" | "EDITOR" | "VIEWER"; // EDITOR: the stored old name of OPERATOR
   org_id?: string | null;
   org_name?: string | null;
   created_at: string;
@@ -64,6 +66,142 @@ export interface Instance {
   updated_at: string;
 }
 
+/** The certificate pinned for an instance's API; no fingerprint before its first connection. */
+export interface ApiCertificate {
+  fingerprint: string | null;
+}
+
+/** A change the router's setup can make. */
+export type RouterAccessChangeId = "graphql" | "own_certificate" | "ssh" | "wan";
+
+/** Why a step of the router's setup failed. */
+export type RouterAccessReason =
+  | "unreachable"
+  | "refused"
+  | "certificate"
+  | "rejected"
+  | "outcome_unknown"
+  | "conflict"
+  | "commit_confirm_pending"
+  | "not_staged"
+  | "already_pending"
+  | "confirm_failed"
+  | "ssh_unreachable"
+  | "ssh_login"
+  | "ssh_host_key"
+  | "key_storage"
+  | "wan_interface"
+  | "wan_no_room"
+  | "wan_cut_off"
+  | "wan_source_unknown"
+  | "certificate_not_presented"
+  | "not_saved"
+  | "save_failed"
+  | "unsaved_changes"
+  | "saved_unknown"
+  | "certificate_unfinished"
+  | "instance_changed"
+  | "busy";
+
+/** A failure of the router's setup: `detail` is the router's own text, when it sent one. */
+export interface RouterAccessFailure {
+  reason: RouterAccessReason | null;
+  detail: string | null;
+}
+
+export interface RouterAccessChange {
+  id: RouterAccessChangeId;
+  /** False: the router already holds it. */
+  needed: boolean;
+  /**
+   * The set commands as text; none for a change that is not needed, nor for `wan`, whose commands follow the
+   * choice, nor for an `own_certificate` the router has already but that is not saved yet.
+   */
+  commands: string[];
+}
+
+/** What the WAN limit is picked from. */
+export interface RouterAccessWan {
+  interfaces: InterfaceName[];
+  /** Who keeps access, to start from: those the router lets in, and VyManager's own address when the router shows it. */
+  addresses: string[];
+}
+
+/** The WAN limit the user picked: the API and SSH ports of `interface` accept these addresses only. */
+export interface RouterAccessWanLimit {
+  interface: string;
+  addresses: string[];
+}
+
+/** What one choice of the WAN limit would send, or why it cannot be set (`reason`). */
+export interface RouterAccessWanPreview extends RouterAccessFailure {
+  /** None when the router already holds all of it. */
+  commands: string[];
+}
+
+/** What setting up an instance's router would change, read from the router. */
+export interface RouterAccessPlan {
+  /** The login user the setup creates on the router. */
+  managed_user: string;
+  ssh_username: string | null;
+  /** The instance names an SSH user of its own: no SSH change is offered for it. */
+  custom_user: boolean;
+  has_key: boolean;
+  key_configured: boolean;
+  /** The API test. When it failed there are no changes. */
+  api: RouterAccessFailure & { ok: boolean };
+  changes: RouterAccessChange[];
+  /** With a change `wan` that is needed. */
+  wan: RouterAccessWan | null;
+  /** The interfaces the WAN limit is in place on. */
+  wan_limited_on: string[];
+}
+
+/**
+ * What the apply call asks for: each change the user saw as needed and accepted, the WAN limit as
+ * it was picked, and whether the SSH login is tried when the instance's key is on the router
+ * afterwards.
+ */
+export type RouterAccessRequest = Record<Exclude<RouterAccessChangeId, "wan">, boolean> & {
+  test_ssh: boolean;
+  wan: RouterAccessWanLimit | null;
+};
+
+/**
+ * `own_certificate` waits for the new certificate, saves the config and moves the pin. `save` saves the
+ * config when what the setup changed is all that is unsaved on the router, and fails when it is not.
+ */
+export type RouterAccessStepId = "api" | "commit" | "confirm" | "own_certificate" | "save" | "ssh";
+
+export interface RouterAccessStep extends RouterAccessFailure {
+  id: RouterAccessStepId;
+  status: "ok" | "failed" | "skipped";
+}
+
+export interface RouterAccessResult {
+  /** The steps in the order they ran; `own_certificate` only when it was asked for. */
+  steps: RouterAccessStep[];
+  key_configured: boolean;
+  /**
+   * The row's SSH username as the run left it: the managed user once the run stored a keypair or
+   * a login worked, also when a later step failed.
+   */
+  ssh_username: string | null;
+}
+
+export interface RouterAccessRemoval extends RouterAccessFailure {
+  success: boolean;
+  /** A delete was committed on the router: false when it held nothing of this instance, and on failure. */
+  removed: boolean;
+  /** Why the router's saved config still holds the key, which a restart brings back; null when it does not. */
+  unsaved: RouterAccessFailure | null;
+}
+
+/** The answer to saving everything a router is running. */
+export interface RouterAccessSave extends RouterAccessFailure {
+  success: boolean;
+}
+
 export interface ActiveSession {
   instance_id: string;
   instance_name: string;
@@ -72,10 +210,6 @@ export interface ActiveSession {
   host: string;
   port: number;
   connected_at: string;
-}
-
-export interface ConnectRequest {
-  instance_id: string;
 }
 
 export interface ApiResponse {
@@ -158,10 +292,6 @@ export interface ActiveSessionsResponse {
   other_sessions: AuthSessionInfo[];
 }
 
-export interface RevokeSessionRequest {
-  session_token: string;
-}
-
 /** Result of decrypting a backup without applying it. */
 export interface BackupPreview {
   created_at: string | null;
@@ -181,6 +311,15 @@ export interface RestoreSummary {
 // ============================================================================
 // Session Service
 // ============================================================================
+
+/**
+ * A refused backup or restore answer in the shape `apiClient` throws, so the caller's
+ * `answeredMessage` reads the backend's `detail` from it. A 2xx answer with no JSON body
+ * gets the same shape.
+ */
+function refusedAnswer(status: number, data: unknown): ApiError {
+  return { message: `HTTP error! status: ${status}`, status, details: data };
+}
 
 export class SessionService {
   async getOnboardingStatus(): Promise<OnboardingStatus> {
@@ -297,6 +436,60 @@ export class SessionService {
   }
 
   /**
+   * The certificate pinned for an instance's API. Requires System Administrator (ADMIN role).
+   */
+  async getApiCertificate(instanceId: string): Promise<ApiCertificate> {
+    return apiClient.get<ApiCertificate>(`/session/instances/${instanceId}/api-certificate`);
+  }
+
+  /**
+   * Forget the certificate pinned for an instance's API: the next connection pins the one the
+   * router presents. Requires System Administrator (ADMIN role).
+   */
+  async resetApiCertificate(instanceId: string): Promise<ApiResponse> {
+    return apiClient.post<ApiResponse>(`/session/instances/${instanceId}/api-certificate/reset`);
+  }
+
+  /**
+   * What setting up an instance's router would change, read from the router; nothing is written.
+   * Requires System Administrator (ADMIN role), as the four calls below.
+   */
+  async getRouterAccess(instanceId: string): Promise<RouterAccessPlan> {
+    return apiClient.get<RouterAccessPlan>(`/session/instances/${instanceId}/router-access`);
+  }
+
+  /** The commands that would set a WAN limit on an instance's router; nothing is written. */
+  async previewWanLimit(instanceId: string, limit: RouterAccessWanLimit): Promise<RouterAccessWanPreview> {
+    const query = new URLSearchParams({ interface: limit.interface });
+    for (const address of limit.addresses) query.append("addresses", address);
+    return apiClient.get<RouterAccessWanPreview>(`/session/instances/${instanceId}/router-access/wan?${query}`);
+  }
+
+  /**
+   * Set an instance's router up: commit the accepted changes it still lacks, save them, then try
+   * the SSH login. A failed step is in the answer, not thrown.
+   */
+  async applyRouterAccess(instanceId: string, accepted: RouterAccessRequest): Promise<RouterAccessResult> {
+    return apiClient.post<RouterAccessResult>(`/session/instances/${instanceId}/router-access`, accepted);
+  }
+
+  /**
+   * Save everything an instance's router is running, other unsaved changes with it: for a setup or
+   * a removal that did not save by itself. A failure is in the answer, not thrown.
+   */
+  async saveRouterConfig(instanceId: string): Promise<RouterAccessSave> {
+    return apiClient.post<RouterAccessSave>(`/session/instances/${instanceId}/router-access/save`);
+  }
+
+  /**
+   * Take an instance's key off its router, and the managed user when no other key is left under
+   * it. A refusal is in the answer, not thrown.
+   */
+  async removeRouterAccess(instanceId: string): Promise<RouterAccessRemoval> {
+    return apiClient.delete<RouterAccessRemoval>(`/session/instances/${instanceId}/router-access`);
+  }
+
+  /**
    * Download a full, passphrase-encrypted backup of all VyManager configuration
    * (users, sites, instances + secrets, RBAC grants, OIDC providers/mappings).
    */
@@ -310,25 +503,17 @@ export class SessionService {
 
     if (!response.ok) {
       const data = await response.json().catch(() => null);
-      throw new Error(data?.detail || `Backup failed: ${response.statusText}`);
+      throw refusedAnswer(response.status, data);
     }
 
     const contentDisposition = response.headers.get("Content-Disposition");
     let filename = "vymanager_backup.vymgr";
     if (contentDisposition) {
-      const match = contentDisposition.match(/filename="?([^"]+)"?/);
+      const match = contentDisposition.match(/filename="?([^";]+)"?/);
       if (match) filename = match[1];
     }
 
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+    downloadBlob(filename, await response.blob());
   }
 
   /**
@@ -379,8 +564,8 @@ export class SessionService {
     });
 
     const data = await response.json().catch(() => null);
-    if (!response.ok) {
-      throw new Error(data?.detail || `Request failed: ${response.statusText}`);
+    if (!response.ok || !data) {
+      throw refusedAnswer(response.status, data);
     }
     return data;
   }

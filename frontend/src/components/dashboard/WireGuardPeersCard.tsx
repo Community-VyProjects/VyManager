@@ -5,27 +5,20 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { X, Shield, RefreshCw } from "lucide-react";
+import { X, Shield } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 import { WireGuardPeerData, WireGuardInterfaceData } from "@/hooks/useDashboardSSE";
+import { handshakeAge } from "@/lib/wireguard-handshake";
 
 // ============================================================================
 // Helpers
 // ============================================================================
-
-function formatHandshake(
-  raw: string | null,
-  seconds: number | null,
-  labels: { never: string; justNow: string },
-): string {
-  if (!raw || raw.toLowerCase() === "(none)" || raw.toLowerCase() === "none") {
-    return labels.never;
-  }
-  if (seconds !== null && seconds < 30) return labels.justNow;
-  // Strip trailing "ago" and normalise spacing
-  return raw.replace(/\s*ago\s*$/i, "").trim();
-}
 
 function statusColor(status: WireGuardPeerData["status"]): string {
   switch (status) {
@@ -49,11 +42,11 @@ function statusLabelKey(status: WireGuardPeerData["status"]): "connected" | "idl
 
 function PeerRow({ peer }: { peer: WireGuardPeerData }) {
   const t = useTranslations("dashboard");
+  const tw = useTranslations("wireguard");
   const allowedIps = peer.allowed_ips.join(", ") || "—";
-  const handshake = formatHandshake(peer.latest_handshake, peer.latest_handshake_seconds, {
-    never: t("wireGuard.never"),
-    justNow: t("wireGuard.justNow"),
-  });
+  const seconds = peer.latest_handshake_seconds;
+  const handshake =
+    seconds === null ? t("wireGuard.never") : seconds < 30 ? t("wireGuard.justNow") : handshakeAge(seconds, tw);
 
   return (
     <div
@@ -170,11 +163,10 @@ export function WireGuardPeersCard({
 }: WireGuardPeersCardProps) {
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("wireguard-peers");
 
-  const data = autoRefresh ? sseData.wireguardPeers : null;
-  const isConnected = sseStatus === "connected";
-  const isLoading = !data && sseStatus === "connecting";
+  const data = useStreamSnapshot(sseData.wireguardPeers, autoRefresh);
 
   const totalPeers = data?.interfaces.reduce((n, i) => n + i.peers.length, 0) ?? 0;
   const connectedPeers = data?.interfaces.reduce(
@@ -198,17 +190,7 @@ export function WireGuardPeersCard({
           )}
         </div>
         <div className="flex items-center gap-1.5">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.streaming", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-1 ${autoRefresh && isConnected ? "animate-spin" : ""}`}
-            />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -218,22 +200,18 @@ export function WireGuardPeersCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex-1 min-h-0 overflow-y-auto p-0">
-        {isLoading ? (
-          <div className="px-4 py-6 text-center text-muted-foreground text-sm">
-            {t("stream.connecting")}
-          </div>
-        ) : !data ? (
-          <div className="px-4 py-6 text-center text-muted-foreground text-sm">
-            {t("wireGuard.noDataPaused")}
-          </div>
+        {data === null ? (
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : data.interfaces.length === 0 ? (
           <div className="px-4 py-6 text-center text-muted-foreground text-sm">
             {t("wireGuard.noInterfaces")}

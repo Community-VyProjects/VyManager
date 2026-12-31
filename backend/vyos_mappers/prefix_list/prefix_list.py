@@ -17,12 +17,23 @@ Config tree (``prefix-list`` for ipv4, ``prefix-list6`` for ipv6):
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
+from ..rule_tree import tree_set_paths
 
 # Request list type -> CLI node.
 FAMILIES: Dict[str, str] = {"ipv4": "prefix-list", "ipv6": "prefix-list6"}
 # Lab `allowed:` of rule action, the same on 1.4 and 1.5.
 RULE_ACTIONS: Tuple[str, ...] = ("permit", "deny")
+
+# Lab syntax bounds (the same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "rule": {"min": 1, "max": 65535},
+    # ge / le of a prefix-list (ipv4) and a prefix-list6 (ipv6) rule.
+    "prefix_length_ipv4": {"min": 0, "max": 32},
+    "prefix_length_ipv6": {"min": 0, "max": 128},
+}
 
 
 class PrefixListMapper(BaseFeatureMapper):
@@ -40,34 +51,25 @@ class PrefixListMapper(BaseFeatureMapper):
 
         return parse_prefix_list_config(self, full_config)
 
-    def rule_trees(self, full_config: Dict[str, Any], list_type: str, name: str) -> Optional[Dict[int, Any]]:
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def rule_trees(self, full_config: Dict[str, Any], list_type: str, name: str) -> Optional[Dict[str, Any]]:
         """Raw rule subtrees of one list (reorder), or None when the list is absent."""
         from .config_parse import rule_trees
 
         return rule_trees(full_config, self.get_prefix_list_path(list_type, name)[1], name)
 
     def rule_tree_paths(self, list_type: str, name: str, rule: str, tree: Any) -> List[List[str]]:
-        """Set paths that recreate a rule from its config subtree (reorder).
-
-        Every rule leaf is a single value, so one path per leaf.
-        """
-        base = self.get_rule_path(list_type, name, rule)
-        node = tree if isinstance(tree, dict) else {}
-        paths = [base]
-        for leaf, value in node.items():
-            if isinstance(value, (str, int)) and not isinstance(value, bool):
-                paths.append(base + [str(leaf), str(value)])
-        return paths
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.get_rule_path(list_type, name, rule), tree)
 
     # ========================================================================
     # List
     # ========================================================================
 
     def get_prefix_list_path(self, list_type: str, name: str) -> List[str]:
-        node = FAMILIES.get(list_type)
-        if node is None:
-            raise ValueError(f"{list_type} is not a prefix-list type")
-        return ["policy", node, name]
+        return ["policy", FAMILIES[choice("prefix-list type", list_type, tuple(FAMILIES))], name]
 
     def get_prefix_list_description_path(self, list_type: str, name: str) -> List[str]:
         return self.get_prefix_list_path(list_type, name) + ["description"]

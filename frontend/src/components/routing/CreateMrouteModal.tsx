@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -12,12 +12,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
-import { staticRoutesService, type MulticastRoute } from "@/lib/api/static-routes";
+import { staticRoutesService, type MulticastRoute, type StaticRouteRanges } from "@/lib/api/static-routes";
 import {
-  DISTANCE_RANGE,
   emptyMrouteTarget,
   mrouteFields,
   mrouteProblem,
@@ -26,10 +27,9 @@ import {
   type MrouteProblem,
   type MrouteTargetFields,
 } from "@/lib/api/static-routes-save-ops";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
-import type { ApiError } from "@/lib/types/api";
 
 interface CreateMrouteModalProps {
   open: boolean;
@@ -37,6 +37,8 @@ interface CreateMrouteModalProps {
   onSuccess: () => void;
   existing?: MulticastRoute | null;
   features: MrouteFeatures;
+  /** Numeric bounds, from capabilities. */
+  ranges: StaticRouteRanges;
   /** Prefixes the device already has. */
   configured: string[];
 }
@@ -49,15 +51,16 @@ export function CreateMrouteModal({
   onSuccess,
   existing,
   features,
+  ranges,
   configured,
 }: CreateMrouteModalProps) {
   const t = useTranslations("routingExtras");
+  const ts = useTranslations("staticRoutes");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const initial = useMemo(() => mrouteFields(existing), [existing]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
   const [draft, setDraft] = useState<MrouteFields>(initial);
 
   const seedKey = open ? JSON.stringify(initial) : "";
@@ -67,22 +70,6 @@ export function CreateMrouteModal({
     setDraft(initial);
     setError(null);
   }
-
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    showService
-      .getAllInterfaces()
-      .then((response) => {
-        if (live) setAvailableInterfaces(response.interfaces);
-      })
-      .catch(() => {
-        if (live) setAvailableInterfaces([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [open]);
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
@@ -98,20 +85,20 @@ export function CreateMrouteModal({
   const updateTarget = (list: TargetList, index: number, fields: Partial<MrouteTargetFields>) =>
     setDraft((d) => ({ ...d, [list]: d[list].map((row, i) => (i === index ? { ...row, ...fields } : row)) }));
 
-  const problemMessage = (problem: MrouteProblem): string => {
-    switch (problem.key) {
-      case "range":
-        return problem.name
-          ? t("validation.distanceRangeNamed", { min: problem.min, max: problem.max, name: problem.name })
-          : t("validation.distanceRange", { min: problem.min, max: problem.max });
+  const problemMessage = (issue: MrouteProblem): string => {
+    switch (issue.problem) {
+      case "range": {
+        const error = tc("rangeError", { field: t("shared.distance"), ...issue.params });
+        return tc("rowError", { name: issue.params.name, error });
+      }
       case "nextHopDuplicate":
       case "interfaceDuplicate":
-        return t(`validation.${problem.key}`, { name: problem.name });
+        return t(`validation.${issue.problem}`, issue.params);
       case "nextHopAddressRequired":
         return t("validation.nextHopAddressRequired");
       case "mrouteExists":
       case "nextHopAddressInvalid":
-        return t(`mrouteModal.${problem.key}`, { name: problem.name });
+        return t(`mrouteModal.${issue.problem}`, issue.params);
       case "prefixRequired":
         return t("mrouteModal.prefixRequired");
       case "prefixInvalid":
@@ -124,7 +111,7 @@ export function CreateMrouteModal({
   };
 
   const handleSubmit = async () => {
-    const problem = mrouteProblem(isEdit ? initial : null, draft, configured, features);
+    const problem = mrouteProblem(isEdit ? initial : null, draft, configured, features, ranges);
     if (problem) {
       setError(problemMessage(problem));
       return;
@@ -133,15 +120,11 @@ export function CreateMrouteModal({
     setError(null);
     setLoading(true);
     try {
-      const result = await staticRoutesService.saveMroute(isEdit ? existing : null, draft, features);
-      if (result && !result.success) {
-        setError(result.error || failed);
-        return;
-      }
-      if (result) onSuccess();
+      await staticRoutesService.saveMroute(isEdit ? existing : null, draft, features);
       onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || failed);
+      setError(caughtMessage(err, failed));
     } finally {
       setLoading(false);
     }
@@ -160,14 +143,15 @@ export function CreateMrouteModal({
     );
 
   const distanceInput = (list: TargetList, index: number, row: MrouteTargetFields) => (
-    <Input
-      placeholder={t("shared.distance")}
-      type="number"
-      min={DISTANCE_RANGE.min}
-      max={DISTANCE_RANGE.max}
+    <NumberField
+      id={`${list}-distance-${index}`}
+      label={t("shared.distance")}
       value={row.distance}
-      onChange={(e) => updateTarget(list, index, { distance: e.target.value })}
-      className="w-24"
+      onChange={(v) => updateTarget(list, index, { distance: v })}
+      range={ranges.distance}
+      className="flex items-center gap-1"
+      labelClassName="text-xs text-muted-foreground"
+      inputClassName="w-20"
     />
   );
 
@@ -182,18 +166,11 @@ export function CreateMrouteModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
-
           <div className="space-y-2">
             <Label htmlFor="prefix">{t("mrouteModal.prefixCidr")}</Label>
             <Input
               id="prefix"
-              placeholder="224.0.0.0/4"
+              placeholder={ts("modal.example", { value: "224.0.0.0/4" })}
               value={lockedPrefix.value}
               disabled={lockedPrefix.disabled}
               className={lockedPrefix.disabled ? "bg-muted" : undefined}
@@ -203,7 +180,7 @@ export function CreateMrouteModal({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label>{t("shared.nextHops")}</Label>
+              <p className="text-sm font-medium">{t("shared.nextHops")}</p>
               <Button type="button" variant="outline" size="sm" onClick={() => addTarget("nextHops")}>
                 <Plus className="h-4 w-4 mr-1" />
                 {tc("add")}
@@ -213,7 +190,8 @@ export function CreateMrouteModal({
               <div key={index} className="border rounded-lg p-3 space-y-2">
                 <div className="flex items-center gap-2">
                   <Input
-                    placeholder={t("shared.nextHopAddress")}
+                    aria-label={t("shared.nextHopAddress")}
+                    placeholder={ts("modal.example", { value: "192.0.2.1" })}
                     value={nh.name}
                     onChange={(e) => updateTarget("nextHops", index, { name: e.target.value })}
                     className="flex-1"
@@ -236,7 +214,7 @@ export function CreateMrouteModal({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label>{t("shared.interfaces")}</Label>
+              <p className="text-sm font-medium">{t("shared.interfaces")}</p>
               <Button type="button" variant="outline" size="sm" onClick={() => addTarget("interfaces")}>
                 <Plus className="h-4 w-4 mr-1" />
                 {tc("add")}
@@ -245,12 +223,15 @@ export function CreateMrouteModal({
             {draft.interfaces.map((iface, index) => (
               <div key={index} className="border rounded-lg p-3 space-y-2">
                 <div className="flex items-center gap-2">
+                  <Label htmlFor={`mroute-iface-${index}`} className="sr-only">
+                    {t("shared.interface")}
+                  </Label>
                   <InterfaceSelect
+                    id={`mroute-iface-${index}`}
                     value={iface.name}
                     onValueChange={(value) => updateTarget("interfaces", index, { name: value })}
-                    interfaces={availableInterfaces}
                     className="flex-1"
-                    placeholder={t("shared.selectInterface")}
+                    placeholder={tc("selectInterface")}
                   />
                   {distanceInput("interfaces", index, iface)}
                   <Button
@@ -269,6 +250,7 @@ export function CreateMrouteModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

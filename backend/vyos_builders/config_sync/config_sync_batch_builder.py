@@ -14,32 +14,23 @@ Structure:
       port <1-65535>              # Default: 443
       timeout <1-3600>            # Default: 60
     section                       # Which config sections to sync
-      firewall                    # Presence flag
-      interfaces                  # Presence flag (or parent for subtypes)
-        bonding | bridge | dummy | ethernet | geneve | input | l2tpv3
-        loopback | macsec | openvpn | pppoe | pseudo-ethernet | sstpc
-        tunnel | virtual-ethernet | vti | vxlan | wireguard | wireless | wwan
-      nat | nat66 | pki | policy | vpn | vrf  # Presence flags
-      protocols                   # Presence flag (or parent for subtypes)
-        babel | bfd | bgp | failover | igmp-proxy | isis | mpls | nhrp
-        ospf | ospfv3 | pim | pim6 | rip | ripng | rpki | segment-routing | static
-      qos                         # Presence flag (or parent for subtypes)
-        interface | policy
-      service                     # Presence flag (or parent for subtypes)
-        console-server | dhcp-relay | dhcp-server | dhcpv6-relay | dhcpv6-server
-        dns | lldp | mdns | monitoring | ndp-proxy | ntp | snmp | tftp-server | webproxy
-      system                      # Presence flag (or parent for subtypes)
-                conntrack | flow-accounting | login | option | sflow
-        static-host-mapping | sysctl | time-zone
+      <name>                      # A section with no children syncs all of it
+        <child>                   # Children narrow a section to those subtrees
 
+The section names and their children are the mapper's ``section_tree()``.
 ``section system login`` exists only on 1.5. Path methods live on the
 1.5 mapper subclass. Capabilities and ops read that allowlist.
 """
 
-from typing import Any, Dict, cast
+from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
-from vyos_mappers.config_sync.config_sync import ConfigSyncMapper
+from vyos_mappers.config_sync.config_sync import (
+    PORT_DEFAULT,
+    TIMEOUT_DEFAULT,
+    ConfigSyncMapper,
+)
+from vyos_mappers.masked_secret import MASKED_SECRET
 
 
 class ConfigSyncBatchBuilder(BatchBuilder):
@@ -47,15 +38,24 @@ class ConfigSyncBatchBuilder(BatchBuilder):
         super().__init__(version)
         self.m = cast(ConfigSyncMapper, CommandMapperRegistry.get_mapper("config_sync", version))
 
+    def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
+        """Path for a node only one VyOS version has; ValueError elsewhere."""
+        self.m.require_node(node)
+        return getattr(self.m, method)(*args)
+
     # -----------------------------------------------------------------------
     # Capabilities
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
         nodes = self.m.versioned_nodes()
+        tree = self.m.section_tree()
+        if "system_login" in nodes:
+            tree["system"] = sorted(tree["system"] + ["login"])
 
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "config_sync": {
                     "supported": True,
@@ -64,25 +64,18 @@ class ConfigSyncBatchBuilder(BatchBuilder):
                 "mode": {
                     "supported": True,
                     "description": "Synchronization mode: load (replace) or set (merge)",
-                    "values": ["load", "set"],
+                    "values": self.m.mode_values(),
                 },
                 "secondary": {
                     "supported": True,
                     "description": "Secondary router connection settings",
+                    "port": {"default": PORT_DEFAULT},
+                    "timeout": {"default": TIMEOUT_DEFAULT},
                 },
                 "sections": {
                     "supported": True,
-                    "description": "Selectable config sections to synchronize",
-                    "top_level": [
-                        "firewall", "nat", "nat66", "pki", "policy", "vpn", "vrf",
-                    ],
-                    "with_subtypes": [
-                        "interfaces", "protocols", "qos", "service", "system",
-                    ],
-                },
-                "system_login": {
-                    "supported": "system_login" in nodes,
-                    "description": "Synchronize system user login",
+                    "description": "Config sections to synchronize and the children that narrow each",
+                    "tree": tree,
                 },
             },
         }
@@ -116,6 +109,8 @@ class ConfigSyncBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_secondary_address_delete())
 
     def set_secondary_key(self, key: str) -> "ConfigSyncBatchBuilder":
+        if key == MASKED_SECRET:
+            raise ValueError("Secondary key must be the real key, not the masked one")
         return self.add_set(self.m.get_secondary_key(key))
 
     def delete_secondary_key(self) -> "ConfigSyncBatchBuilder":
@@ -134,27 +129,23 @@ class ConfigSyncBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_secondary_timeout_delete())
 
     # -----------------------------------------------------------------------
-    # Top-level sections (presence flags — no subtypes)
+    # Sections
     # -----------------------------------------------------------------------
 
     def set_section(self, section_name: str) -> "ConfigSyncBatchBuilder":
-        """Enable a top-level sync section (e.g. 'firewall', 'nat', 'vpn')."""
+        """Sync a whole section (e.g. 'firewall', or 'interfaces' with no children)."""
         return self.add_set(self.m.get_section(section_name))
 
     def delete_section(self, section_name: str) -> "ConfigSyncBatchBuilder":
-        """Disable a top-level sync section."""
+        """Stop syncing a section, with every child that narrowed it."""
         return self.add_delete(self.m.get_section(section_name))
 
-    # -----------------------------------------------------------------------
-    # Sub-level sections (interfaces, protocols, qos, service, system)
-    # -----------------------------------------------------------------------
-
     def set_section_sub(self, section_name: str, sub_name: str) -> "ConfigSyncBatchBuilder":
-        """Enable a sub-section (e.g. section='interfaces', sub='ethernet')."""
+        """Narrow a section to one child (e.g. section='interfaces', sub='ethernet')."""
         return self.add_set(self.m.get_section_sub(section_name, sub_name))
 
     def delete_section_sub(self, section_name: str, sub_name: str) -> "ConfigSyncBatchBuilder":
-        """Disable a sub-section."""
+        """Drop one child of a section."""
         return self.add_delete(self.m.get_section_sub(section_name, sub_name))
 
     # -----------------------------------------------------------------------
@@ -162,13 +153,9 @@ class ConfigSyncBatchBuilder(BatchBuilder):
     # -----------------------------------------------------------------------
 
     def set_section_system_login(self) -> "ConfigSyncBatchBuilder":
-        """Enable sync of system user login. Absent on 1.4."""
-        self.m._require_node("system_login")
-        path = getattr(self.m, "get_section_system_login")()
-        return self.add_set(path)
+        """Narrow section system to user login. Absent on 1.4."""
+        return self.add_set(self._versioned_path("system_login", "get_section_system_login"))
 
     def delete_section_system_login(self) -> "ConfigSyncBatchBuilder":
-        """Disable sync of system user login. Absent on 1.4."""
-        self.m._require_node("system_login")
-        path = getattr(self.m, "get_section_system_login_delete")()
-        return self.add_delete(path)
+        """Drop user login from section system. Absent on 1.4."""
+        return self.add_delete(self._versioned_path("system_login", "get_section_system_login_delete"))

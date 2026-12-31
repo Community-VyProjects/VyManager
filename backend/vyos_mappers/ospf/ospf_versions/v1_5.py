@@ -4,16 +4,24 @@
 already called ``require_node``.
 """
 
-from typing import List
+from typing import Dict, List
 
 from ..ospf import OspfMapper
+
+# Lab syntax bounds of the leaves only 1.5 has.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "retransmit_window": {"min": 20, "max": 1000},
+}
 
 
 class OspfMapperV1_5(OspfMapper):
     """VyOS 1.5 OSPF mapper."""
 
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
+
     def redistribute_protocol_list(self) -> List[str]:
-        return super().redistribute_protocol_list() + ["nhrp"]
+        return sorted(super().redistribute_protocol_list() + ["nhrp"])
 
     def authentication_modes(self) -> List[str]:
         return super().authentication_modes() + ["null"]

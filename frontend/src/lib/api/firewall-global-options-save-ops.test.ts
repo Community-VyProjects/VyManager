@@ -4,9 +4,6 @@ import {
   draftFromConfig,
   globalOptionsProblem,
   globalOptionsSaveOps,
-  MASKED_SECRET,
-  RESOLVER_INTERVAL_RANGE,
-  TIMEOUT_RANGE,
   type GlobalOptionsDraft,
 } from "./firewall-global-options-save-ops";
 import {
@@ -15,8 +12,10 @@ import {
   type GlobalOptionsBatchOperation,
 } from "./firewall-global-options";
 import { apiClient } from "./client";
+import { MASKED_SECRET } from "../save-ops";
 
-const RANGES = { resolverInterval: RESOLVER_INTERVAL_RANGE, timeout: TIMEOUT_RANGE };
+/** The bounds capabilities serve (`ranges()` of the backend mapper). */
+const RANGES = { resolver_interval: { min: 10, max: 3600 }, timeout: { min: 1, max: 21474836 } };
 
 function emptyConfig(): FirewallGlobalOptionsConfig {
   const state = () => ({ action: null, log: false, log_level: null });
@@ -197,7 +196,7 @@ describe("globalOptionsSaveOps", () => {
       [{ op: "delete_geoip_provider" }, { op: "delete_geoip_maxmind_license_key" }],
     );
     assert.deepEqual(edit(fullConfig(), (d) => (d.geoip.maxmind_license_key = " NEWKEY ")).ops, [
-      { op: "set_geoip_maxmind_license_key", value: "NEWKEY" },
+      { op: "set_geoip_maxmind_license_key", value: " NEWKEY " },
     ]);
   });
 
@@ -279,7 +278,7 @@ describe("globalOptionsSaveOps", () => {
 describe("globalOptionsProblem", () => {
   const check = (config: FirewallGlobalOptionsConfig, change: (d: GlobalOptionsDraft) => void) => {
     const { original, updated } = edit(config, change);
-    return globalOptionsProblem(original, updated, RANGES)?.key ?? null;
+    return globalOptionsProblem(original, updated, RANGES)?.problem ?? null;
   };
 
   it("accepts an untouched config", () => {
@@ -295,6 +294,26 @@ describe("globalOptionsProblem", () => {
     assert.equal(check(emptyConfig(), (d) => (d.timeouts.tcp_close = "21474837")), "timeoutRange");
   });
 
+  it("names the timeout out of range and the served bounds", () => {
+    const { original, updated } = edit(emptyConfig(), (d) => (d.timeouts.udp_stream = "0"));
+    assert.deepEqual(globalOptionsProblem(original, updated, RANGES), {
+      problem: "timeoutRange",
+      params: { min: 1, max: 21474836, timeout: "udp_stream" },
+    });
+  });
+
+  it("checks the interval on 1.4, which serves no timeout range and shows no timeout field", () => {
+    const { original, updated } = edit(emptyConfig(), (d) => (d.resolver_interval = "9"));
+    const ranges = { resolver_interval: RANGES.resolver_interval };
+    assert.equal(globalOptionsProblem(original, updated, ranges)?.problem, "resolverIntervalRange");
+    assert.equal(globalOptionsProblem(original, original, ranges), null);
+  });
+
+  it("refuses a quote in the MaxMind account id and license key", () => {
+    assert.equal(check(emptyConfig(), (d) => (d.geoip.maxmind_account_id = "1'2")), "maxmindAccountQuote");
+    assert.equal(check(emptyConfig(), (d) => (d.geoip.maxmind_license_key = 'a"b')), "maxmindKeyQuote");
+  });
+
   it("requires the MaxMind account id and license key together with that provider", () => {
     assert.equal(check(fullConfig(), (d) => (d.geoip.maxmind_account_id = " ")), "maxmindAccountRequired");
     assert.equal(check(fullConfig(), (d) => (d.geoip.maxmind_license_key = "")), "maxmindKeyRequired");
@@ -308,12 +327,18 @@ describe("globalOptionsProblem", () => {
   });
 
   it("rejects the mask typed as a new key", () => {
-    assert.equal(check(emptyConfig(), (d) => (d.geoip.maxmind_license_key = MASKED_SECRET)), "licenseKeyIsMask");
+    assert.equal(check(emptyConfig(), (d) => (d.geoip.maxmind_license_key = MASKED_SECRET)), "secretIsMask");
+    const stored = emptyConfig();
+    stored.geoip = { ...stored.geoip, maxmind_account_id: "1", maxmind_license_key: MASKED_SECRET };
+    assert.equal(check(stored, (d) => (d.geoip.maxmind_license_key = `${MASKED_SECRET}x`)), "secretContainsMask");
   });
 
   it("checks the geoip source address", () => {
     assert.equal(check(emptyConfig(), (d) => (d.geoip.source_address = "10.0.0.256")), "sourceAddressInvalid");
     assert.equal(check(emptyConfig(), (d) => (d.geoip.source_address = "2001:db8::1")), null);
+    for (const address of ["010.0.0.1", "fe80::1%eth0", "::ffff:1.2.3.4"]) {
+      assert.equal(check(emptyConfig(), (d) => (d.geoip.source_address = address)), "sourceAddressInvalid", address);
+    }
   });
 });
 

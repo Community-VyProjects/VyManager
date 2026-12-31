@@ -95,7 +95,7 @@ def test_batch_ops_are_exact(monkeypatch, version):
     ("set_area_type_normal", "Unknown operation: set_area_type_normal"),
     ("set_area_type_stub_default_cost", "Unknown operation: set_area_type_stub_default_cost"),
     ("set_area_type_nssa_default_cost", "Unknown operation: set_area_type_nssa_default_cost"),
-    ("_protocol", "Invalid operation: _protocol"),
+    ("_metric_type", "Invalid operation: _metric_type"),
     ("get_capabilities", "Invalid operation: get_capabilities"),
 ])
 def test_bad_op_is_400(client, op, detail):
@@ -151,7 +151,15 @@ def test_value_on_zero_arg_op_is_400(client, operation):
     ({"op": "set_redistribute", "value": "ospf"}, "redistribute"),
     ({"op": "set_area", "value": "4294967296"}, "area_id"),
     ({"op": "set_area_range", "value": "0,10.0.0.0/8"}, "IPv6"),
+    ({"op": "set_area_range", "value": "0,::ffff:10.0.0.0/104"}, "IPv6"),
     ({"op": "set_router_id", "value": "2001:db8::1"}, "router_id"),
+    ({"op": "set_redistribute_route_map", "value": "bgp,RM/1"}, "route_map"),
+    ({"op": "set_default_information_originate_route_map", "value": ".RM"}, "route_map"),
+    ({"op": "set_area_export_list", "value": "0,ACL 6"}, "access-list"),
+    ({"op": "set_area_import_list", "value": "0,a\u0007b"}, "access-list6"),
+    ({"op": "set_interface_bfd_profile", "value": "eth0,P.1"}, "bfd profile"),
+    ({"op": "delete_redistribute", "value": "ospf"}, "redistribute"),
+    ({"op": "delete_redistribute_metric", "value": "rip"}, "redistribute"),
 ])
 def test_out_of_range_value_is_400(client, operation, needle):
     test_client, service = client
@@ -222,3 +230,16 @@ def test_routes_check_the_ospfv3_permission(monkeypatch, method, path, kind):
     resp = getattr(TestClient(app), method)(path, **kwargs)
     assert resp.status_code == 403, resp.text
     assert seen == [(kind, FeatureGroup.OSPFV3)]
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_interface", "value": "eth 0"},
+    {"op": "delete_interface", "value": "eth'0"},
+])
+def test_bad_interface_name_is_400(client, operation):
+    """The mapper refuses a name that cannot be one CLI word; nothing commits."""
+    test_client, service = client
+    resp = _post(test_client, [{"op": "set_area", "value": "0"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert service.executed == []

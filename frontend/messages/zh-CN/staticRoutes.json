@@ -17,7 +17,6 @@
     "loadFailed": "加载静态路由配置失败"
   },
   "page": {
-    "errorTitle": "加载静态路由出错",
     "title": "静态路由",
     "subtitle": "管理静态路由、ARP 条目、组播路由和邻居代理"
   },
@@ -26,11 +25,9 @@
     "ipv4Routes": "IPv4 路由",
     "ipv6Routes": "IPv6 路由",
     "arpEntries": "ARP 条目",
-    "multicast": "组播",
-    "neighborProxy": "邻居代理"
+    "multicast": "组播"
   },
   "tabs": {
-    "routes": "静态路由",
     "arp": "静态 ARP",
     "mroute": "组播路由",
     "neighborProxy": "邻居代理",
@@ -42,12 +39,6 @@
     "emptyTitle": "未找到路由",
     "noMatch": "没有符合搜索条件的路由",
     "emptyType": "未配置 {type} 静态路由",
-    "destination": "目标",
-    "nextHops": "下一跳",
-    "interfaces": "接口",
-    "distance": "距离",
-    "type": "类型",
-    "disabledSuffix": "（已禁用）",
     "active": "生效中",
     "partial": "部分"
   },
@@ -56,14 +47,10 @@
     "create": "创建 ARP 条目",
     "emptyTitle": "没有静态 ARP 条目",
     "emptyDescription": "未配置静态 ARP 条目",
-    "interface": "接口",
-    "ipAddress": "IP 地址",
-    "macAddress": "MAC 地址",
     "noMatch": "没有与搜索匹配的 ARP 条目"
   },
   "mroute": {
     "searchPlaceholder": "搜索组播路由...",
-    "create": "创建组播路由",
     "emptyTitle": "没有组播路由",
     "emptyDescription": "未配置静态组播路由",
     "prefix": "前缀",
@@ -79,9 +66,6 @@
     "ndType": "ND (IPv6)",
     "noMatch": "没有与搜索匹配的邻居代理条目"
   },
-  "tables": {
-    "create": "创建路由表"
-  },
   "validation": {
     "destinationRequired": "目标为必填项",
     "destinationInvalid": "目标必须是 CIDR 格式的网络",
@@ -90,7 +74,6 @@
     "sourceInvalid": "下一跳 {name} 的多跳源地址无效",
     "interfaceRequired": "每个接口路由都需要接口",
     "blackholeAndReject": "路由不能同时为黑洞和拒绝",
-    "rangeTag": "标记必须介于 {min} 和 {max} 之间",
     "sourceRequired": "下一跳 {name} 的每个多跳源都需要地址",
     "sourceDuplicate": "下一跳 {name} 的多跳源重复"
   },
@@ -107,20 +90,17 @@
     },
     "destinationNetwork": "目标网络",
     "example": "例如 {value}",
-    "descriptionPlaceholder": "此路由的可选描述",
-    "nextHops": "下一跳",
+    "descriptionPlaceholder": "例如 经 ISP 的默认路由",
     "addNextHop": "添加下一跳",
     "nextHopN": "下一跳 #{n}",
     "address": "地址",
     "distanceMetric": "距离（度量值）",
-    "defaultOne": "默认：1",
     "enableBfd": "启用 BFD 监测",
     "bfdProfile": "BFD 配置文件",
     "disableNextHop": "禁用此下一跳",
     "noNextHops": "未配置下一跳。点击“添加下一跳”进行添加。",
     "interfaceRoutes": "接口路由",
     "interfaceN": "接口 #{n}",
-    "interface": "接口",
     "disableInterface": "禁用此接口路由",
     "noInterfaces": "未配置接口路由。点击“添加接口”进行添加。",
     "blackholeRoute": "黑洞路由（静默丢弃）",
@@ -128,14 +108,12 @@
     "rejectRoute": "拒绝路由（ICMP 不可达）",
     "updating": "正在更新...",
     "updateRoute": "更新路由",
-    "createRoute": "创建路由",
     "createTitleTable": "在路由表 {id} 中创建 {type} 路由",
     "editTitleTable": "编辑路由表 {id} 中的路由",
     "createTitleVrf": "在 VRF {vrf} 中创建 {type} 路由",
     "editTitleVrf": "编辑 VRF {vrf} 中的路由",
     "dhcpInterfaces": "DHCP 接口",
     "nextHopInterface": "出接口",
-    "vrf": "VRF",
     "segments": "SRv6 段",
     "multiHop": "多跳",
     "multiHopSource": "多跳源地址",
@@ -146,19 +124,8 @@
   "deleteModal": {
     "failed": "删除路由失败",
     "title": "删除静态路由",
-    "description": "确定要删除此路由吗？此操作无法撤销。",
-    "blackholeRoute": "黑洞路由",
-    "distance": "距离：{distance}",
-    "nextHops": "下一跳：",
-    "interfaces": "接口：",
-    "distSuffix": "（距离：{distance}）",
-    "dhcpInterfaces": "DHCP 接口：",
-    "warningTitle": "这将永久删除该路由",
-    "warningBody": "发往 {destination} 的流量将不再使用此路由。如有需要，请确保已配置备用路由。",
-    "deleteRoute": "删除路由",
-    "tableContainsRoutes": "{count, plural, one {此路由表包含 # 条路由。删除该表也会移除其中的全部路由。} other {此路由表包含 # 条路由。删除该表也会移除其中的全部路由。}}",
+    "description": "删除到 {destination} 的路由？",
     "titleTable": "从路由表 {id} 删除路由",
-    "rejectRoute": "拒绝路由",
     "titleVrf": "从 VRF {vrf} 删除路由"
   },
   "routeMap": {

@@ -1,8 +1,18 @@
-"""NDP proxy GET /config parse lives on the mapper (issue #966)."""
+"""NDP proxy GET /config parse lives on the shared mapper class."""
+
+import inspect
+from pathlib import Path
 
 import pytest
 
-from vyos_mappers.ndp_proxy.ndp_proxy_versions import get_ndp_proxy_mapper
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.ndp_proxy import NdpProxyMapper
+
+
+def _mapper(version: str) -> NdpProxyMapper:
+    mapper = CommandMapperRegistry.get_mapper("ndp_proxy", version)
+    assert isinstance(mapper, NdpProxyMapper)
+    return mapper
 
 
 def _tree():
@@ -32,14 +42,24 @@ def _tree():
     }
 
 
-def test_parse_config_is_explicit_and_version_falls_through():
-    mapper = get_ndp_proxy_mapper("1.4")
-    assert "parse_config" in type(mapper).__dict__
-    assert mapper.version == "1.4"
+def test_registry_returns_the_shared_class():
+    for version in ("1.4", "1.5", "2026.09.23-0027-rolling"):
+        mapper = _mapper(version)
+        assert type(mapper) is NdpProxyMapper
+        assert mapper.version == version
+    assert "parse_config" in vars(NdpProxyMapper)
+    assert "__init__" not in vars(NdpProxyMapper)
+
+
+def test_no_version_package():
+    package = Path(inspect.getfile(NdpProxyMapper)).parent / "ndp_proxy_versions"
+    for name in ("__init__.py", "v1_4.py", "v1_5.py"):
+        assert not (package / name).exists(), name
 
 
 def test_route_refresh_and_prefixes_keep_router_coercion():
-    parsed = get_ndp_proxy_mapper("1.5").parse_config(_tree())
+    parsed = _mapper("1.5").parse_config(_tree())
+    assert parsed["configured"] is True
     assert parsed["route_refresh"] == 45000
     assert [iface["name"] for iface in parsed["interfaces"]] == ["eth1", "eth0"]
     empty = parsed["interfaces"][0]
@@ -65,53 +85,39 @@ def test_route_refresh_and_prefixes_keep_router_coercion():
             "interface": None,
         },
     ]
-    assert get_ndp_proxy_mapper("1.4").parse_config(_tree()) == parsed
+    assert _mapper("1.4").parse_config(_tree()) == parsed
 
 
 def test_invalid_route_refresh_is_not_swallowed():
     with pytest.raises(ValueError):
-        get_ndp_proxy_mapper("1.5").parse_config(
-            {"service": {"ndp-proxy": {"route-refresh": "nope"}}}
-        )
+        _mapper("1.5").parse_config({"service": {"ndp-proxy": {"route-refresh": "nope"}}})
 
 
 def test_empty_tree():
-    empty = {"route_refresh": None, "interfaces": []}
-    assert get_ndp_proxy_mapper("1.4").parse_config({}) == empty
-    assert get_ndp_proxy_mapper("1.5").parse_config({"service": {"ndp-proxy": {}}}) == empty
+    absent = {"configured": False, "route_refresh": None, "interfaces": []}
+    bare = {"configured": True, "route_refresh": None, "interfaces": []}
+    assert _mapper("1.4").parse_config({}) == absent
+    assert _mapper("1.5").parse_config({"service": {}}) == absent
+    # Deleting the last interface leaves a bare `service ndp-proxy` on both
+    # labs; it parses as {} and still counts as configured.
+    assert _mapper("1.5").parse_config({"service": {"ndp-proxy": {}}}) == bare
 
 
+def test_bare_root_survives_the_response_model():
+    from routers.ndp_proxy.ndp_proxy import NdpProxyConfig
 
-def test_get_config_returns_mapper_parse(monkeypatch):
-    tree = _tree()
-    expected = get_ndp_proxy_mapper("1.5").parse_config(tree)
+    parsed = _mapper("1.4").parse_config({"service": {"ndp-proxy": {}}})
+    assert NdpProxyConfig(**parsed).model_dump() == {
+        "configured": True,
+        "route_refresh": None,
+        "interfaces": [],
+    }
+    parsed = _mapper("1.4").parse_config({"service": {}})
+    assert NdpProxyConfig(**parsed).model_dump()["configured"] is False
 
-    async def allow(*_args, **_kwargs):
-        return None
 
-    class FakeService:
-        def get_version(self):
-            return "1.5"
+def test_full_tree_survives_the_response_model():
+    from routers.ndp_proxy.ndp_proxy import NdpProxyConfig
 
-        def get_full_config(self, refresh=False):
-            return tree
-
-    monkeypatch.setattr("routers.ndp_proxy.ndp_proxy.require_read_permission", allow)
-    monkeypatch.setattr(
-        "routers.ndp_proxy.ndp_proxy.get_session_vyos_service",
-        lambda _req: FakeService(),
-    )
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from routers.ndp_proxy.ndp_proxy import router
-
-    app = FastAPI()
-    app.include_router(router)
-    response = TestClient(app).get("/vyos/ndp-proxy/config")
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["route_refresh"] == expected["route_refresh"]
-    assert body["interfaces"][1]["timeout"] == 800
-    assert body["interfaces"][1]["prefixes"][0]["mode"] == "interface"
-    assert body["interfaces"][0]["prefixes"] == []
+    parsed = _mapper("1.5").parse_config(_tree())
+    assert NdpProxyConfig(**parsed).model_dump() == parsed

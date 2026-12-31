@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -18,18 +19,20 @@ import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type {
   OspfAccessList,
+  OspfCapabilities,
   OspfNeighbor,
+  OspfRangeKey,
   OspfSegmentRouting,
   OspfSegmentRoutingPrefix,
   OspfSummaryAddress,
 } from "@/lib/api/ospf";
-import { ospfPrefixFlag, type OspfPrefixFlag } from "@/lib/api/ospf-save-ops";
-
-const toInt = (value: string) => (value.trim() ? parseInt(value.trim(), 10) : null);
-const toText = (value: number | null | undefined) => (value == null ? "" : String(value));
+import { ospfPrefixFlag, ospfRange, type OspfPrefixFlag } from "@/lib/api/ospf-save-ops";
+import { replaceAt } from "@/lib/replace-at";
 
 interface OspfAdvancedListsProps {
   editing: boolean;
+  /** Serves the numeric ranges. */
+  capabilities: OspfCapabilities | null;
   accessLists: OspfAccessList[];
   onAccessListsChange: (lists: OspfAccessList[]) => void;
   neighbors: OspfNeighbor[];
@@ -41,10 +44,8 @@ interface OspfAdvancedListsProps {
   accessListNames: string[];
   exportValues: string[];
   prefixFlags: string[];
-}
-
-function replaceAt<T>(items: T[], idx: number, patch: Partial<T>): T[] {
-  return items.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+  /** Segment routing exists on this tree (not below a VRF). */
+  segmentRoutingSupported: boolean;
 }
 
 function RemoveButton({ onClick, label }: { onClick: () => void; label: string }) {
@@ -58,6 +59,7 @@ function RemoveButton({ onClick, label }: { onClick: () => void; label: string }
 /** Keyed list editors on the OSPF advanced tab. Changes wait for the tab's Save. */
 export function OspfAdvancedLists({
   editing,
+  capabilities,
   accessLists,
   onAccessListsChange,
   neighbors,
@@ -69,6 +71,7 @@ export function OspfAdvancedLists({
   accessListNames,
   exportValues,
   prefixFlags,
+  segmentRoutingSupported,
 }: OspfAdvancedListsProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
@@ -86,17 +89,17 @@ export function OspfAdvancedLists({
   const setPrefix = (idx: number, patch: Partial<OspfSegmentRoutingPrefix>) =>
     onSegmentRoutingChange({ ...sr, prefixes: replaceAt(prefixes, idx, patch) });
 
-  const srNumber = (field: Exclude<keyof OspfSegmentRouting, "prefixes">, label: string) => (
-    <div className="space-y-1">
-      <Label htmlFor={`ospf-sr-${field}`} className="text-sm">{label}</Label>
-      <Input
-        id={`ospf-sr-${field}`}
-        type="number"
-        value={toText(sr[field])}
-        disabled={!editing}
-        onChange={(e) => onSegmentRoutingChange({ ...sr, [field]: toInt(e.target.value) })}
-      />
-    </div>
+  const srNumber = (field: Exclude<keyof OspfSegmentRouting, "prefixes">, label: string, rangeKey: OspfRangeKey) => (
+    <NumberField
+      id={`ospf-sr-${field}`}
+      label={label}
+      value={String(sr[field] ?? "")}
+      onChange={(value) => onSegmentRoutingChange({ ...sr, [field]: value })}
+      range={ospfRange(capabilities, rangeKey)}
+      disabled={!editing}
+      className="space-y-1"
+      labelClassName="text-sm"
+    />
   );
 
   return (
@@ -107,7 +110,7 @@ export function OspfAdvancedLists({
             <h3 className="font-semibold">{t("advanced.accessLists")}</h3>
             {addButton(() => onAccessListsChange([...accessLists, { acl: "", export: [] }]))}
           </div>
-          {accessLists.length === 0 && <p className="text-sm text-muted-foreground">{t("values.none")}</p>}
+          {accessLists.length === 0 && <p className="text-sm text-muted-foreground">{tc("shown.none")}</p>}
           {accessLists.map((entry, idx) => (
             <div key={idx} className="space-y-2 rounded-md border p-3">
               <div className="flex items-center gap-2">
@@ -154,7 +157,7 @@ export function OspfAdvancedLists({
             <h3 className="font-semibold">{t("advanced.neighbors")}</h3>
             {addButton(() => onNeighborsChange([...neighbors, { address: "", poll_interval: null, priority: null }]))}
           </div>
-          {neighbors.length === 0 && <p className="text-sm text-muted-foreground">{t("values.none")}</p>}
+          {neighbors.length === 0 && <p className="text-sm text-muted-foreground">{tc("shown.none")}</p>}
           {neighbors.map((n, idx) => (
             <div key={idx} className="grid grid-cols-[1fr_7rem_7rem_auto] items-center gap-2">
               <Input
@@ -167,19 +170,19 @@ export function OspfAdvancedLists({
               />
               <Input
                 aria-label={t("advanced.pollInterval")}
-                type="number"
-                value={toText(n.poll_interval)}
+                inputMode="numeric"
+                value={String(n.poll_interval ?? "")}
                 disabled={!editing}
                 placeholder={t("advanced.pollInterval")}
-                onChange={(e) => onNeighborsChange(replaceAt(neighbors, idx, { poll_interval: toInt(e.target.value) }))}
+                onChange={(e) => onNeighborsChange(replaceAt(neighbors, idx, { poll_interval: e.target.value }))}
               />
               <Input
                 aria-label={t("fields.priority")}
-                type="number"
-                value={toText(n.priority)}
+                inputMode="numeric"
+                value={String(n.priority ?? "")}
                 disabled={!editing}
                 placeholder={t("fields.priority")}
-                onChange={(e) => onNeighborsChange(replaceAt(neighbors, idx, { priority: toInt(e.target.value) }))}
+                onChange={(e) => onNeighborsChange(replaceAt(neighbors, idx, { priority: e.target.value }))}
               />
               {editing ? (
                 <RemoveButton label={tc("delete")} onClick={() => onNeighborsChange(neighbors.filter((_, i) => i !== idx))} />
@@ -197,7 +200,7 @@ export function OspfAdvancedLists({
               onSummaryAddressesChange([...summaryAddresses, { prefix: "", tag: null, no_advertise: false }]),
             )}
           </div>
-          {summaryAddresses.length === 0 && <p className="text-sm text-muted-foreground">{t("values.none")}</p>}
+          {summaryAddresses.length === 0 && <p className="text-sm text-muted-foreground">{tc("shown.none")}</p>}
           {summaryAddresses.map((s, idx) => (
             <div key={idx} className="grid grid-cols-[1fr_7rem_auto_auto] items-center gap-2">
               <Input
@@ -210,11 +213,11 @@ export function OspfAdvancedLists({
               />
               <Input
                 aria-label={t("advanced.tag")}
-                type="number"
-                value={toText(s.tag)}
+                inputMode="numeric"
+                value={String(s.tag ?? "")}
                 disabled={!editing}
                 placeholder={t("advanced.tag")}
-                onChange={(e) => onSummaryAddressesChange(replaceAt(summaryAddresses, idx, { tag: toInt(e.target.value) }))}
+                onChange={(e) => onSummaryAddressesChange(replaceAt(summaryAddresses, idx, { tag: e.target.value }))}
               />
               <div className="flex items-center gap-2">
                 <Checkbox
@@ -238,71 +241,73 @@ export function OspfAdvancedLists({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardContent className="p-6 space-y-4">
-          <h3 className="font-semibold">{t("advanced.segmentRouting")}</h3>
-          <div className="grid grid-cols-2 gap-4">
-            {srNumber("global_block_low", t("advanced.globalBlockLow"))}
-            {srNumber("global_block_high", t("advanced.globalBlockHigh"))}
-            {srNumber("local_block_low", t("advanced.localBlockLow"))}
-            {srNumber("local_block_high", t("advanced.localBlockHigh"))}
-            {srNumber("maximum_label_depth", t("advanced.maximumLabelDepth"))}
-          </div>
-          <div className="flex items-center justify-between">
-            <Label>{t("advanced.prefixSids")}</Label>
-            {addButton(() =>
-              onSegmentRoutingChange({
-                ...sr,
-                prefixes: [...prefixes, { prefix: "", index_value: null, explicit_null: false, no_php_flag: false }],
-              }),
-            )}
-          </div>
-          {prefixes.map((p, idx) => (
-            <div key={idx} className="grid grid-cols-[1fr_7rem_10rem_auto] items-center gap-2">
-              <Input
-                aria-label={t("fields.prefix")}
-                value={p.prefix}
-                disabled={!editing}
-                placeholder={t("fields.prefix")}
-                className="font-mono"
-                onChange={(e) => setPrefix(idx, { prefix: e.target.value })}
-              />
-              <Input
-                aria-label={t("advanced.sidIndex")}
-                type="number"
-                value={toText(p.index_value)}
-                disabled={!editing}
-                placeholder={t("advanced.sidIndex")}
-                onChange={(e) => setPrefix(idx, { index_value: toInt(e.target.value) })}
-              />
-              <Select
-                value={ospfPrefixFlag(p) || NONE_SENTINEL}
-                disabled={!editing}
-                onValueChange={(v) => {
-                  const next = (v === NONE_SENTINEL ? "" : v) as OspfPrefixFlag;
-                  setPrefix(idx, { explicit_null: next === "explicit-null", no_php_flag: next === "no-php-flag" });
-                }}
-              >
-                <SelectTrigger aria-label={t("advanced.sidFlag")}>
-                  <SelectValue placeholder={tc("none")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-                  {prefixFlags.map((f) => (
-                    <SelectItem key={f} value={f}>{f}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {editing ? (
-                <RemoveButton
-                  label={tc("delete")}
-                  onClick={() => onSegmentRoutingChange({ ...sr, prefixes: prefixes.filter((_, i) => i !== idx) })}
-                />
-              ) : <span />}
+      {segmentRoutingSupported && (
+        <Card>
+          <CardContent className="p-6 space-y-4">
+            <h3 className="font-semibold">{t("advanced.segmentRouting")}</h3>
+            <div className="grid grid-cols-2 gap-4">
+              {srNumber("global_block_low", t("advanced.globalBlockLow"), "sr_label")}
+              {srNumber("global_block_high", t("advanced.globalBlockHigh"), "sr_label")}
+              {srNumber("local_block_low", t("advanced.localBlockLow"), "sr_label")}
+              {srNumber("local_block_high", t("advanced.localBlockHigh"), "sr_label")}
+              {srNumber("maximum_label_depth", t("advanced.maximumLabelDepth"), "sr_label_depth")}
             </div>
-          ))}
-        </CardContent>
-      </Card>
+            <div className="flex items-center justify-between">
+              <Label>{t("advanced.prefixSids")}</Label>
+              {addButton(() =>
+                onSegmentRoutingChange({
+                  ...sr,
+                  prefixes: [...prefixes, { prefix: "", index_value: null, explicit_null: false, no_php_flag: false }],
+                }),
+              )}
+            </div>
+            {prefixes.map((p, idx) => (
+              <div key={idx} className="grid grid-cols-[1fr_7rem_10rem_auto] items-center gap-2">
+                <Input
+                  aria-label={t("fields.prefix")}
+                  value={p.prefix}
+                  disabled={!editing}
+                  placeholder={t("fields.prefix")}
+                  className="font-mono"
+                  onChange={(e) => setPrefix(idx, { prefix: e.target.value })}
+                />
+                <Input
+                  aria-label={t("advanced.sidIndex")}
+                  inputMode="numeric"
+                  value={String(p.index_value ?? "")}
+                  disabled={!editing}
+                  placeholder={t("advanced.sidIndex")}
+                  onChange={(e) => setPrefix(idx, { index_value: e.target.value })}
+                />
+                <Select
+                  value={ospfPrefixFlag(p) || NONE_SENTINEL}
+                  disabled={!editing}
+                  onValueChange={(v) => {
+                    const next = (v === NONE_SENTINEL ? "" : v) as OspfPrefixFlag;
+                    setPrefix(idx, { explicit_null: next === "explicit-null", no_php_flag: next === "no-php-flag" });
+                  }}
+                >
+                  <SelectTrigger aria-label={t("advanced.sidFlag")}>
+                    <SelectValue placeholder={tc("none")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
+                    {prefixFlags.map((f) => (
+                      <SelectItem key={f} value={f}>{f}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {editing ? (
+                  <RemoveButton
+                    label={tc("delete")}
+                    onClick={() => onSegmentRoutingChange({ ...sr, prefixes: prefixes.filter((_, i) => i !== idx) })}
+                  />
+                ) : <span />}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </>
   );
 }

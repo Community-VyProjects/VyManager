@@ -8,14 +8,14 @@ on ``suricata_versions.v1_5.SuricataMapperV1_5``. The builder calls
 
 from __future__ import annotations
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 SURICATA_NODE = "service suricata"
 
 
-class SuricataMapper(BaseFeatureMapper):
+class SuricataMapper(VersionedNodeMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         SURICATA_NODE: (
@@ -36,32 +36,14 @@ class SuricataMapper(BaseFeatureMapper):
             "get_port_group_ref_delete",
             "get_log_delete",
             "get_log_eve_filename",
+            "get_log_eve_filename_delete",
             "get_log_eve_filetype",
+            "get_log_eve_filetype_delete",
             "get_log_eve_type",
             "get_log_eve_type_delete",
         ),
     }
-
-    # ------------------------------------------------------------------
-    # Version allowlist
-    # ------------------------------------------------------------------
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Suricata nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError("Suricata is not supported on this device")
+    _NODE_LABEL = "Suricata"
 
     # ------------------------------------------------------------------
     # Value lists

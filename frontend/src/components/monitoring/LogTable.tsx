@@ -13,9 +13,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Download, Search, Trash2, X } from "lucide-react";
+import { Copy, Download, Search, Trash2, X } from "lucide-react";
+import { copyText } from "@/lib/clipboard";
+import { downloadText, stampedFilename } from "@/lib/download";
+import { logCsv } from "@/lib/monitoring/log-csv";
 import { LogEntry, LogSeverity, parseLogLine, parseChunks } from "@/lib/monitoring/parsers";
 import { cn } from "@/lib/utils";
+import { CountFilterButtons } from "./CountFilterButtons";
 
 interface LogTableProps {
   output: string[];
@@ -42,10 +46,11 @@ const SEVERITY_ORDER: LogSeverity[] = [
 ];
 
 function SeverityBadge({ severity }: { severity: LogSeverity }) {
+  const t = useTranslations("monitoring");
   const style = SEVERITY_STYLES[severity];
   return (
-    <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-medium capitalize", style)}>
-      {severity}
+    <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-medium", style)}>
+      {t(`log.severities.${severity}`)}
     </Badge>
   );
 }
@@ -54,6 +59,7 @@ interface ContextMenuState { x: number; y: number; value: string }
 
 export function LogTable({ output, isRunning, onClear }: LogTableProps) {
   const t = useTranslations("monitoring");
+  const tc = useTranslations("common");
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState<LogSeverity | null>(null);
@@ -124,12 +130,12 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
     if (search.trim()) {
       const terms = search.trim().toLowerCase().split(/\s+/);
       result = result.filter((e) => {
-        const haystack = `${e.timestamp} ${e.process} ${e.message} ${e.severity}`.toLowerCase();
-        return terms.every((t) => haystack.includes(t));
+        const haystack = `${e.timestamp} ${e.process}${e.pid && `[${e.pid}]`} ${e.message} ${e.severity} ${t(`log.severities.${e.severity}`)}`.toLowerCase();
+        return terms.every((term) => haystack.includes(term));
       });
     }
     return result;
-  }, [entries, severityFilter, search]);
+  }, [entries, severityFilter, search, t]);
 
   const errorCount = useMemo(
     () =>
@@ -141,31 +147,23 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
   );
 
   const exportCSV = () => {
-    const headers = ["Timestamp", "Severity", "Hostname", "Process", "PID", "Message"];
-    const rows = filteredEntries.map((e) => [
-      e.timestamp, e.severity, e.hostname, e.process, e.pid,
-      `"${e.message.replace(/"/g, '""')}"`,
-    ]);
-    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `log-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+    downloadText(stampedFilename("log", "csv"), logCsv(filteredEntries), "text/csv");
+  };
+
+  const copyValue = (value: string) => {
+    void copyText(value);
+    setContextMenu(null);
   };
 
   const handleClear = () => {
     setEntries([]);
+    // An emptied table follows new rows again, wherever it had been scrolled to.
+    autoScrollRef.current = true;
     parsedOffsetRef.current = output.length;
     setSelectedEntry(null);
+    setSeverityFilter(null);
     onClear();
   };
-
-  const activeSeverities = SEVERITY_ORDER.filter((s) => severityCounts[s]);
 
   return (
     <div className="flex flex-col rounded-lg border bg-card overflow-hidden">
@@ -185,29 +183,24 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
 
         {/* Severity filters */}
         <div className="flex items-center gap-1 flex-wrap">
-          {activeSeverities.map((sev) => (
-            <button
-              key={sev}
-              onClick={() => setSeverityFilter(severityFilter === sev ? null : sev)}
-              className={cn(
-                "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium capitalize transition-colors",
-                severityFilter === sev
-                  ? SEVERITY_STYLES[sev]
-                  : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-              )}
-            >
-              {sev} {severityCounts[sev]}
-            </button>
-          ))}
+          <CountFilterButtons
+            order={SEVERITY_ORDER}
+            counts={severityCounts}
+            active={severityFilter}
+            onChange={setSeverityFilter}
+            activeClassName={(sev) => SEVERITY_STYLES[sev]}
+            label={(sev) => t(`log.severities.${sev}`)}
+          />
         </div>
 
-        <div className="flex items-center gap-1.5 ml-auto">
+        <div className="flex flex-wrap items-center gap-1.5 ml-auto">
           <div className="relative">
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("log.filterEntries")}
+              aria-label={t("log.filterEntries")}
               className="h-7 pl-6 pr-2 text-xs w-44"
             />
             {search && (
@@ -216,10 +209,10 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
               </button>
             )}
           </div>
-          <Button variant="outline" size="sm" className="h-7 px-2" onClick={exportCSV} disabled={entries.length === 0} title={t("log.exportCsv")}>
+          <Button variant="outline" size="sm" className="h-7 px-2" onClick={exportCSV} disabled={filteredEntries.length === 0} title={t("log.exportCsv")}>
             <Download className="h-3.5 w-3.5" />
           </Button>
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-muted-foreground" onClick={handleClear} disabled={entries.length === 0} title={t("table.clear")}>
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-muted-foreground" onClick={handleClear} disabled={entries.length === 0} title={tc("clear")}>
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -240,7 +233,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
             {filteredEntries.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={4} className="py-16 text-center text-muted-foreground text-sm">
-                  {isRunning ? t("log.waiting") : entries.length > 0 ? t("log.noMatch") : t("log.empty")}
+                  {entries.length > 0 ? t("log.noMatch") : isRunning ? t("log.waiting") : t("log.empty")}
                 </TableCell>
               </TableRow>
             ) : (
@@ -295,7 +288,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
             <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
               {[
                 { label: t("table.timestamp"), value: selectedEntry.timestamp },
-                { label: t("log.severity"), value: selectedEntry.severity },
+                { label: t("log.severity"), value: t(`log.severities.${selectedEntry.severity}`) },
                 { label: t("log.hostname"), value: selectedEntry.hostname || "—" },
                 { label: t("log.process"), value: selectedEntry.pid ? `${selectedEntry.process}[${selectedEntry.pid}]` : selectedEntry.process },
               ].map(({ label, value }) => (
@@ -331,8 +324,8 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
               <Search className="h-3.5 w-3.5 text-muted-foreground" />
               {t("table.addToFilter")}
             </button>
-            <button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted transition-colors text-left" onClick={() => { navigator.clipboard.writeText(contextMenu.value).catch(() => {}); setContextMenu(null); }}>
-              <Download className="h-3.5 w-3.5 text-muted-foreground" />
+            <button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted transition-colors text-left" onClick={() => copyValue(contextMenu.value)}>
+              <Copy className="h-3.5 w-3.5 text-muted-foreground" />
               {t("table.copyValue")}
             </button>
           </div>

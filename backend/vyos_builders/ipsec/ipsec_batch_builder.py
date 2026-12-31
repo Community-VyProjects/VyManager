@@ -33,7 +33,7 @@ class IPSecBatchBuilder(BatchBuilder):
 
     def _versioned_path(self, node: str, method: str, *args: str) -> list:
         mapper = self.mappers[self.mapper_key]
-        mapper._require_node(node)
+        mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
@@ -94,7 +94,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_options_interface_path(interface))
 
     def delete_options_interface(self) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_options_interface_path(""))
+        return self.add_delete(self.mappers[self.mapper_key].get_options_interface_node_path())
 
     # Options - Retransmission (1.5 only)
     def set_options_retransmission_attempts(self, attempts: str) -> "IPSecBatchBuilder":
@@ -394,7 +394,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_s2s_peer_dhcp_interface_path(peer, interface))
 
     def delete_s2s_peer_dhcp_interface(self, peer: str) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_s2s_peer_dhcp_interface_path(peer, ""))
+        return self.add_delete(self.mappers[self.mapper_key].get_s2s_peer_dhcp_interface_node_path(peer))
 
     def set_s2s_peer_connection_type(self, peer: str, conn_type: str) -> "IPSecBatchBuilder":
         return self.add_set(self.mappers[self.mapper_key].get_s2s_peer_connection_type_path(peer, conn_type))
@@ -572,7 +572,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_s2s_peer_vti_bind_path(peer, interface))
 
     def delete_s2s_peer_vti_bind(self, peer: str) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_s2s_peer_vti_bind_path(peer, ""))
+        return self.add_delete(self.mappers[self.mapper_key].get_s2s_peer_vti_bind_node_path(peer))
 
     def set_s2s_peer_vti_esp_group(self, peer: str, esp_group: str) -> "IPSecBatchBuilder":
         return self.add_set(self.mappers[self.mapper_key].get_s2s_peer_vti_esp_group_path(peer, esp_group))
@@ -642,7 +642,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_ra_connection_dhcp_interface_path(conn, interface))
 
     def delete_ra_connection_dhcp_interface(self, conn: str) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_ra_connection_dhcp_interface_path(conn, ""))
+        return self.add_delete(self.mappers[self.mapper_key].get_ra_connection_dhcp_interface_node_path(conn))
 
     def set_ra_connection_replay_window(self, conn: str, value: str) -> "IPSecBatchBuilder":
         return self.add_set(self.mappers[self.mapper_key].get_ra_connection_replay_window_path(conn, value))
@@ -750,7 +750,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self._versioned_path("ra_bind", "get_ra_connection_bind_path", conn, interface))
 
     def delete_ra_connection_bind(self, conn: str) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self._versioned_path("ra_bind", "get_ra_connection_bind_path", conn, ""))
+        return self.add_delete(self._versioned_path("ra_bind", "get_ra_connection_bind_node_path", conn))
 
     def set_ra_connection_childless(self, conn: str, value: str) -> "IPSecBatchBuilder":
         return self.add_set(self._versioned_path("ra_childless", "get_ra_connection_childless_path", conn, value))
@@ -819,7 +819,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_ra_dhcp_interface_path(interface))
 
     def delete_ra_dhcp_interface(self) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_ra_dhcp_interface_path(""))
+        return self.add_delete(self.mappers[self.mapper_key].get_ra_dhcp_interface_node_path())
 
     def set_ra_dhcp_server(self, server: str) -> "IPSecBatchBuilder":
         return self.add_set(self.mappers[self.mapper_key].get_ra_dhcp_server_path(server))
@@ -938,9 +938,9 @@ class IPSecBatchBuilder(BatchBuilder):
                     "description": "Site-to-site IPSec tunnels",
                     "connection_types": mapper.connection_types(),
                     "unique": "s2s_unique" in nodes,
-                    "unique_values": mapper.unique_values(),
+                    "unique_values": mapper.unique_values() if "s2s_unique" in nodes else [],
                     "childless": "childless" in nodes,
-                    "childless_values": mapper.childless_values(),
+                    "childless_values": mapper.childless_values() if "childless" in nodes else [],
                     "ikev2_reauth_values": mapper.ikev2_reauth_values(),
                     "tunnel_protocols": mapper.tunnel_protocols(),
                     "auth_modes": mapper.s2s_auth_modes(),
@@ -955,7 +955,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "unique_values": mapper.unique_values(),
                     "bind": "ra_bind" in nodes,
                     "childless": "ra_childless" in nodes,
-                    "childless_values": mapper.childless_values(),
+                    "childless_values": mapper.childless_values() if "ra_childless" in nodes else [],
                     "ppk": "ppk" in nodes,
                 },
                 "ike_groups": {
@@ -969,7 +969,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "hash": mapper.proposal_hash_values(),
                     "dh_group": mapper.ike_dh_group_values(),
                     "prf": mapper.proposal_prf_values(),
-                    "esn": mapper.esn_values(),
+                    "esn": mapper.esn_values() if "proposal_esn" in nodes else [],
                 },
                 "esp_groups": {
                     "supported": True,
@@ -978,7 +978,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "pfs": mapper.esp_pfs_values(),
                     "encryption": mapper.proposal_encryption_values(),
                     "hash": mapper.proposal_hash_values(),
-                    "esn": mapper.esn_values(),
+                    "esn": mapper.esn_values() if "proposal_esn" in nodes else [],
                 },
                 "profiles": {
                     "supported": True,
@@ -998,4 +998,5 @@ class IPSecBatchBuilder(BatchBuilder):
                     "description": "Always send certificate",
                 },
             },
+            "ranges": mapper.ranges(),
         }

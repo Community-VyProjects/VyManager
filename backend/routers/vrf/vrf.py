@@ -15,15 +15,23 @@ Includes full protocol subtree management:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.vrf.vrf import VrfMapper
 from vyos_builders.vrf import VrfBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
+from routers.bgp.bgp import BgpConfig
+from routers.dhcp_server.dhcp_server import DHCPDdnsConfig
+from routers.failover.failover import FailoverConfig
+from routers.isis.isis import IsisConfig
+from routers.ospf.ospf import OspfConfig
+from routers.ospfv3.ospfv3 import Ospfv3Config
+from routers.rpki.rpki import RpkiConfig
 from routers.static_routes.static_routes import StaticRoute
 logger = logging.getLogger(__name__)
 
@@ -60,146 +68,51 @@ class VrfStaticConfig(BaseModel):
 
 
 # ============================================================================
-# Pydantic Models — RPKI
-# ============================================================================
-
-
-class VrfRpkiCacheSsh(BaseModel):
-    """RPKI cache SSH configuration."""
-    key: Optional[str] = None
-    username: Optional[str] = None
-
-
-class VrfRpkiCache(BaseModel):
-    """RPKI cache configuration."""
-    name: str
-    port: Optional[int] = None
-    preference: Optional[int] = None
-    source_address: Optional[str] = None
-    ssh: Optional[VrfRpkiCacheSsh] = None
-
-
-class VrfRpkiConfig(BaseModel):
-    """RPKI configuration within a VRF."""
-    caches: List[VrfRpkiCache] = []
-    expire_interval: Optional[int] = None
-    polling_period: Optional[int] = None
-    retry_interval: Optional[int] = None
-    raw_config: Optional[Dict[str, Any]] = None
-
-
-# ============================================================================
-# Pydantic Models — Failover
-# ============================================================================
-
-
-class VrfFailoverCheckTarget(BaseModel):
-    """Failover check target."""
-    address: str
-    interface: Optional[str] = None
-    vrf: Optional[str] = None
-
-
-class VrfFailoverCheck(BaseModel):
-    """Failover check configuration."""
-    policy: Optional[str] = None
-    port: Optional[int] = None
-    targets: List[VrfFailoverCheckTarget] = []
-    timeout: Optional[int] = None
-    type: Optional[str] = None
-
-
-class VrfFailoverNextHop(BaseModel):
-    """Failover route next-hop."""
-    address: str
-    check: Optional[VrfFailoverCheck] = None
-    interface: Optional[str] = None
-    metric: Optional[int] = None
-    onlink: bool = False
-
-
-class VrfFailoverDhcpInterface(BaseModel):
-    """Failover route DHCP interface."""
-    name: str
-    check: Optional[VrfFailoverCheck] = None
-    interface: Optional[str] = None
-    metric: Optional[int] = None
-    onlink: bool = False
-
-
-class VrfFailoverRoute(BaseModel):
-    """A single failover route."""
-    destination: str
-    next_hops: List[VrfFailoverNextHop] = []
-    dhcp_interfaces: List[VrfFailoverDhcpInterface] = []
-
-
-class VrfFailoverConfig(BaseModel):
-    """Failover configuration within a VRF."""
-    routes: List[VrfFailoverRoute] = []
-    raw_config: Optional[Dict[str, Any]] = None
-
-
-# ============================================================================
-# Pydantic Models — Protocol Summaries (for OSPF, OSPFv3, ISIS, BGP)
-# These are intentionally kept as summary-level models. The full config
-# is returned as raw dicts to avoid enormous model definitions for deeply
-# nested protocol configs. The batch API handles detailed operations.
+# Pydantic Models — Protocol read models (OSPF, OSPFv3, IS-IS, BGP, RPKI, failover)
+# They return the global read models: the VRF tree is the same tree.
 # ============================================================================
 
 
 class VrfOspfSummary(BaseModel):
-    """OSPF summary within a VRF."""
-    configured: bool = False
-    router_id: Optional[str] = None
-    areas: List[str] = []
-    interfaces: List[str] = []
-    redistribute: List[str] = []
+    """OSPF within a VRF; the same shape whether or not it is configured."""
+    configured: bool
     raw_config: Optional[Dict[str, Any]] = None
+    config: OspfConfig
 
 
 class VrfOspfv3Summary(BaseModel):
-    """OSPFv3 summary within a VRF."""
-    configured: bool = False
-    router_id: Optional[str] = None
-    areas: List[str] = []
-    interfaces: List[str] = []
-    redistribute: List[str] = []
+    """OSPFv3 within a VRF; the same shape whether or not it is configured."""
+    configured: bool
     raw_config: Optional[Dict[str, Any]] = None
+    config: Ospfv3Config
 
 
 class VrfIsisSummary(BaseModel):
-    """IS-IS summary within a VRF."""
-    configured: bool = False
-    net: Optional[str] = None
-    interfaces: List[str] = []
-    redistribute_ipv4: List[str] = []
-    redistribute_ipv6: List[str] = []
+    """IS-IS within a VRF; the same shape whether or not it is configured."""
+    configured: bool
     raw_config: Optional[Dict[str, Any]] = None
-
-
-class VrfBgpNetwork(BaseModel):
-    """BGP network within an address family."""
-    prefix: str
-    route_map: Optional[str] = None
-    backdoor: bool = False
-
-
-class VrfBgpAddressFamily(BaseModel):
-    """BGP address family within a VRF."""
-    afi: str
-    networks: List[VrfBgpNetwork] = []
+    config: IsisConfig
 
 
 class VrfBgpSummary(BaseModel):
-    """BGP summary within a VRF."""
-    configured: bool = False
-    system_as: Optional[int] = None
-    router_id: Optional[str] = None
-    neighbors: List[str] = []
-    peer_groups: List[str] = []
-    address_families: List[VrfBgpAddressFamily] = []
+    """BGP within a VRF; the same shape whether or not it is configured."""
+    configured: bool
     raw_config: Optional[Dict[str, Any]] = None
+    config: BgpConfig
+
+
+class VrfRpkiSummary(BaseModel):
+    """RPKI within a VRF; the same shape whether or not it is configured."""
+    configured: bool
+    raw_config: Optional[Dict[str, Any]] = None
+    config: RpkiConfig
+
+
+class VrfFailoverSummary(BaseModel):
+    """Failover routes within a VRF; the same shape whether or not it is configured."""
+    configured: bool
+    raw_config: Optional[Dict[str, Any]] = None
+    config: FailoverConfig
 
 
 # ============================================================================
@@ -228,6 +141,8 @@ class VrfDhcpConfig(BaseModel):
     configured: bool = False
     disabled: bool = False
     shared_networks: List[VrfDhcpNetworkSummary] = []
+    # The global read model of `dynamic-dns-update`.
+    ddns: DHCPDdnsConfig = DHCPDdnsConfig()
     raw_config: Optional[Dict[str, Any]] = None
 
 
@@ -266,17 +181,19 @@ class VrfInstance(BaseModel):
     disabled: bool = False
     table: Optional[int] = None
     vni: Optional[int] = None
+    # Interfaces bound to this VRF; its routing protocols take only these.
+    interfaces: List[str] = []
     ip: VrfIpSettings = VrfIpSettings()
     ipv6: VrfIpSettings = VrfIpSettings()
     protocols: List[str] = []
     services: List[str] = []
     static: Optional[VrfStaticConfig] = None
-    rpki: Optional[VrfRpkiConfig] = None
-    failover: Optional[VrfFailoverConfig] = None
-    ospf: Optional[VrfOspfSummary] = None
-    ospfv3: Optional[VrfOspfv3Summary] = None
-    isis: Optional[VrfIsisSummary] = None
-    bgp: Optional[VrfBgpSummary] = None
+    rpki: VrfRpkiSummary
+    failover: VrfFailoverSummary
+    ospf: VrfOspfSummary
+    ospfv3: VrfOspfv3Summary
+    isis: VrfIsisSummary
+    bgp: VrfBgpSummary
     dhcp: Optional[VrfDhcpConfig] = None
     dhcpv6: Optional[VrfDhcpv6Config] = None
 
@@ -321,9 +238,7 @@ async def get_vrf_capabilities(request: Request):
         builder = VrfBatchBuilder(version=version)
         capabilities = builder.get_capabilities()
 
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
         return capabilities
     except HTTPException:
         raise
@@ -345,7 +260,7 @@ async def get_vrf_config(http_request: Request, refresh: bool = False):
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("vrf", service.get_version())
+        mapper = cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", service.get_version()))
         return VrfConfig(**mapper.parse_config(full_config))
     except HTTPException:
         raise
@@ -370,33 +285,11 @@ async def vrf_batch_configure(http_request: Request, body: VrfBatchRequest):
 
         try:
             for operation in body.operations:
-                method = resolve_batch_method(builder, operation.op)
-                params = inspect.signature(method).parameters
-                count = len(params)
-                # Packed protocol ops take (vrf_name, value=None): the value is optional.
-                required = sum(1 for p in params.values() if p.default is inspect.Parameter.empty)
-
-                if count == 0:
-                    method()
-                    continue
-                if not operation.value:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} requires a value",
-                    )
-                parts = operation.value.split(",", count - 1)
-                if len(parts) < required or not all(parts):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} requires {required} values",
-                    )
-                method(*parts)
+                call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as e:
-            # A leaf this version lacks, or a packed value with the wrong arity.
+            # A VRF name or a value the lab refuses, a leaf this version lacks, a
+            # set FRR refuses below a VRF, or a packed value with the wrong arity.
             raise HTTPException(status_code=400, detail=str(e))
-        except AttributeError as e:
-            # A packed protocol op whose value names no mapper path.
-            raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
 
         response = await run_in_threadpool(service.execute_batch, builder)
         failed = response.status != 200 or bool(response.error)

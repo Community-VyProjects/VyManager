@@ -26,7 +26,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from ssh_key_manager import (
     _derive_instance_key,
-    _get_master_key,
+    master_key,
     encrypt_private_key_pem,
 )
 
@@ -39,7 +39,7 @@ def _decrypt(key: bytes, enc_b64: str, nonce_b64: str) -> bytes:
 async def run(database_url: str, dry_run: bool) -> int:
     import asyncpg
 
-    master = _get_master_key()
+    master = master_key()
     conn = await asyncpg.connect(database_url)
     migrated = already = failed = 0
     try:

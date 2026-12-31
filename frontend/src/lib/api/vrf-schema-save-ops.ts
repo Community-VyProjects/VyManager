@@ -1,47 +1,69 @@
 import type { VrfBatchOperation } from "./vrf";
+import { valueKey, type DHCPv6ProblemKey } from "./dhcpv6-server-save-ops";
+import { withDraftValue } from "../multi-value-drafts";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { deletesFirst, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
-/** What GET /vyos/vrf/config returns in place of a secret leaf. */
-export const MASKED_SECRET = "***";
-
-/**
- * Schema ops whose leaf the VRF config read masks (backend
- * vyos_mappers/vrf/config_parse.py `_SECRET_PATHS`).
- */
-export const SECRET_OPS: ReadonlySet<string> = new Set([
-  "vrf_bgp_neighbor_password",
-  "vrf_bgp_peer_group_password",
-  "vrf_isis_area_password_md5",
-  "vrf_isis_area_password_plaintext_password",
-  "vrf_isis_domain_password_md5",
-  "vrf_isis_domain_password_plaintext_password",
-  "vrf_isis_interface_password_md5",
-  "vrf_isis_interface_password_plaintext_password",
-  "vrf_ospf_interface_authentication_plaintext_password",
-  "vrf_ospf_interface_authentication_md5_key_id_md5_key",
-  "vrf_ospf_area_virtual_link_authentication_plaintext_password",
-  "vrf_ospf_area_virtual_link_authentication_md5_key_id_md5_key",
-]);
+/** What a field holds. `K` names the served bounds of the schema's service. */
+export type SchemaFieldKind<K extends string> =
+  /** A `list` op has one delete, for the whole leaf: a changed list is cleared and set again. */
+  | { type: "text" | "select" | "toggle" | "list" }
+  /** A whole number inside the served bounds of `rangeKey`. */
+  | { type: "number"; rangeKey: K }
+  /** A whole number that takes a minus sign and has no bounds on the device (the DHCP time offset). */
+  | { type: "signed" };
 
 /** The parts of a schema field (components/vrf/schema FieldSpec) the save reads. */
-export interface SchemaField {
+export type SchemaField<K extends string> = SchemaFieldKind<K> & {
+  /** Base op name; the save prefixes `set_`/`delete_`. e.g. "vrf_dhcp_subnet_id". */
   op: string;
-  delOp?: string;
-  type: "text" | "number" | "select" | "toggle" | "list";
+  /** Keys into the feature raw_config to read the current value/presence. */
   path: string[];
+  /** Fixed args inserted after the context and before the value (e.g. ["name-server"] for a DHCP option). */
   args?: string[];
-  listClearAll?: boolean;
+  /** The commit refuses the entity without this leaf: the save asks for a value and never deletes it. */
+  required?: true;
+  /** The whole op that clears a `list`, where the device refuses the empty parent its own delete would leave. */
+  clearOp?: string;
+};
+
+/** What a schema's save check found: a key of `dhcpv6Server.problems`, or the certificate pair of `dhcpServer.failover`. */
+export type SchemaProblemKey =
+  | Extract<
+      DHCPv6ProblemKey,
+      | "required"
+      | "startNeedsStop"
+      | "stopNeedsStart"
+      | "rangeEmpty"
+      | "excludedPair"
+      | "addressRequired"
+      | "mappingIdentity"
+      | "tftpMax"
+    >
+  | "certificatePair";
+
+export type SchemaCheckIssue = SaveIssue<SchemaProblemKey> & {
+  /** The config path of the field the text names. */
+  path?: string[];
+};
+
+/** Which leaves the commit wants together. `read` gives the values an edit leaves at a config path, none when unset. */
+export type SchemaCheck = (read: (...path: string[]) => string[]) => SchemaCheckIssue | null;
+
+/** The parts of a schema section (components/vrf/schema SectionSpec) the save reads. */
+export interface SchemaSection<K extends string> {
+  fields: SchemaField<K>[];
+  check?: SchemaCheck;
 }
 
 export type SchemaRaw = Record<string, unknown> | null | undefined;
 export type SchemaValue = string | boolean | string[];
 
-export function isSecretField(f: SchemaField): boolean {
-  return SECRET_OPS.has(f.op);
-}
-
 // Unique state key per field: fields can share an `op` but differ by `args`
-// (e.g. level-1 vs level-2 metric, or per-option generic setters).
-export function schemaFieldKey(f: SchemaField): string {
+// (the per-option generic DHCP setters).
+export function schemaFieldKey(f: SchemaField<string>): string {
   return f.args && f.args.length ? `${f.op}::${f.args.join(",")}` : f.op;
 }
 
@@ -57,7 +79,7 @@ function readPath(raw: SchemaRaw, path: string[]): unknown {
   return cur;
 }
 
-export function initialSchemaValue(field: SchemaField, raw: SchemaRaw): SchemaValue {
+export function initialSchemaValue(field: SchemaField<string>, raw: SchemaRaw): SchemaValue {
   const node = readPath(raw, field.path);
   if (field.type === "toggle") {
     return node !== undefined;
@@ -72,87 +94,141 @@ export function initialSchemaValue(field: SchemaField, raw: SchemaRaw): SchemaVa
   return "";
 }
 
-/** The one normaliser the save check and the emit read a value field through. */
-function schemaText(value: SchemaValue | undefined): string {
-  return String(value ?? "").trim();
+/** The compare key of every list field: another spelling of a listed address or domain is the same value. */
+export const schemaListKey = valueKey;
+
+/** The values with each list field's add-box text (held by field key) merged into its list. */
+export function withDrafts(
+  fields: SchemaField<string>[],
+  values: Record<string, SchemaValue>,
+  drafts: Record<string, string>,
+): Record<string, SchemaValue> {
+  const merged = { ...values };
+  for (const f of fields) {
+    if (f.type !== "list") continue;
+    const key = schemaFieldKey(f);
+    const list = values[key];
+    merged[key] = withDraftValue(Array.isArray(list) ? list : [], drafts[key] ?? "", schemaListKey);
+  }
+  return merged;
+}
+
+/** The one normaliser the change check and the emit read a value field through. */
+function schemaText(f: SchemaField<string>, value: SchemaValue | undefined): string {
+  const typed = text(String(value ?? ""));
+  if (f.type !== "number" && f.type !== "signed") return typed;
+  if (f.type === "number" || !/^-\d+$/.test(typed)) return wholeText(typed);
+  const digits = wholeText(typed.slice(1));
+  return digits === "0" ? digits : `-${digits}`;
+}
+
+/** The first number field the device would refuse, as a keyed issue of the `common` catalog; null when all pass. */
+export function schemaNumberProblem<K extends string, F extends SchemaField<K>>(
+  fields: F[],
+  values: Record<string, SchemaValue>,
+  ranges: Record<K, NumberRange>,
+): (SaveIssue<"rangeError" | "wholeNumber"> & { field: F }) | null {
+  for (const field of fields) {
+    const typed = schemaText(field, values[schemaFieldKey(field)]);
+    if (field.type === "number") {
+      const issue = rangeIssue("rangeError", typed, ranges[field.rangeKey]);
+      if (issue) return { ...issue, field };
+    } else if (field.type === "signed" && !inRange(typed.replace(/^-(?=\d)/, ""), ANY_WHOLE)) {
+      return { ...saveIssue("wholeNumber"), field };
+    }
+  }
+  return null;
+}
+
+/** The first `description` leaf the device would refuse, as a keyed issue of the `common` catalog; null when all pass. */
+export function schemaDescriptionProblem(
+  fields: SchemaField<string>[],
+  values: Record<string, SchemaValue>,
+): SaveIssue<DescriptionProblemKey> | null {
+  for (const field of fields) {
+    if (field.type !== "text" || field.path.at(-1) !== "description") continue;
+    const issue = descriptionIssue(schemaText(field, values[schemaFieldKey(field)]));
+    if (issue) return issue;
+  }
+  return null;
 }
 
 function schemaList(value: SchemaValue | undefined): string[] {
-  return Array.isArray(value) ? value.map((v) => v.trim()).filter(Boolean) : [];
+  return Array.isArray(value) ? texts(value) : [];
 }
 
-function unchanged(f: SchemaField, cur: SchemaValue | undefined, orig: SchemaValue | undefined): boolean {
-  if (f.type === "toggle") return Boolean(cur) === Boolean(orig);
-  if (f.type === "list") {
-    const a = schemaList(cur);
-    const b = schemaList(orig);
-    return a.length === b.length && a.every((v, i) => v === b[i]);
-  }
-  return schemaText(cur) === schemaText(orig);
+/** The values the save leaves a value or list field with, as the emit reads them. */
+function fieldValues(f: SchemaField<string>, value: SchemaValue | undefined): string[] {
+  return f.type === "list" ? schemaList(value) : texts([schemaText(f, value)]);
 }
 
-/**
- * The first secret field the user changed to the mask itself. The emit skips
- * an unchanged mask, so a typed mask would be committed as the secret.
- */
-export function schemaSecretProblem<F extends SchemaField>(
-  fields: F[],
-  initial: Record<string, SchemaValue>,
+/** The first leaf the commit would miss, or the first set of leaves it refuses together; null when all pass. */
+export function schemaLeavesProblem(
+  sections: SchemaSection<string>[],
   values: Record<string, SchemaValue>,
-): F | null {
-  for (const f of fields) {
-    if (!isSecretField(f)) continue;
-    const key = schemaFieldKey(f);
-    if (unchanged(f, values[key], initial[key])) continue;
-    if (schemaText(values[key]) === MASKED_SECRET) return f;
+): SchemaCheckIssue | null {
+  for (const { fields, check } of sections) {
+    const empty = fields.find((f) => f.required && fieldValues(f, values[schemaFieldKey(f)]).length === 0);
+    if (empty) return { ...saveIssue("required"), path: empty.path };
+    const issue = check?.((...path) => {
+      const field = fields.find((f) => f.path.join(" ") === path.join(" "));
+      if (!field) throw new Error(`no field for ${path.join(" ")}`);
+      return fieldValues(field, values[schemaFieldKey(field)]);
+    });
+    if (issue) return issue;
   }
   return null;
 }
 
 /**
- * Batch ops for every field whose value differs from the loaded one. Deletes
- * come first: a field's delete may be a shared parent (`delOp`), and running
- * it after a sibling's set would remove the value just set.
+ * The op that creates an entity the device does not have yet (`target` ends in its id), so one saved
+ * with no field filled is created too; none for a loaded entity.
+ */
+export function schemaCreateOps(createOp: string | undefined, target: string[]): VrfBatchOperation[] {
+  return createOp ? [{ op: `set_${createOp}`, value: target.join(",") }] : [];
+}
+
+/** The op that deletes one of the stored entities (`ids`) under `prefix`. */
+export function schemaDeleteOps(
+  group: { createOp: string; lastDeleteOp?: string },
+  prefix: string[],
+  id: string,
+  ids: string[],
+): VrfBatchOperation[] {
+  return group.lastDeleteOp && ids.every((stored) => stored === id)
+    ? [op(group.lastDeleteOp, prefix)]
+    : [op(`delete_${group.createOp}`, [...prefix, id])];
+}
+
+/**
+ * Batch ops for every field whose value differs from the loaded one. Deletes come first: a list has
+ * one delete for the whole leaf, so a changed list is cleared and its values set again.
  */
 export function buildSchemaOps(
-  fields: SchemaField[],
+  fields: SchemaField<string>[],
   prefix: string[],
   initial: Record<string, SchemaValue>,
   values: Record<string, SchemaValue>,
 ): VrfBatchOperation[] {
-  const deletes: VrfBatchOperation[] = [];
-  const sets: VrfBatchOperation[] = [];
+  const ops: VrfBatchOperation[] = [];
   for (const f of fields) {
     const key = schemaFieldKey(f);
     const cur = values[key];
     const orig = initial[key];
-    if (unchanged(f, cur, orig)) continue;
-    const delOp = f.delOp || f.op;
-    const argv = [...prefix, ...(f.args ?? [])];
+    const target = [...prefix, ...(f.args ?? [])];
     if (f.type === "toggle") {
-      if (cur) sets.push({ op: `set_${f.op}`, value: argv.join(",") });
-      else deletes.push({ op: `delete_${delOp}`, value: argv.join(",") });
+      flag(ops, `set_${f.op}`, `delete_${f.op}`, Boolean(orig), Boolean(cur), target);
     } else if (f.type === "list") {
-      const list = schemaList(cur);
-      const origList = schemaList(orig);
-      if (f.listClearAll) {
-        // Delete clears the whole leaf → clear then re-add.
-        deletes.push({ op: `delete_${delOp}`, value: argv.join(",") });
-        for (const v of list) sets.push({ op: `set_${f.op}`, value: [...argv, v].join(",") });
-      } else {
-        // Per-value add/remove.
-        for (const v of origList) {
-          if (!list.includes(v)) deletes.push({ op: `delete_${delOp}`, value: [...argv, v].join(",") });
-        }
-        for (const v of list) {
-          if (!origList.includes(v)) sets.push({ op: `set_${f.op}`, value: [...argv, v].join(",") });
-        }
-      }
+      const stored = schemaList(orig);
+      const wanted = schemaList(cur);
+      if (stored.length === wanted.length && wanted.every((v, i) => v === stored[i])) continue;
+      if (stored.length > 0) ops.push(op(f.clearOp ?? `delete_${f.op}`, target));
+      multi(ops, `set_${f.op}`, `delete_${f.op}`, [], wanted, { target });
+    } else if (f.required) {
+      requiredLeaf(ops, `set_${f.op}`, schemaText(f, orig), schemaText(f, cur), target);
     } else {
-      const str = schemaText(cur);
-      if (str) sets.push({ op: `set_${f.op}`, value: [...argv, str].join(",") });
-      else deletes.push({ op: `delete_${delOp}`, value: argv.join(",") });
+      leaf(ops, `set_${f.op}`, `delete_${f.op}`, schemaText(f, orig), schemaText(f, cur), target);
     }
   }
-  return [...deletes, ...sets];
+  return deletesFirst(ops);
 }

@@ -12,33 +12,55 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Settings } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoEPppOptions } from "@/lib/api/pppoe-server";
 import {
   CALLING_SID,
-  PPPOE_MINIMUMS,
-  PPPOE_RANGES,
   pppOptionsProblem,
   type PPPoEPppOptionsDraft,
 } from "@/lib/api/pppoe-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
+
+/** The lab takes four colon-separated decimal digit groups for both interface ids. */
+const INTERFACE_ID_EXAMPLE = "1:2:3:4";
 
 interface PPPOptionsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   current: PPPoEPppOptions;
-  capabilities: PPPoECapabilities | null;
+  capabilities: PPPoECapabilities;
 }
 
+/** Labels for the `ppp-options mppe` values; the page's PPP option rows read the same map. */
+export function mppeModeLabels(
+  t: (key: "pppOptions.mppeRequire" | "pppOptions.mppePrefer" | "deny") => string,
+): Record<string, string> {
+  return {
+    require: t("pppOptions.mppeRequire"),
+    prefer: t("pppOptions.mppePrefer"),
+    deny: t("deny"),
+  };
+}
+
+/** Mounted with a fresh key on every open, so the fields start from the options on screen. */
 export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabilities }: PPPOptionsModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
-  // The page remounts this modal (key) on every open, so state seeds from props.
+  const rangeLabels = {
+    minMtuRange: t("pppOptions.minMtu"),
+    mruRange: t("pppOptions.mru"),
+    interfaceCacheRange: t("pppOptions.interfaceCache"),
+  };
   // The optional peer-id secret loads as the mask: the mask keeps it, blank deletes it.
   const [draft, setDraft] = useState<PPPoEPppOptionsDraft>(() => ({
     ipv4: current.ipv4 || "",
@@ -59,15 +81,12 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const values = capabilities?.values;
-  const secretSupported = capabilities?.features.ipv6_peer_interface_id_secret ?? false;
+  const values = capabilities.values;
+  const secretSupported = capabilities.features.ipv6_peer_interface_id_secret;
   const showSecret = secretSupported && draft.ipv6_peer_interface_id.trim() === CALLING_SID;
-  const mppeLabels: Record<string, string> = {
-    require: t("pppOptions.mppeRequire"),
-    prefer: t("pppOptions.mppePrefer"),
-    deny: t("pppOptions.mppeDeny"),
-  };
-  const cache = PPPOE_RANGES.interfaceCache;
+  const mppeLabels = mppeModeLabels(t);
+  // The LCP echo leaves are `numeric --positive`: a lower bound and no upper one.
+  const atLeast = t("pppOptions.atLeastPlaceholder", { min: capabilities.ranges.lcp_echo.min });
   const update = (patch: Partial<PPPoEPppOptionsDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
   const handleOpenChange = (next: boolean) => {
@@ -75,9 +94,15 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
   };
 
   const handleSubmit = async () => {
-    const issue = pppOptionsProblem(current, draft, secretSupported);
+    const issue = pppOptionsProblem(current, draft, capabilities.ranges, secretSupported, {
+      interfaceId: values.ipv6_interface_id_keywords,
+      peerInterfaceId: values.ipv6_peer_interface_id_keywords,
+    });
     if (issue) {
-      setError(t(`pppOptions.${issue.problem}`, issue.params));
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: t("pppOptions.peerInterfaceIdSecret") })
+        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+        : t(`pppOptions.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);
@@ -87,7 +112,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("pppOptions.updateFailed"));
+      setError(caughtMessage(err, t("pppOptions.updateFailed")));
     } finally {
       setLoading(false);
     }
@@ -104,27 +129,29 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
           <DialogDescription>{t("pppOptions.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <h4 className="text-sm font-medium">{t("pppOptions.ipNegotiation")}</h4>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="pppoe-ppp-ipv4">IPv4</Label>
+              <Label htmlFor="pppoe-ppp-ipv4">{t("pppOptions.ipv4")}</Label>
               <NamedListSelect
                 id="pppoe-ppp-ipv4"
                 value={draft.ipv4}
-                names={values?.ppp_negotiation_modes || []}
+                names={values.ppp_negotiation_modes}
                 onValueChange={(ipv4) => update({ ipv4 })}
                 noneLabel={tc("default")}
+                disabled={loading}
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="pppoe-ppp-ipv6">IPv6</Label>
+              <Label htmlFor="pppoe-ppp-ipv6">{t("pppOptions.ipv6")}</Label>
               <NamedListSelect
                 id="pppoe-ppp-ipv6"
                 value={draft.ipv6}
-                names={values?.ppp_negotiation_modes || []}
+                names={values.ppp_negotiation_modes}
                 onValueChange={(ipv6) => update({ ipv6 })}
                 noneLabel={tc("default")}
+                disabled={loading}
               />
             </div>
           </div>
@@ -132,14 +159,15 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
           <Separator />
           <h4 className="text-sm font-medium">{t("pppOptions.encryption")}</h4>
           <div className="space-y-2">
-            <Label htmlFor="pppoe-ppp-mppe">MPPE</Label>
+            <Label htmlFor="pppoe-ppp-mppe">{t("pppOptions.mppe")}</Label>
             <NamedListSelect
               id="pppoe-ppp-mppe"
               value={draft.mppe}
-              names={values?.mppe_modes || []}
+              names={values.mppe_modes}
               labels={mppeLabels}
               onValueChange={(mppe) => update({ mppe })}
               noneLabel={tc("default")}
+              disabled={loading}
             />
           </div>
           <div className="flex items-center gap-2">
@@ -148,82 +176,58 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
           </div>
 
           <Separator />
-          <h4 className="text-sm font-medium">MTU/MRU</h4>
+          <h4 className="text-sm font-medium">{t("pppOptions.mtuMru")}</h4>
           <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-ppp-min-mtu">{t("pppOptions.minMtu")}</Label>
-              <Input
-                id="pppoe-ppp-min-mtu"
-                type="number"
-                min={PPPOE_RANGES.pppMinMtu.min}
-                max={PPPOE_RANGES.pppMinMtu.max}
-                value={draft.min_mtu}
-                onChange={(e) => update({ min_mtu: e.target.value })}
-                placeholder={`${PPPOE_RANGES.pppMinMtu.min}-${PPPOE_RANGES.pppMinMtu.max}`}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-ppp-mru">MRU</Label>
-              <Input
-                id="pppoe-ppp-mru"
-                type="number"
-                min={PPPOE_RANGES.pppMru.min}
-                max={PPPOE_RANGES.pppMru.max}
-                value={draft.mru}
-                onChange={(e) => update({ mru: e.target.value })}
-                placeholder={`${PPPOE_RANGES.pppMru.min}-${PPPOE_RANGES.pppMru.max}`}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-ppp-cache">{t("pppOptions.interfaceCache")}</Label>
-              <Input
-                id="pppoe-ppp-cache"
-                type="number"
-                min={cache.min}
-                max={cache.max}
-                value={draft.interface_cache}
-                onChange={(e) => update({ interface_cache: e.target.value })}
-                placeholder={`${cache.min}-${cache.max}`}
-              />
-            </div>
+            <NumberField
+              id="pppoe-ppp-min-mtu"
+              label={t("pppOptions.minMtu")}
+              value={draft.min_mtu}
+              onChange={(min_mtu) => update({ min_mtu })}
+              range={capabilities.ranges.ppp_min_mtu}
+            />
+            <NumberField
+              id="pppoe-ppp-mru"
+              label={t("pppOptions.mru")}
+              value={draft.mru}
+              onChange={(mru) => update({ mru })}
+              range={capabilities.ranges.ppp_mru}
+            />
+            <NumberField
+              id="pppoe-ppp-cache"
+              label={t("pppOptions.interfaceCache")}
+              value={draft.interface_cache}
+              onChange={(interface_cache) => update({ interface_cache })}
+              range={capabilities.ranges.interface_cache}
+            />
           </div>
 
           <Separator />
           <h4 className="text-sm font-medium">{t("pppOptions.lcpEchoKeepalive")}</h4>
           <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-lcp-failure">{t("pppOptions.failure")}</Label>
-              <Input
-                id="pppoe-lcp-failure"
-                type="number"
-                min={PPPOE_MINIMUMS.lcpEcho}
-                value={draft.lcp_echo_failure}
-                onChange={(e) => update({ lcp_echo_failure: e.target.value })}
-                placeholder="3"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-lcp-interval">{t("pppOptions.interval")}</Label>
-              <Input
-                id="pppoe-lcp-interval"
-                type="number"
-                min={PPPOE_MINIMUMS.lcpEcho}
-                value={draft.lcp_echo_interval}
-                onChange={(e) => update({ lcp_echo_interval: e.target.value })}
-                placeholder="30"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-lcp-timeout">{t("pppOptions.timeout")}</Label>
-              <Input
-                id="pppoe-lcp-timeout"
-                type="number"
-                min={PPPOE_MINIMUMS.lcpEcho}
-                value={draft.lcp_echo_timeout}
-                onChange={(e) => update({ lcp_echo_timeout: e.target.value })}
-                placeholder="10"
-              />
-            </div>
+            <NumberField
+              id="pppoe-lcp-failure"
+              label={t("pppOptions.failure")}
+              value={draft.lcp_echo_failure}
+              onChange={(lcp_echo_failure) => update({ lcp_echo_failure })}
+              range={null}
+              placeholder={atLeast}
+            />
+            <NumberField
+              id="pppoe-lcp-interval"
+              label={t("pppOptions.interval")}
+              value={draft.lcp_echo_interval}
+              onChange={(lcp_echo_interval) => update({ lcp_echo_interval })}
+              range={null}
+              placeholder={atLeast}
+            />
+            <NumberField
+              id="pppoe-lcp-timeout"
+              label={t("timeout")}
+              value={draft.lcp_echo_timeout}
+              onChange={(lcp_echo_timeout) => update({ lcp_echo_timeout })}
+              range={null}
+              placeholder={atLeast}
+            />
           </div>
 
           <Separator />
@@ -236,10 +240,10 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
                 list="pppoe-ipv6-intf-id-keywords"
                 value={draft.ipv6_interface_id}
                 onChange={(e) => update({ ipv6_interface_id: e.target.value })}
-                placeholder={t("pppOptions.interfaceIdPlaceholder")}
+                placeholder={t("examplePlaceholder", { example: INTERFACE_ID_EXAMPLE })}
               />
               <datalist id="pppoe-ipv6-intf-id-keywords">
-                {(values?.ipv6_interface_id_keywords || []).map((k) => <option key={k} value={k} />)}
+                {values.ipv6_interface_id_keywords.map((k) => <option key={k} value={k} />)}
               </datalist>
             </div>
             <div className="space-y-2">
@@ -249,20 +253,18 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
                 list="pppoe-ipv6-peer-id-keywords"
                 value={draft.ipv6_peer_interface_id}
                 onChange={(e) => update({ ipv6_peer_interface_id: e.target.value })}
-                placeholder="x:x:x:x"
+                placeholder={t("examplePlaceholder", { example: INTERFACE_ID_EXAMPLE })}
               />
               <datalist id="pppoe-ipv6-peer-id-keywords">
-                {(values?.ipv6_peer_interface_id_keywords || []).map((k) => <option key={k} value={k} />)}
+                {values.ipv6_peer_interface_id_keywords.map((k) => <option key={k} value={k} />)}
               </datalist>
             </div>
           </div>
           {showSecret && (
             <div className="space-y-2">
               <Label htmlFor="pppoe-ipv6-peer-secret">{t("pppOptions.peerInterfaceIdSecret")}</Label>
-              <Input
+              <SecretInput
                 id="pppoe-ipv6-peer-secret"
-                type="password"
-                autoComplete="new-password"
                 value={draft.ipv6_peer_interface_id_secret}
                 onChange={(e) => update({ ipv6_peer_interface_id_secret: e.target.value })}
               />
@@ -276,14 +278,9 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
             />
             <Label htmlFor="accept-peer-id" className="cursor-pointer">{t("pppOptions.acceptPeerInterfaceId")}</Label>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

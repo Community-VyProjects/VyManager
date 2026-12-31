@@ -1,0 +1,273 @@
+import type { BfdBatchOperation, BfdConfig, BfdPeer, BfdProfile, BfdRangeKey, BfdRanges } from "./bfd";
+import { canonicalAddress, isIPAddress } from "../validators/ip-address";
+import { isIPv6Address } from "../validators/ipv6-address";
+import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import { flag, leaf, text } from "../save-ops";
+
+// ============================================================================
+// Numeric leaves (protocols bfd is the same on VyOS 1.4 and 1.5)
+// ============================================================================
+
+export type BfdNumberKey = "transmit" | "receive" | "echoInterval" | "multiplier" | "minimumTtl";
+
+/** The served range of every numeric peer and profile field. */
+export const BFD_RANGE_KEYS: Record<BfdNumberKey, BfdRangeKey> = {
+  transmit: "transmit",
+  receive: "receive",
+  echoInterval: "echo_interval",
+  multiplier: "multiplier",
+  minimumTtl: "minimum_ttl",
+};
+
+/** Lab defaults of an unset interval leaf (`help:` "default: 300" / "default: 3"). */
+export const BFD_DEFAULT_INTERVAL = 300;
+export const BFD_DEFAULT_MULTIPLIER = 3;
+
+/** `protocols bfd profile` tag syntax on both labs. */
+const PROFILE_NAME = /^[-_a-zA-Z0-9]{1,32}$/;
+
+// ============================================================================
+// Form fields. The save check and the emit both read them through
+// normalize*, so a padded value is checked and sent the same way.
+// ============================================================================
+
+export interface BfdTimerFields {
+  echoMode: boolean;
+  passive: boolean;
+  shutdown: boolean;
+  transmit: string;
+  receive: string;
+  echoInterval: string;
+  multiplier: string;
+  minimumTtl: string;
+}
+
+export interface BfdProfileFields extends BfdTimerFields {
+  name: string;
+}
+
+export interface BfdPeerFields extends BfdTimerFields {
+  address: string;
+  multihop: boolean;
+  profile: string;
+  sourceAddress: string;
+  sourceInterface: string;
+  vrf: string;
+}
+
+export type BfdProblem =
+  | SaveIssue<
+      | "addressRequired"
+      | "addressInvalid"
+      | "addressExists"
+      | "nameRequired"
+      | "nameInvalid"
+      | "nameExists"
+      | "sourceAddressInvalid"
+      | "ipv6SourceAddressRequired"
+      | "linkLocalSourceRequired"
+      | "multihopSourceAddressRequired"
+      | "multihopEchoMode"
+      | "multihopSourceInterface"
+    >
+  | (SaveIssue<"range"> & { field: BfdNumberKey });
+
+function timerFields(row: BfdPeer | BfdProfile | null | undefined): BfdTimerFields {
+  return {
+    echoMode: row?.echo_mode ?? false,
+    passive: row?.passive ?? false,
+    shutdown: row?.shutdown ?? false,
+    transmit: text(row?.interval.transmit),
+    receive: text(row?.interval.receive),
+    echoInterval: text(row?.interval.echo_interval),
+    multiplier: text(row?.interval.multiplier),
+    minimumTtl: text(row?.minimum_ttl),
+  };
+}
+
+export function bfdProfileFields(profile: BfdProfile | null | undefined): BfdProfileFields {
+  return { ...timerFields(profile), name: text(profile?.name) };
+}
+
+export function bfdPeerFields(peer: BfdPeer | null | undefined): BfdPeerFields {
+  return {
+    ...timerFields(peer),
+    address: text(peer?.address),
+    multihop: peer?.multihop ?? false,
+    profile: text(peer?.profile),
+    sourceAddress: text(peer?.source.address),
+    sourceInterface: text(peer?.source.interface),
+    vrf: text(peer?.vrf),
+  };
+}
+
+function normalizeTimers(fields: BfdTimerFields): BfdTimerFields {
+  return {
+    echoMode: fields.echoMode,
+    passive: fields.passive,
+    shutdown: fields.shutdown,
+    transmit: text(fields.transmit),
+    receive: text(fields.receive),
+    echoInterval: text(fields.echoInterval),
+    multiplier: text(fields.multiplier),
+    minimumTtl: text(fields.minimumTtl),
+  };
+}
+
+function normalizeProfile(fields: BfdProfileFields): BfdProfileFields {
+  return { ...normalizeTimers(fields), name: text(fields.name) };
+}
+
+/**
+ * Minimum TTL exists only for multihop sessions (both labs reject it
+ * otherwise), so the peer form keeps it only while multihop is on.
+ */
+export function bfdPeerMinimumTtl(fields: Pick<BfdPeerFields, "multihop" | "minimumTtl">): string {
+  return fields.multihop ? text(fields.minimumTtl) : "";
+}
+
+function normalizePeer(fields: BfdPeerFields): BfdPeerFields {
+  return {
+    ...normalizeTimers(fields),
+    minimumTtl: bfdPeerMinimumTtl(fields),
+    address: text(fields.address),
+    multihop: fields.multihop,
+    profile: text(fields.profile),
+    sourceAddress: text(fields.sourceAddress),
+    sourceInterface: text(fields.sourceInterface),
+    vrf: text(fields.vrf),
+  };
+}
+
+// ============================================================================
+// Save checks: what the lab commit rejects (proven on 1.4 and 1.5). The peer
+// tag and `source address` are VyOS `ip-address` leaves.
+// ============================================================================
+
+function timerProblem(fields: BfdTimerFields, ranges: BfdRanges): BfdProblem | null {
+  const keys: BfdNumberKey[] = ["transmit", "receive", "echoInterval", "multiplier", "minimumTtl"];
+  for (const field of keys) {
+    const range = ranges[BFD_RANGE_KEYS[field]];
+    const issue = rangeIssue("range", fields[field], range);
+    if (issue) return { ...issue, field };
+  }
+  return null;
+}
+
+/** Profile create or edit; `existing` is every configured profile name. */
+export function bfdProfileProblem(
+  original: BfdProfile | null,
+  updated: BfdProfileFields,
+  ranges: BfdRanges,
+  existing: string[],
+): BfdProblem | null {
+  const fields = normalizeProfile(updated);
+  if (original === null) {
+    if (!fields.name) return saveIssue("nameRequired");
+    if (!PROFILE_NAME.test(fields.name)) return saveIssue("nameInvalid");
+    if (existing.includes(fields.name)) return saveIssue("nameExists", { name: fields.name });
+  }
+  return timerProblem(fields, ranges);
+}
+
+/** Peer create or edit; `existing` is every configured peer address. */
+export function bfdPeerProblem(
+  original: BfdPeer | null,
+  updated: BfdPeerFields,
+  ranges: BfdRanges,
+  existing: string[],
+): BfdProblem | null {
+  const fields = normalizePeer(updated);
+  if (original === null) {
+    if (!fields.address) return saveIssue("addressRequired");
+    if (!isIPAddress(fields.address)) return saveIssue("addressInvalid");
+    const key = canonicalAddress(fields.address);
+    const taken = existing.find((address) => canonicalAddress(address) === key);
+    if (taken !== undefined) return saveIssue("addressExists", { name: taken });
+  }
+  return first(
+    timerProblem(fields, ranges),
+    fields.sourceAddress && !isIPAddress(fields.sourceAddress) ? saveIssue("sourceAddressInvalid") : null,
+    isIPv6LinkLocal(fields.address) && !(fields.sourceAddress && fields.sourceInterface)
+      ? saveIssue("linkLocalSourceRequired")
+      : null,
+    isIPv6Address(fields.address) && !fields.sourceAddress ? saveIssue("ipv6SourceAddressRequired") : null,
+    fields.multihop && !fields.sourceAddress ? saveIssue("multihopSourceAddressRequired") : null,
+    fields.multihop && fields.echoMode ? saveIssue("multihopEchoMode") : null,
+    fields.multihop && fields.sourceInterface ? saveIssue("multihopSourceInterface") : null,
+  );
+}
+
+// ============================================================================
+// Emit. A create diffs against null; an edit sets changed leaves and deletes
+// cleared ones in the same batch (a set replaces a single value).
+// ============================================================================
+
+type Kind = "peer" | "profile";
+type Op = BfdBatchOperation;
+
+function timerOps(ops: Op[], kind: Kind, name: string, before: BfdTimerFields, after: BfdTimerFields): void {
+  flag(ops, `set_${kind}_echo_mode`, `delete_${kind}_echo_mode`, before.echoMode, after.echoMode, name);
+  flag(ops, `set_${kind}_passive`, `delete_${kind}_passive`, before.passive, after.passive, name);
+  flag(ops, `set_${kind}_shutdown`, `delete_${kind}_shutdown`, before.shutdown, after.shutdown, name);
+  leaf(ops, `set_${kind}_interval_transmit`, `delete_${kind}_interval_transmit`, before.transmit, after.transmit, name);
+  leaf(ops, `set_${kind}_interval_receive`, `delete_${kind}_interval_receive`, before.receive, after.receive, name);
+  leaf(ops, `set_${kind}_interval_echo_interval`, `delete_${kind}_interval_echo_interval`, before.echoInterval, after.echoInterval, name);
+  leaf(ops, `set_${kind}_interval_multiplier`, `delete_${kind}_interval_multiplier`, before.multiplier, after.multiplier, name);
+  leaf(ops, `set_${kind}_minimum_ttl`, `delete_${kind}_minimum_ttl`, before.minimumTtl, after.minimumTtl, name);
+}
+
+export function bfdProfileOps(original: BfdProfile | null, updated: BfdProfileFields): Op[] {
+  const after = normalizeProfile(updated);
+  const before = bfdProfileFields(original);
+  const name = original ? original.name : after.name;
+  const ops: Op[] = original ? [] : [{ op: "set_profile", value: name }];
+  timerOps(ops, "profile", name, before, after);
+  return ops;
+}
+
+export function bfdPeerOps(original: BfdPeer | null, updated: BfdPeerFields): Op[] {
+  const after = normalizePeer(updated);
+  const before = bfdPeerFields(original);
+  const name = original ? original.address : after.address;
+  const ops: Op[] = original ? [] : [{ op: "set_peer", value: name }];
+  timerOps(ops, "peer", name, before, after);
+  flag(ops, "set_peer_multihop", "delete_peer_multihop", before.multihop, after.multihop, name);
+  leaf(ops, "set_peer_profile", "delete_peer_profile", before.profile, after.profile, name);
+  leaf(ops, "set_peer_source_address", "delete_peer_source_address", before.sourceAddress, after.sourceAddress, name);
+  leaf(ops, "set_peer_source_interface", "delete_peer_source_interface", before.sourceInterface, after.sourceInterface, name);
+  leaf(ops, "set_peer_vrf", "delete_peer_vrf", before.vrf, after.vrf, name);
+  return ops;
+}
+
+export const bfdDeleteOps = {
+  peer: (address: string): Op[] => [{ op: "delete_peer", value: address }],
+  profile: (name: string): Op[] => [{ op: "delete_profile", value: name }],
+};
+
+/** Peers that name the profile; both labs reject deleting a profile a peer still uses. */
+export function bfdProfileUsers(name: string, peers: BfdPeer[]): string[] {
+  return peers.filter((peer) => peer.profile === name).map((peer) => peer.address);
+}
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+export type BfdDeleteKind = "peer" | "profile";
+
+/** What a page delete removes: a peer address or a profile name. */
+export interface BfdDeleteSubject {
+  kind: BfdDeleteKind;
+  name: string;
+}
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function bfdDeleteSubjectPresent(config: BfdConfig, subject: BfdDeleteSubject): boolean {
+  const { name } = subject;
+  switch (subject.kind) {
+    case "peer": return config.peers.some((peer) => peer.address === name);
+    case "profile": return config.profiles.some((profile) => profile.name === name);
+  }
+}

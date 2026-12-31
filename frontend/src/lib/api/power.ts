@@ -7,6 +7,7 @@ import { apiClient } from "./client";
 export interface PowerActionRequest {
   action: "now" | "at" | "in" | "cancel";
   value?: string; // HH:MM for 'at', minutes for 'in'
+  date?: string; // YYYY-MM-DD on the router's clock, only for 'at'
 }
 
 export interface PowerActionResponse {

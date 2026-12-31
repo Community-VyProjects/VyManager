@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   serviceMonitoringService,
   type BatchOperation,
   type NetworkEventConfig,
@@ -10,6 +10,7 @@ import {
   type TelegrafPrometheusClient,
   type ZabbixConfig,
 } from "./service-monitoring";
+import { MASKED_SECRET } from "../save-ops";
 
 function stubbed(): { service: typeof serviceMonitoringService; sent: BatchOperation[][] } {
   const sent: BatchOperation[][] = [];
@@ -325,6 +326,14 @@ describe("frr exporter collectors", () => {
     ]);
   });
 
+  it("keeps a stored padded OSPF instance when its number is typed again, and deletes it as stored", async () => {
+    const { service, sent } = stubbed();
+    const padded = { ...frr, ospf_instances: ["010", "2"] };
+    await service.savePrometheusFrrExporter(padded, { ...frr, ospf_instances: ["010", "2", "10"] });
+    await service.savePrometheusFrrExporter(padded, { ...frr, ospf_instances: ["2"] });
+    assert.deepEqual(sent, [[{ op: "delete_prometheus_frr_exporter_ospf_instance", value: "010" }]]);
+  });
+
   it("deletes telegraf frr-metrics in the same batch as the exporter", async () => {
     const { service, sent } = stubbed();
     await service.deletePrometheusFrrExporter(true);
@@ -375,4 +384,46 @@ describe("whole-section deletes", () => {
     assert.deepEqual(result, { success: true });
     assert.deepEqual(sent, []);
   });
+});
+
+describe("secrets of only spaces", () => {
+  it("count as none: they delete a stored optional secret", async () => {
+    const { service, sent } = stubbed();
+    const client = {
+      port: null, listen_address: null, metric_version: null, allow_from: [],
+      authentication: { username: "u", password: MASKED_SECRET },
+    } as unknown as TelegrafPrometheusClient;
+    await service.saveTelegrafPrometheusClient(client, { ...client, authentication: { username: "u", password: "  " } });
+    const authentication = { mode: "pre-shared-secret", psk_id: "id", psk_secret: MASKED_SECRET };
+    await service.saveZabbix(zabbix({ authentication }), zabbix({ authentication: { ...authentication, psk_secret: "  " } }));
+    assert.deepEqual(sent, [
+      [{ op: "delete_telegraf_prometheus_client_auth_password" }],
+      [{ op: "delete_zabbix_auth_psk_secret" }],
+    ]);
+  });
+});
+
+describe("mask refusals of the monitoring dialogs", () => {
+  // The stored secret each dialog loads as the mask, or null for a field that loads blank.
+  const DIALOGS = {
+    TelegrafAzure: ["clientSecret", "null"],
+    TelegrafInfluxDB: ["token", "null"],
+    TelegrafLoki: ["password", "null"],
+    TelegrafPrometheusClient: ["password", "original?.authentication?.password"],
+    TelegrafSplunk: ["token", "null"],
+    Zabbix: ["pskSecret", "original?.authentication?.psk_secret"],
+  };
+
+  for (const [name, [state, stored]] of Object.entries(DIALOGS)) {
+    it(`${name} checks its secret and stops the save`, () => {
+      const source = readFileSync(new URL(`../../components/service/monitoring/${name}Modal.tsx`, import.meta.url), "utf8");
+      // Only spaces count as none, in the checks and in what is sent.
+      assert.ok(source.includes(`const secret = secretText(${state});`));
+      assert.match(source, /: secret \|\| null,/);
+      const start = source.indexOf(`const mask = secretMaskProblem(${stored}, secret);`);
+      assert.notEqual(start, -1);
+      assert.match(source.slice(start), /^[^\n]*\n\s*if \(mask\) \{\n\s*setError\(tc\(mask, \{ field: [^\n]*\n\s*return;/);
+      assert.ok(start < source.indexOf("await ", start));
+    });
+  }
 });

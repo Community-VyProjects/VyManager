@@ -14,6 +14,7 @@ from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.babel.babel import BabelMapper
 from vyos_builders.babel import BabelBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -31,25 +32,25 @@ router = APIRouter(prefix="/vyos/babel", tags=["babel"])
 class BabelInterface(BaseModel):
     """Babel interface configuration."""
     name: str
-    type: Optional[str] = None  # auto, wired, wireless
-    channel: Optional[str] = None  # 1-254, interfering, non-interfering
-    hello_interval: Optional[int] = None  # 20-655340 ms
-    update_interval: Optional[int] = None  # 20-655340 ms
-    rxcost: Optional[int] = None  # 1-65534
-    split_horizon: Optional[str] = None  # default, enable, disable
+    type: Optional[str] = None
+    channel: Optional[str] = None
+    hello_interval: Optional[int] = None
+    update_interval: Optional[int] = None
+    rxcost: Optional[int] = None
+    split_horizon: Optional[str] = None
     enable_timestamps: bool = False
-    max_rtt_penalty: Optional[int] = None  # 0-65535 ms
-    rtt_decay: Optional[int] = None  # 1-256
-    rtt_min: Optional[int] = None  # 1-65535 ms
-    rtt_max: Optional[int] = None  # 1-65535 ms
+    max_rtt_penalty: Optional[int] = None
+    rtt_decay: Optional[int] = None
+    rtt_min: Optional[int] = None
+    rtt_max: Optional[int] = None
 
 
 class BabelParameters(BaseModel):
     """Babel global parameters."""
     diversity: bool = False
-    diversity_factor: Optional[int] = None  # 1-256
-    resend_delay: Optional[int] = None  # 20-655340 ms
-    smoothing_half_life: Optional[int] = None  # 0-65534 seconds
+    diversity_factor: Optional[int] = None
+    resend_delay: Optional[int] = None
+    smoothing_half_life: Optional[int] = None
 
 
 class BabelRedistribute(BaseModel):
@@ -85,6 +86,7 @@ class BabelDistributeList(BaseModel):
 
 class BabelConfig(BaseModel):
     """Complete Babel configuration."""
+    configured: bool = False
     interfaces: List[BabelInterface] = []
     parameters: BabelParameters = BabelParameters()
     redistribute: BabelRedistribute = BabelRedistribute()
@@ -125,9 +127,7 @@ async def get_babel_capabilities(request: Request):
         builder = BabelBatchBuilder(version=version)
         capabilities = builder.get_capabilities()
 
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
         return capabilities
     except HTTPException:
         raise
@@ -172,8 +172,8 @@ async def babel_batch_configure(http_request: Request, body: BabelBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = BabelBatchBuilder(version=service.get_version())
 
-        # ValueError is an unsupported redistribute. It does not wrap
-        # execute_batch: an empty batch stays a 500.
+        # ValueError is a value or leaf the device does not support. It does
+        # not wrap execute_batch: an empty batch stays a 500.
         try:
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)

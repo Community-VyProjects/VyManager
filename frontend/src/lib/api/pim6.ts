@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   pim6DeleteOps,
   pim6GlobalOps,
@@ -10,6 +10,7 @@ import {
   type Pim6GlobalDraft,
   type Pim6InterfaceDraft,
 } from "./pim6-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -77,7 +78,7 @@ export type Pim6RangeKey =
 export interface Pim6Capabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
-  ranges: Partial<Record<Pim6RangeKey, { min: number; max: number }>>;
+  ranges: Partial<Record<Pim6RangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }
@@ -114,11 +115,7 @@ class Pim6Service {
   async batchConfigure(operations: Pim6BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/pim6/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateGlobalSettings(original: Pim6Config, updated: Pim6GlobalDraft): Promise<VyOSResponse> {

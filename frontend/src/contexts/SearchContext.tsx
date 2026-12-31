@@ -10,10 +10,13 @@ import React, {
 } from "react";
 import { useLocale, useMessages } from "next-intl";
 import { useSessionStore } from "@/store/session-store";
-import { buildNavigationIndex } from "@/lib/search/navigation-index";
+import { buildNavigationIndex, openable } from "@/lib/search/navigation-index";
 import { buildDynamicSearchIndex } from "@/lib/search/indexers";
 import { searchIndex, getIndexFacets } from "@/lib/search/engine";
 import { dedupeSearchResults } from "@/lib/search/dedupe";
+import { Loads } from "@/lib/overlapping-reads";
+import { FeatureGroup } from "@/lib/api/user-management";
+import { usePermissions } from "@/hooks/usePermissions";
 import { createSearchI18n, type SearchI18n } from "@/lib/search/i18n";
 import type { SearchResult, SearchFilters, ScoredSearchResult } from "@/lib/search/types";
 
@@ -42,7 +45,6 @@ interface SearchContextType {
   facets: ReturnType<typeof getIndexFacets>;
   favorites: string[];
   runSearch: (query: string, filters?: SearchFilters) => ScoredSearchResult[];
-  refreshIndex: () => Promise<void>;
   toggleFavorite: (id: string) => void;
   getFavoriteResults: () => SearchResult[];
 }
@@ -61,44 +63,57 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   );
   const navigationSearchIndex = useMemo(() => buildNavigationIndex(i18n), [i18n]);
 
-  const [indexedData, setIndexedData] = useState<SearchResult[]>(navigationSearchIndex);
+  const [entries, setEntries] = useState<SearchResult[]>(navigationSearchIndex);
+  const [builds] = useState(() => new Loads());
   const [isIndexing, setIsIndexing] = useState(false);
   const [indexReady, setIndexReady] = useState(false);
   const [favorites, setFavorites] = useState<string[]>(loadFavorites);
   const { activeSession } = useSessionStore();
 
-  // Use a stable primitive so the index only rebuilds when the actual instance
-  // changes, not on every object-reference change from the session store.
+  // A stable primitive, so an object-reference change in the session store alone does not re-index.
   const instanceId = activeSession?.instance_id ?? null;
 
+  const { canRead, isLoading: permissionsLoading } = usePermissions();
+  // As text: every page opened reads the permissions again, and the same grants must not re-index.
+  const readable = Object.values(FeatureGroup).filter(canRead).join();
+
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
+
+  const indexedData = useMemo(() => applyFavorites(entries, favoriteSet), [entries, favoriteSet]);
 
   const facets = useMemo(() => getIndexFacets(indexedData), [indexedData]);
 
   const rebuildIndex = useCallback(async () => {
-    const favs = loadFavorites();
-    setFavorites(favs);
-    const favSet = new Set(favs);
+    // The build under way, if any, was for another router, language or set of grants: it shows nothing more.
+    const overtaken = builds.begin();
+    setFavorites(loadFavorites());
+    const grants = new Set(readable.split(","));
+    const mayRead = (feature: FeatureGroup) => !instanceId || grants.has(feature);
+    // The pages can be searched while the router answers.
+    const pages = openable(navigationSearchIndex, mayRead);
+    setEntries(dedupeSearchResults(pages));
 
     if (!instanceId) {
-      setIndexedData(applyFavorites(dedupeSearchResults(navigationSearchIndex), favSet));
+      setIsIndexing(false);
       setIndexReady(true);
       return;
     }
 
     setIsIndexing(true);
+    if (permissionsLoading) return;
     try {
-      const dynamic = await buildDynamicSearchIndex(i18n);
-      const combined = dedupeSearchResults([...navigationSearchIndex, ...dynamic]);
-      setIndexedData(applyFavorites(combined, favSet));
+      const dynamic = await buildDynamicSearchIndex(i18n, mayRead);
+      if (overtaken()) return;
+      setEntries(dedupeSearchResults([...pages, ...openable(dynamic, mayRead)]));
     } catch (error) {
       console.error("Failed to build search index:", error);
-      setIndexedData(applyFavorites(dedupeSearchResults(navigationSearchIndex), favSet));
     } finally {
-      setIsIndexing(false);
-      setIndexReady(true);
+      if (!overtaken()) {
+        setIsIndexing(false);
+        setIndexReady(true);
+      }
     }
-  }, [instanceId, i18n, navigationSearchIndex]); // Stable: instance id string + per-locale index
+  }, [instanceId, readable, permissionsLoading, i18n, navigationSearchIndex, builds]); // Stable: strings, a flag + per-locale index
 
   useEffect(() => {
     setIndexReady(false);
@@ -114,8 +129,6 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     setFavorites((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
       localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
-      const nextSet = new Set(next);
-      setIndexedData((data) => data.map((r) => ({ ...r, starred: nextSet.has(r.id) })));
       return next;
     });
   }, []);
@@ -133,7 +146,6 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         facets,
         favorites,
         runSearch,
-        refreshIndex: rebuildIndex,
         toggleFavorite,
         getFavoriteResults,
       }}

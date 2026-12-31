@@ -1,25 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useSessionStore } from "@/store/session-store";
-import { userManagementService, FeatureGroup, PermissionLevel } from "@/lib/api/user-management";
-import { ApiError } from "@/lib/types/api";
-
-interface PermissionsState {
-  permissions: Record<string, string>;
-  hasActiveSession: boolean;
-  instanceId?: string;
-  isLoading: boolean;
-  // Backend message as-is, or `{ key }` for the built-in fallback translated on render.
-  error: string | { key: "fetchFailed" } | null;
-}
+import { usePermissionsStore } from "@/store/permissions-store";
+import { FeatureGroup, PermissionLevel } from "@/lib/api/user-management";
+import { permissionsShown } from "./permissions-state";
 
 /**
  * usePermissions Hook
  *
- * Fetches and manages the current user's permissions for their active instance.
- * Automatically refetches when the active instance changes.
+ * The current user's permissions on the active instance, from the one answer the permissions
+ * store holds. The hook asks for nothing itself: the app frame does, once for every component.
  *
  * @example
  * const { hasPermission, canRead, canWrite, isLoading } = usePermissions();
@@ -34,40 +25,14 @@ interface PermissionsState {
  */
 export function usePermissions() {
   const t = useTranslations("miscLib");
-  const { activeSession } = useSessionStore();
-  const [state, setState] = useState<PermissionsState>({
-    permissions: {},
-    hasActiveSession: false,
-    isLoading: true,
-    error: null,
-  });
+  const instanceKey = useSessionStore((state) => state.activeSession?.instance_id ?? "");
+  const answer = usePermissionsStore((state) => state.answer);
+  const retry = usePermissionsStore((state) => state.retry);
+  const isAsking = usePermissionsStore((state) => state.asking);
 
-  useEffect(() => {
-    const fetchPermissions = async () => {
-      try {
-        setState((prev) => ({ ...prev, isLoading: true, error: null }));
-
-        const response = await userManagementService.getMyPermissions();
-
-        setState({
-          permissions: response.permissions,
-          hasActiveSession: response.has_active_session,
-          instanceId: response.instance_id,
-          isLoading: false,
-          error: null,
-        });
-      } catch (error) {
-        setState((prev) => ({
-          ...prev,
-          isLoading: false,
-          error: (error as ApiError).message || { key: "fetchFailed" },
-        }));
-      }
-    };
-
-    // Fetch permissions when component mounts or active session changes
-    fetchPermissions();
-  }, [activeSession?.instance_id]); // Re-fetch when instance changes
+  // An answer for another instance than the active one counts for nothing.
+  const shown = permissionsShown(answer, instanceKey);
+  const { isLoading, error } = shown;
 
   /**
    * Check if user has a specific permission level for a feature
@@ -76,7 +41,7 @@ export function usePermissions() {
     feature: FeatureGroup,
     requiredLevel: PermissionLevel
   ): boolean => {
-    const userLevel = state.permissions[feature];
+    const userLevel = shown.permissions[feature];
     if (!userLevel) return false;
 
     // WRITE includes READ
@@ -112,22 +77,21 @@ export function usePermissions() {
    * Get the raw permission level for a feature
    */
   const getPermissionLevel = (feature: FeatureGroup): PermissionLevel => {
-    const level = state.permissions[feature];
+    const level = shown.permissions[feature];
     return (level as PermissionLevel) || PermissionLevel.NONE;
   };
 
   return {
-    permissions: state.permissions,
-    hasActiveSession: state.hasActiveSession,
-    instanceId: state.instanceId,
-    isLoading: state.isLoading,
-    error:
-      state.error !== null && typeof state.error === "object"
-        ? t(`permissions.${state.error.key}`)
-        : state.error,
+    permissions: shown.permissions,
+    hasActiveSession: shown.hasActiveSession,
+    instanceId: shown.instanceId,
+    isLoading,
+    error: error !== null && typeof error === "object" ? t(`permissions.${error.key}`) : error,
     hasPermission,
     canRead,
     canWrite,
     getPermissionLevel,
+    retry,
+    isAsking,
   };
 }

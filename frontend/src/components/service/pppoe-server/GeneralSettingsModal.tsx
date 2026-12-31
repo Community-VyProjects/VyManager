@@ -15,24 +15,44 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Settings } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoEConfigResponse } from "@/lib/api/pppoe-server";
-import { generalProblem, PPPOE_RANGES, type PPPoEGeneralDraft } from "@/lib/api/pppoe-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { generalProblem, type PPPoEGeneralDraft } from "@/lib/api/pppoe-server-save-ops";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
+import { isDescriptionProblem } from "@/lib/validators/description";
+import { caughtMessage } from "@/lib/api-error";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface GeneralSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   config: PPPoEConfigResponse;
-  capabilities: PPPoECapabilities | null;
+  capabilities: PPPoECapabilities;
 }
 
+/** Labels for the `session-control` values; the page's overview reads the same map. */
+export function sessionControlLabels(
+  t: (key: "deny" | "general.sessionDisable" | "general.sessionReplace") => string,
+): Record<string, string> {
+  return {
+    deny: t("deny"),
+    disable: t("general.sessionDisable"),
+    replace: t("general.sessionReplace"),
+  };
+}
+
+/** Mounted with a fresh key on every open, so the fields start from the config on screen. */
 export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: GeneralSettingsModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
-  // The page remounts this modal (key) on every open, so state seeds from props.
+  const rangeLabels = {
+    maxSessionsRange: t("general.maxSessions"),
+    mtuRange: t("general.mtu"),
+  };
   const [draft, setDraft] = useState<PPPoEGeneralDraft>(() => ({
     description: config.description || "",
     access_concentrator: config.access_concentrator || "",
@@ -49,42 +69,52 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
     accept_any_service: config.accept_any_service,
     accept_blank_service: config.accept_blank_service,
   }));
+  // Text still in the add boxes; saved with the lists so a typed value is not lost.
+  const [serviceNameDraft, setServiceNameDraft] = useState("");
+  const [nameServerDraft, setNameServerDraft] = useState("");
+  const [winsServerDraft, setWinsServerDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const values = capabilities?.values;
-  const threadKeywords = values?.thread_count_keywords || [];
-  const sessionLabels: Record<string, string> = {
-    deny: t("general.sessionDeny"),
-    disable: t("general.sessionDisable"),
-    replace: t("general.sessionReplace"),
-  };
+  const values = capabilities.values;
+  const threadKeywords = values.thread_count_keywords;
+  const sessionLabels = sessionControlLabels(t);
   const update = (patch: Partial<PPPoEGeneralDraft>) => setDraft((current) => ({ ...current, ...patch }));
+  /** A list edit drops the last save check, which may have been about that list. */
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    const issue = generalProblem(draft, threadKeywords);
+    const saved: PPPoEGeneralDraft = {
+      ...draft,
+      service_names: withDraftValue(draft.service_names, serviceNameDraft),
+      name_servers: withDraftValue(draft.name_servers, nameServerDraft),
+      wins_servers: withDraftValue(draft.wins_servers, winsServerDraft),
+    };
+    const issue = generalProblem(config, saved, capabilities.ranges, threadKeywords);
     if (issue) {
-      setError(t(`general.${issue.problem}`, issue.params));
+      setError(
+        isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params)
+          : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+          : t(`general.${issue.problem}`, issue.params),
+      );
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      await pppoeServerService.updateGeneralSettings(config, draft);
+      await pppoeServerService.updateGeneralSettings(config, saved);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("general.updateFailed"));
+      setError(caughtMessage(err, t("general.updateFailed")));
     } finally {
       setLoading(false);
     }
   };
-
-  const range = PPPOE_RANGES.maxConcurrentSessions;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -97,7 +127,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
           <DialogDescription>{t("general.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <h4 className="text-sm font-medium">{t("general.serverIdentity")}</h4>
           <div className="space-y-2">
             <Label htmlFor="pppoe-description">{tc("description")}</Label>
@@ -114,14 +144,18 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
               id="pppoe-ac"
               value={draft.access_concentrator}
               onChange={(e) => update({ access_concentrator: e.target.value })}
-              placeholder="vyos-ac"
+              placeholder={t("examplePlaceholder", { example: "vyos-ac" })}
             />
           </div>
           <MultiValueInput
+            id="pppoe-service-names"
             label={t("general.serviceNames")}
             values={draft.service_names}
-            placeholder="internet"
-            onChange={(service_names) => update({ service_names })}
+            placeholder={t("examplePlaceholder", { example: "internet" })}
+            onChange={editList((service_names: string[]) => update({ service_names }))}
+            draft={serviceNameDraft}
+            onDraftChange={editList(setServiceNameDraft)}
+            disabled={loading}
           />
 
           <h4 className="text-sm font-medium">{t("general.addressing")}</h4>
@@ -131,20 +165,28 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
               id="pppoe-gateway"
               value={draft.gateway_address}
               onChange={(e) => update({ gateway_address: e.target.value })}
-              placeholder="10.0.0.1"
+              placeholder={t("examplePlaceholder", { example: "10.0.0.1" })}
             />
           </div>
           <MultiValueInput
+            id="pppoe-name-servers"
             label={t("general.nameServers")}
             values={draft.name_servers}
-            placeholder="8.8.8.8"
-            onChange={(name_servers) => update({ name_servers })}
+            placeholder={t("examplePlaceholder", { example: "8.8.8.8" })}
+            onChange={editList((name_servers: string[]) => update({ name_servers }))}
+            draft={nameServerDraft}
+            onDraftChange={editList(setNameServerDraft)}
+            disabled={loading}
           />
           <MultiValueInput
+            id="pppoe-wins-servers"
             label={t("general.winsServers")}
             values={draft.wins_servers}
-            placeholder="192.168.1.10"
-            onChange={(wins_servers) => update({ wins_servers })}
+            placeholder={t("examplePlaceholder", { example: "192.168.1.10" })}
+            onChange={editList((wins_servers: string[]) => update({ wins_servers }))}
+            draft={winsServerDraft}
+            onDraftChange={editList(setWinsServerDraft)}
+            disabled={loading}
           />
 
           <h4 className="text-sm font-medium">{t("general.poolsSession")}</h4>
@@ -156,6 +198,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
                 value={draft.default_pool}
                 names={config.client_ip_pools.map((pool) => pool.name)}
                 onValueChange={(default_pool) => update({ default_pool })}
+                disabled={loading}
               />
             </div>
             <div className="space-y-2">
@@ -165,6 +208,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
                 value={draft.default_ipv6_pool}
                 names={config.client_ipv6_pools.map((pool) => pool.name)}
                 onValueChange={(default_ipv6_pool) => update({ default_ipv6_pool })}
+                disabled={loading}
               />
             </div>
           </div>
@@ -173,37 +217,28 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             <NamedListSelect
               id="pppoe-session-control"
               value={draft.session_control}
-              names={values?.session_control_modes || []}
+              names={values.session_control_modes}
               labels={sessionLabels}
               onValueChange={(session_control) => update({ session_control })}
               noneLabel={tc("default")}
+              disabled={loading}
             />
           </div>
           <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-mtu">MTU</Label>
-              <Input
-                id="pppoe-mtu"
-                type="number"
-                min={PPPOE_RANGES.mtu.min}
-                max={PPPOE_RANGES.mtu.max}
-                value={draft.mtu}
-                onChange={(e) => update({ mtu: e.target.value })}
-                placeholder={`${PPPOE_RANGES.mtu.min}-${PPPOE_RANGES.mtu.max}`}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-max-sessions">{t("general.maxSessions")}</Label>
-              <Input
-                id="pppoe-max-sessions"
-                type="number"
-                min={range.min}
-                max={range.max}
-                value={draft.max_concurrent_sessions}
-                onChange={(e) => update({ max_concurrent_sessions: e.target.value })}
-                placeholder={`${range.min}-${range.max}`}
-              />
-            </div>
+            <NumberField
+              id="pppoe-mtu"
+              label={t("general.mtu")}
+              value={draft.mtu}
+              onChange={(mtu) => update({ mtu })}
+              range={capabilities.ranges.mtu}
+            />
+            <NumberField
+              id="pppoe-max-sessions"
+              label={t("general.maxSessions")}
+              value={draft.max_concurrent_sessions}
+              onChange={(max_concurrent_sessions) => update({ max_concurrent_sessions })}
+              range={capabilities.ranges.max_concurrent_sessions}
+            />
             <div className="space-y-2">
               <Label htmlFor="pppoe-thread-count">{t("general.threadCount")}</Label>
               <Input
@@ -211,7 +246,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
                 list="pppoe-thread-count-keywords"
                 value={draft.thread_count}
                 onChange={(e) => update({ thread_count: e.target.value })}
-                placeholder={`${PPPOE_RANGES.threadCount.min}-${PPPOE_RANGES.threadCount.max}`}
+                placeholder={tc("rangePlaceholder", { ...capabilities.ranges.thread_count })}
               />
               <datalist id="pppoe-thread-count-keywords">
                 {threadKeywords.map((keyword) => <option key={keyword} value={keyword} />)}
@@ -238,14 +273,9 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
               <Label htmlFor="accept-blank" className="cursor-pointer">{t("general.acceptBlankService")}</Label>
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

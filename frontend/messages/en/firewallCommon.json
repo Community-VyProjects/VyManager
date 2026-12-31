@@ -1,13 +1,10 @@
 {
-  "reorderBanner": {
-    "title": "Reorder Pending",
-    "count": "{count, plural, one {# rule will be reordered} other {# rules will be reordered}}",
-    "saveOrder": "Save Order"
-  },
   "separatorBar": {
-    "drag": "Drag separator",
-    "edit": "Edit separator",
-    "delete": "Delete separator"
+    "drag": "Drag separator {label}",
+    "edit": "Edit separator {label}",
+    "delete": "Delete separator {label}",
+    "roleDescription": "sortable separator",
+    "name": "separator {label}"
   },
   "separatorInsert": {
     "ariaLabel": "Insert separator here",
@@ -15,7 +12,6 @@
   },
   "separatorModal": {
     "editTitle": "Edit Separator",
-    "addTitle": "Add Separator",
     "description": "Separators are visual section labels for the <highlight>{chain} </highlight> chain. They are stored in VyManager and don't change the router config.",
     "dragHint": "Drag the bar to move it between rules.",
     "label": "Label",
@@ -42,7 +38,14 @@
     "placeholderOne": "Select country...",
     "selected": "{count, plural, one {# country selected} other {# countries selected}}",
     "searchPlaceholder": "Search countries...",
-    "noResults": "No countries found",
-    "remove": "Remove {country}"
+    "noResults": "No countries found"
+  },
+  "separators": {
+    "loadFailed": "Failed to load the separators",
+    "moveFailed": "Failed to move the separator",
+    "renumberFailed": "The rules were saved, but the separators could not be moved with them: {error}",
+    "deleteTitle": "Delete Separator",
+    "deleteQuestion": "Delete the separator {label}?",
+    "deleteFailed": "Failed to delete the separator"
   }
 }

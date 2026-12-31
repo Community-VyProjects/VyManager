@@ -3,6 +3,8 @@
 import React, { createContext, useContext, useState } from "react";
 
 interface UnifiedViewData {
+  /** Counts the openings: the view of another entry is mounted anew, with nothing read for the last one. */
+  opening: number;
   type: string;
   data: unknown;
 }
@@ -19,7 +21,7 @@ export function UnifiedViewProvider({ children }: { children: React.ReactNode })
   const [unifiedViewData, setUnifiedViewData] = useState<UnifiedViewData | null>(null);
 
   const openUnifiedView = (type: string, data: unknown) => {
-    setUnifiedViewData({ type, data });
+    setUnifiedViewData((last) => ({ opening: (last?.opening ?? 0) + 1, type, data }));
   };
 
   const closeUnifiedView = () => {

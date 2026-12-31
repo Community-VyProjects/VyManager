@@ -9,9 +9,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -21,12 +22,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { Loader2, AlertCircle } from "lucide-react";
-import type { IsisDefaultInfoEntry } from "@/lib/api/isis";
-import type { ApiError } from "@/lib/types/api";
+import { Loader2 } from "lucide-react";
+import type { IsisDefaultInfoEntry, IsisRanges } from "@/lib/api/isis";
+import { caughtMessage } from "@/lib/api-error";
 import {
   ISIS_FAMILIES,
-  ISIS_ROUTE_METRIC,
   isisDefaultInfoForm,
   isisDefaultInfoFreeLevels,
   isisDefaultInfoProblem,
@@ -36,6 +36,7 @@ import {
 } from "@/lib/api/isis-save-ops";
 import { useIsisProblemText } from "./useIsisProblemText";
 import { useTranslations } from "next-intl";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface IsisDefaultInfoModalProps {
   open: boolean;
@@ -45,6 +46,8 @@ interface IsisDefaultInfoModalProps {
   existing: { family: IsisFamily; entry: IsisDefaultInfoEntry } | null;
   entries: Record<IsisFamily, IsisDefaultInfoEntry[]>;
   routeMapNames: string[];
+  /** Numeric bounds, from capabilities. */
+  ranges: IsisRanges;
   /** Blocks the save while IS-IS is not configured (the Add button is hidden then too). */
   setupProblem: IsisProblem | null;
 }
@@ -57,6 +60,7 @@ export function IsisDefaultInfoModal({
   existing,
   entries,
   routeMapNames,
+  ranges,
   setupProblem,
 }: IsisDefaultInfoModalProps) {
   const t = useTranslations("isis");
@@ -72,7 +76,7 @@ export function IsisDefaultInfoModal({
 
   const handleSubmit = async () => {
     const original = existing?.entry ?? null;
-    const problem = setupProblem ?? isisDefaultInfoProblem(family, original, form, entries[family]);
+    const problem = setupProblem ?? isisDefaultInfoProblem(family, original, form, ranges, entries[family]);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -83,7 +87,7 @@ export function IsisDefaultInfoModal({
       await onSubmit(family, original, form);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("defaultInfoModal.saveFailed"));
+      setError(caughtMessage(err, t("defaultInfoModal.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -91,73 +95,67 @@ export function IsisDefaultInfoModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("defaultInfoModal.titleEdit") : t("defaultInfoModal.title")}</DialogTitle>
           <DialogDescription>{t("defaultInfoModal.description")}</DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <div className="flex items-start gap-2 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-            <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
-
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="isis-di-family">{t("fields.addressFamily")}</Label>
-            <Select value={family} disabled={isEdit} onValueChange={(v) => { setFamily(v as IsisFamily); setForm({ ...form, level: "" }); }}>
-              <SelectTrigger id="isis-di-family">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ISIS_FAMILIES.map((f) => (
-                  <SelectItem key={f} value={f}>{f}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="isis-di-level">{t("fields.isisLevel")}</Label>
-            <Select value={form.level} disabled={isEdit} onValueChange={(v) => setForm({ ...form, level: v })}>
-              <SelectTrigger id="isis-di-level">
-                <SelectValue placeholder={t("fields.selectLevel")} />
-              </SelectTrigger>
-              <SelectContent>
-                {levelOptions.map((l) => (
-                  <SelectItem key={l} value={l}>{l}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="isis-di-always" checked={form.always} onCheckedChange={(v) => setForm({ ...form, always: v === true })} />
-            <Label htmlFor="isis-di-always">{t("fields.always")}</Label>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="isis-di-metric">{t("fields.metricOptional")}</Label>
-            <Input
+        <fieldset disabled={saving} className="min-w-0">
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="isis-di-family">{t("fields.addressFamily")}</Label>
+              <Select value={family} disabled={isEdit || saving} onValueChange={(v) => { setFamily(v as IsisFamily); setForm({ ...form, level: "" }); }}>
+                <SelectTrigger id="isis-di-family">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ISIS_FAMILIES.map((f) => (
+                    <SelectItem key={f} value={f}>{f}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="isis-di-level">{t("fields.isisLevel")}</Label>
+              <Select value={form.level} disabled={isEdit || saving} onValueChange={(v) => setForm({ ...form, level: v })}>
+                <SelectTrigger id="isis-di-level">
+                  <SelectValue placeholder={t("fields.selectLevel")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {levelOptions.map((l) => (
+                    <SelectItem key={l} value={l}>{l}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox id="isis-di-always" checked={form.always} onCheckedChange={(v) => setForm({ ...form, always: v === true })} />
+              <Label htmlFor="isis-di-always">{t("fields.always")}</Label>
+            </div>
+            <NumberField
               id="isis-di-metric"
-              type="number"
+              label={t("fields.metric")}
+              optional
               value={form.metric}
-              onChange={(e) => setForm({ ...form, metric: e.target.value })}
+              onChange={(v) => setForm({ ...form, metric: v })}
+              range={ranges.route_metric}
               placeholder={tc("default")}
-              min={ISIS_ROUTE_METRIC.min}
-              max={ISIS_ROUTE_METRIC.max}
             />
+            <div className="space-y-2">
+              <Label htmlFor="isis-di-route-map"><OptionalText label={t("fields.routeMap")} /></Label>
+              <NamedListSelect
+                id="isis-di-route-map"
+                value={form.route_map}
+                names={routeMapNames}
+                disabled={saving}
+                onValueChange={(v) => setForm({ ...form, route_map: v })}
+              />
+            </div>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="isis-di-route-map">{t("fields.routeMapOptional")}</Label>
-            <NamedListSelect
-              id="isis-di-route-map"
-              value={form.route_map}
-              names={routeMapNames}
-              onValueChange={(v) => setForm({ ...form, route_map: v })}
-            />
-          </div>
-        </div>
+        </fieldset>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={saving}>

@@ -5,7 +5,9 @@
 ``zabbix-agent authentication`` and ``vrf``.
 """
 
-from typing import List
+from typing import Dict, List
+
+from vyos_builders.value_checks import choice
 
 from ..service_monitoring import (
     NETWORK_EVENT,
@@ -20,6 +22,18 @@ FRR_EXPORTER = PROMETHEUS + ["frr-exporter"]
 FRR_COLLECTOR = FRR_EXPORTER + ["collector"]
 FRR_BGP = FRR_COLLECTOR + ["bgp"]
 BLACKBOX = PROMETHEUS + ["blackbox-exporter"]
+
+# Bounds of the 1.5-only leaves from the lab val_help and validators.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "node_exporter_port": {"min": 1, "max": 65535},
+    "frr_exporter_port": {"min": 1, "max": 65535},
+    "frr_exporter_ospf_instance": {"min": 1, "max": 65535},
+    "blackbox_exporter_port": {"min": 1, "max": 65535},
+    # Seconds, for the ICMP and the DNS modules.
+    "blackbox_module_timeout": {"min": 1, "max": 60},
+    # The validator takes 1; val_help starts at 100.
+    "network_event_queue_size": {"min": 1, "max": 2147483647},
+}
 
 
 class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
@@ -55,12 +69,8 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
     # frr-exporter collector bgp peer-description: allowed "json plain-text".
     _FRR_PEER_DESCRIPTIONS = ("json", "plain-text")
 
-    @staticmethod
-    def _member(value: str, allowed: List[str], what: str) -> str:
-        """value when it is one of the lab's allowed values, else ValueError (a 400)."""
-        if value not in allowed:
-            raise ValueError(f"Unknown {what}: {value}")
-        return value
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def zabbix_auth_modes(self) -> List[str]:
         return list(self._AUTH_MODES)
@@ -138,11 +148,11 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
     # ========================================================================
 
     def get_prometheus_delete(self) -> List[str]:
-        return PROMETHEUS
+        return list(PROMETHEUS)
 
     # Node exporter
     def get_prometheus_node_exporter(self) -> List[str]:
-        return NODE_EXPORTER
+        return list(NODE_EXPORTER)
 
     def get_prometheus_node_exporter_port(self, port: str) -> List[str]:
         return NODE_EXPORTER + ["port", port]
@@ -167,7 +177,7 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
 
     # FRR exporter
     def get_prometheus_frr_exporter(self) -> List[str]:
-        return FRR_EXPORTER
+        return list(FRR_EXPORTER)
 
     def get_prometheus_frr_exporter_port(self, port: str) -> List[str]:
         return FRR_EXPORTER + ["port", port]
@@ -188,15 +198,15 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
         return FRR_EXPORTER + ["vrf"]
 
     def get_prometheus_frr_exporter_collector(self, collector: str) -> List[str]:
-        return FRR_COLLECTOR + [self._member(collector, self.frr_exporter_collectors(), "frr-exporter collector")]
+        return FRR_COLLECTOR + [choice("frr-exporter collector", collector, tuple(self.frr_exporter_collectors()))]
 
     def get_prometheus_frr_exporter_bgp_option(self, option: str) -> List[str]:
-        return FRR_BGP + [self._member(option, self.frr_exporter_bgp_options(), "frr-exporter bgp option")]
+        return FRR_BGP + [choice("frr-exporter bgp option", option, tuple(self.frr_exporter_bgp_options()))]
 
     def get_prometheus_frr_exporter_bgp_peer_description(self, value: str) -> List[str]:
         return FRR_BGP + [
             "peer-description",
-            self._member(value, self.frr_exporter_peer_description_values(), "frr-exporter peer-description"),
+            choice("frr-exporter peer-description", value, tuple(self.frr_exporter_peer_description_values())),
         ]
 
     def get_prometheus_frr_exporter_bgp_peer_description_delete(self) -> List[str]:
@@ -210,7 +220,7 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
 
     # Blackbox exporter
     def get_prometheus_blackbox_exporter(self) -> List[str]:
-        return BLACKBOX
+        return list(BLACKBOX)
 
     def get_prometheus_blackbox_exporter_port(self, port: str) -> List[str]:
         return BLACKBOX + ["port", port]
@@ -266,7 +276,7 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
     # ========================================================================
 
     def get_network_event(self) -> List[str]:
-        return NETWORK_EVENT
+        return list(NETWORK_EVENT)
 
     def get_network_event_log_level(self, level: str) -> List[str]:
         return NETWORK_EVENT + ["log-level", level]

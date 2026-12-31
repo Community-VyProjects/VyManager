@@ -1,17 +1,26 @@
 """Batch getattr dispatch must go through resolve_batch_method."""
 
+import importlib
+import inspect
+import pkgutil
 import re
 
 import pytest
 from fastapi import HTTPException
 
+import vyos_builders
+
 from batch_dispatch import (
     INTERNAL_BUILDER_METHODS,
     call_comma_batch_op,
     call_item_batch_op,
+    internal_builder_methods,
     resolve_batch_method,
 )
+from vyos_builders.base import BatchBuilder
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
+from vyos_builders.value_checks import choice, number, supported
+from tests.kept_separator_detail import kept_separator_detail
 
 
 def test_rejects_plumbing_names():
@@ -46,10 +55,31 @@ def test_allows_real_builder_method():
     assert "add_set" in INTERNAL_BUILDER_METHODS
 
 
-class _CommaBuilder:
+def _builder_classes():
+    """Every class defined in a module under ``vyos_builders``."""
+    found = set()
+    for info in pkgutil.walk_packages(vyos_builders.__path__, "vyos_builders."):
+        module = importlib.import_module(info.name)
+        found |= {cls for _, cls in inspect.getmembers(module, inspect.isclass) if cls.__module__ == info.name}
+    return found
+
+
+def test_a_builder_names_only_internal_methods_of_its_own():
+    """``_INTERNAL_BUILDER_METHODS`` adds to the shared denylist; repeating a shared name does nothing."""
+    declaring = [cls for cls in _builder_classes() if "_INTERNAL_BUILDER_METHODS" in vars(cls)]
+    assert declaring
+    for cls in declaring:
+        own = cls._INTERNAL_BUILDER_METHODS
+        assert own and not own & INTERNAL_BUILDER_METHODS, cls.__name__
+        assert all(callable(getattr(cls, name, None)) and not name.startswith("_") for name in own), cls.__name__
+        assert internal_builder_methods(cls) == INTERNAL_BUILDER_METHODS | own
+
+
+class _CommaBuilder(BatchBuilder):
     """Records the calls call_comma_batch_op makes."""
 
     def __init__(self):
+        super().__init__("1.5")
         self.calls = []
 
     def delete_all(self):
@@ -60,6 +90,9 @@ class _CommaBuilder:
 
     def set_pair(self, name, value):
         self.calls.append(("set_pair", name, value))
+
+    def set_packed(self, name, value=None):
+        self.calls.append(("set_packed", name, value))
 
 
 class _ItemBuilder:
@@ -258,17 +291,91 @@ def test_comma_op_name_pattern_matches_the_whole_first_argument():
         ("set_pair", "eth0", "x,y"),
         ("delete_all",),
     ]
-    for op, value in (
-        ("delete_one", "eth0,x"),
-        ("delete_one", "eth0\n"),
-        ("set_pair", "ETH0,x"),
-        ("set_pair", " eth0,x"),
+    for op, value, extra in (
+        ("delete_one", "eth0,x", True),
+        ("delete_one", "eth0\n", False),
+        ("set_pair", "ETH0,x", False),
+        ("set_pair", " eth0,x", False),
+        # The name is a part of its own here: the comma in the value is not why it is refused.
+        ("set_pair", "ETH0,x,y", False),
     ):
-        with pytest.raises(HTTPException) as ei:
+        with pytest.raises(ValueError) as error:
             call_comma_batch_op(builder, op, value, name_pattern=pattern)
-        assert ei.value.status_code == 400
-        assert ei.value.detail == f"Invalid name in operation '{op}'."
-    assert len(builder.calls) == 3
+        refusal = f"Invalid name in operation '{op}'."
+        assert str(error.value) == (kept_separator_detail(op, 1, refusal) if extra else refusal)
+    # The one-value op was tried once more without the extra part.
+    assert builder.calls[3:] == [("delete_one", "eth0")]
+
+
+class _RefusingBuilder(BatchBuilder):
+    """Refuses a protocol or a metric like the routing builders do."""
+
+    def __init__(self):
+        super().__init__("1.5")
+        self.add_set(["earlier"])
+
+    def set_metric(self, protocol, metric):
+        choice("protocol", protocol, ("bgp", "ospf"))
+        return self.add_set(["redistribute", protocol, "metric", number("metric", metric, {"min": 1, "max": 16})])
+
+    def delete_metric(self, protocol):
+        return self.add_delete(["redistribute", supported("redistribute", protocol, ("bgp", "ospf")), "metric"])
+
+    def delete_gated(self, protocol):
+        raise ValueError("gated is not supported on this device")
+
+    def set_packed(self, name, value=None):
+        return self.set_metric(name, value)
+
+
+METRIC = "metric must be a number from 1 to 16"
+PROTOCOL = "protocol must be one of: bgp, ospf"
+
+
+@pytest.mark.parametrize("op, value, refusal, count", [
+    ("delete_metric", "rip", "redistribute rip is not supported on this device", None),
+    ("delete_metric", "bgp,10", "redistribute bgp,10 is not supported on this device", 1),
+    ("delete_metric", "bgp,", "redistribute bgp, is not supported on this device", 1),
+    ("delete_metric", ",bgp", "redistribute ,bgp is not supported on this device", 1),
+    ("set_metric", "bgp,17", METRIC, None),
+    ("set_metric", "bgp,10,20", METRIC, 2),
+    # Refused without the extra part as well: the metric, another argument, the op itself.
+    ("set_metric", "bgp,17,20", METRIC, None),
+    ("set_metric", "rip,10,20", PROTOCOL, None),
+    # The last value starts with the comma, or is nothing else.
+    ("set_metric", "bgp,,10", METRIC, 2),
+    ("set_metric", "rip,,10", PROTOCOL, None),
+    ("set_metric", "bgp,,", METRIC, None),
+    ("set_metric", "rip,,", PROTOCOL, None),
+    ("delete_gated", "bgp,10", "gated is not supported on this device", None),
+    # A defaulted parameter: the method counts its values itself.
+    ("set_packed", "bgp,10,20", METRIC, None),
+])
+def test_comma_op_refused_for_an_extra_part_names_the_value_count(op, value, refusal, count):
+    builder = _RefusingBuilder()
+    with pytest.raises(ValueError) as error:
+        call_comma_batch_op(builder, op, value)
+    assert str(error.value) == (kept_separator_detail(op, count, refusal) if count else refusal)
+    # Nothing of the op is queued, the try without the extra part included.
+    assert builder.get_operations() == [{"op": "set", "path": ["earlier"]}]
+
+
+@pytest.mark.parametrize("item, value, separator, refusal, extra", [
+    ("bgp", "17", "|", METRIC, False),
+    ("bgp", "10|20", "|", METRIC, True),
+    ("bgp", "10,20", ",", METRIC, True),
+    ("bgp", "10,20", "|", METRIC, False),
+    # The item is refused, not the value.
+    ("rip", "10|20", "|", PROTOCOL, False),
+    # IPv6 and MAC addresses are full of colons, so one says nothing about the count.
+    ("bgp", "10:20", ":", METRIC, False),
+])
+def test_item_op_refused_for_an_extra_part_names_the_value_count(item, value, separator, refusal, extra):
+    builder = _RefusingBuilder()
+    with pytest.raises(ValueError) as error:
+        call_item_batch_op(builder, "set_metric", item, value, separator=separator)
+    assert str(error.value) == (kept_separator_detail("set_metric", 1, refusal, separator) if extra else refusal)
+    assert builder.get_operations() == [{"op": "set", "path": ["earlier"]}]
 
 
 def test_comma_op_zero_arg_with_a_value_is_400():
@@ -294,6 +401,32 @@ def test_comma_op_bad_input_is_400(op, value, detail):
     builder = _CommaBuilder()
     with pytest.raises(HTTPException) as ei:
         call_comma_batch_op(builder, op, value)
+    assert ei.value.status_code == 400
+    assert ei.value.detail == detail
+    assert builder.calls == []
+
+
+def test_comma_op_optional_trailing_param_may_be_left_out():
+    """A defaulted parameter (a packed VRF op's value) is optional; a comma inside it is kept."""
+    builder = _CommaBuilder()
+    call_comma_batch_op(builder, "set_packed", "T-V")
+    call_comma_batch_op(builder, "set_packed", "T-V,a,b")
+    assert builder.calls == [
+        ("set_packed", "T-V", None),
+        ("set_packed", "T-V", "a,b"),
+    ]
+
+
+@pytest.mark.parametrize("value, detail", [
+    (None, "Operation set_packed requires a value"),
+    ("", "Operation set_packed requires a value"),
+    ("T-V,", "Operation set_packed requires 1 values"),
+    (",x", "Operation set_packed requires 1 values"),
+])
+def test_comma_op_optional_trailing_param_bad_input_is_400(value, detail):
+    builder = _CommaBuilder()
+    with pytest.raises(HTTPException) as ei:
+        call_comma_batch_op(builder, "set_packed", value)
     assert ei.value.status_code == 400
     assert ei.value.detail == detail
     assert builder.calls == []

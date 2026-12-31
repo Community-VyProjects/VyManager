@@ -4,70 +4,48 @@
 // the feature's raw_config used to read the current value. The generic
 // SchemaEditor renders these and emits the right batch operations.
 
-export type FieldType = "text" | "number" | "select" | "toggle" | "list";
+import type { VrfDhcpValues } from "@/lib/api/vrf";
+import type { SchemaField, SchemaFieldKind, SchemaSection } from "@/lib/api/vrf-schema-save-ops";
 
-export interface SelectOption {
-  value: string;
-  label: string;
-}
-
-export interface FieldSpec {
-  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_isis_net". */
-  op: string;
-  /** Override the delete op (when set/delete don't share a base, e.g. shared deletes). */
-  delOp?: string;
+/** A field with its control. `K` is the service's range keys: a `number` field names the one that bounds it. */
+export type FieldSpec<K extends string> = SchemaField<K> & {
   /** Display label. */
   label: string;
-  type: FieldType;
-  /** Keys into the feature raw_config to read the current value/presence. */
-  path: string[];
-  /** Fixed args inserted after the context and before the value (e.g. ["level-1"]). */
-  args?: string[];
-  /** For `list` fields: the delete op clears the whole leaf (no per-value delete), so save = clear + re-add. */
-  listClearAll?: boolean;
-  /** Options for `select`. */
-  options?: SelectOption[];
-  placeholder?: string;
-  help?: string;
-  /** Capability flag (capabilities.features[capability].supported) gating the field. */
-  capability?: string;
-  /** Only render this field when the current entity id is one of these values. */
-  entityIds?: string[];
-  /** The value is a router interface name: `text` renders a picker, `list` a multi-picker. */
+  /** The served value list a `select` offers; the items are the CLI values. */
+  valuesKey?: keyof VrfDhcpValues;
+  /** The value of a `text` field is a router interface name: it renders a picker. */
   interface?: boolean;
-}
+  /** The value of a `text` field names a client class of the same DHCP server: it renders a picker. */
+  clientClass?: boolean;
+  /** The value of a `text` field names a PKI object of this list: it renders a picker. */
+  pki?: "cas" | "storedCertificates";
+};
 
-export interface SectionSpec {
+/** What a field holds, with the served list of a `select`. */
+export type FieldKind<K extends string> = SchemaFieldKind<K> & Pick<FieldSpec<K>, "valuesKey">;
+
+export interface SectionSpec<K extends string> extends SchemaSection<K> {
   title: string;
-  description?: string;
-  fields: FieldSpec[];
+  fields: FieldSpec<K>[];
 }
 
 /**
- * A named, repeatable entity (BGP neighbor, OSPF area, DHCP subnet, …).
- * Entities may nest a single child group (e.g. neighbor → address-family).
+ * A named, repeatable entity (DHCP subnet, DHCPv6 shared network, …).
+ * Entities may nest child groups (e.g. subnet → range).
  */
-export interface EntityGroupSpec {
-  /** Singular label, e.g. "Neighbor". */
+export interface EntityGroupSpec<K extends string> {
+  /** Singular label, e.g. "Subnet". */
   label: string;
-  /** Optional plural display label for irregular plurals. */
-  pluralLabel?: string;
-  /** Key (or nested key path) into the parent raw_config holding the entity map, e.g. "neighbor" or ["authentication","md5","key-id"]. */
+  /** Key (or nested key path) into the parent raw_config holding the entity map, e.g. "subnet" or ["prefix-delegation","prefix"]. */
   rawKey: string | string[];
   /** Base op for creating/deleting an entity: set_<createOp> / delete_<createOp>. */
   createOp: string;
+  /** The whole op that deletes the last entity, where the device refuses the empty node its own delete would leave. */
+  lastDeleteOp?: string;
   /** Per-entity flat fields. */
-  schema: SectionSpec[];
+  schema: SectionSpec<K>[];
   /** Placeholder for the new-entity id input. */
-  idPlaceholder?: string;
-  /** When entity ids come from a fixed enum (e.g. address-family). */
-  fixedIds?: SelectOption[];
-  /** Entity ids are router interface names; the add control is an interface picker. */
-  interfaceIds?: boolean;
-  /** Fixed args that address this group (e.g. ["ipv4"] for redistribute IPv4), inserted before the entity id. */
-  args?: string[];
-  /** Optional nested entity groups (e.g. area → range + virtual-link). */
-  children?: EntityGroupSpec[];
-  /** Capability gate for the whole group. */
-  capability?: string;
+  idPlaceholder: string;
+  /** Optional nested entity groups (e.g. subnet → range + static-mapping). */
+  children?: EntityGroupSpec<K>[];
 }

@@ -18,12 +18,14 @@ import asyncpg
 import uuid
 
 from fastapi_permissions import (
+    require_instance,
     require_permission,
     has_permission,
     PermissionLevel,
 )
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup
+from record_name import RecordName
 import logging
 
 logger = logging.getLogger(__name__)
@@ -68,7 +70,7 @@ class SeparatorUpsert(BaseModel):
     family: str = Field(..., description="ipv4 | ipv6 | bridge")
     chain: str = Field(..., min_length=1)
     position: int = Field(..., ge=0)
-    label: str = Field(..., min_length=1, max_length=200)
+    label: RecordName = Field(..., max_length=200)
     color: str = Field(..., min_length=1, max_length=32)
 
 
@@ -86,13 +88,6 @@ class SeparatorListResponse(BaseModel):
 # ========================================================================
 # Helpers
 # ========================================================================
-
-
-def _require_instance(request: Request) -> str:
-    instance = getattr(request.state, "instance", None)
-    if not instance:
-        raise HTTPException(status_code=404, detail="No active instance")
-    return instance["id"]
 
 
 async def _fetch_separators(
@@ -130,7 +125,7 @@ async def list_separators(request: Request):
     """List all separators for the current instance."""
     await _require_separator_permission(request, PermissionLevel.READ)
     try:
-        instance_id = _require_instance(request)
+        instance_id = require_instance(request)["id"]
         async with request_scoped_conn(request) as conn:
             separators = await _fetch_separators(conn, instance_id)
         return SeparatorListResponse(separators=separators)
@@ -152,7 +147,7 @@ async def batch_separators(request: Request, body: SeparatorBatchRequest):
     atomically. Returns the full separator list for the instance afterwards."""
     await _require_separator_permission(request, PermissionLevel.WRITE)
     try:
-        instance_id = _require_instance(request)
+        instance_id = require_instance(request)["id"]
 
         for up in body.upserts:
             if up.family not in VALID_FAMILIES:

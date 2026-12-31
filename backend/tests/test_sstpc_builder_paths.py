@@ -7,6 +7,7 @@ Generated for issue #721; edit the tables directly if the mapper changes.
 import pytest
 
 from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
+from vyos_mappers.interfaces.sstpc import SstpcInterfaceMapper
 
 
 def _run(version, method, args, op, expected_path):
@@ -50,3 +51,17 @@ COMMON_CASES = [
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_sstpc_common_paths(method, args, op, expected_path, version):
     _run(version, method, args, op, expected_path)
+
+
+def test_ranges_match_the_lab_validators():
+    assert SstpcInterfaceMapper("1.4").ranges() == SstpcInterfaceMapper("1.5").ranges() == {
+        "port": {"min": 1, "max": 65535},
+        "default_route_distance": {"min": 1, "max": 255},
+        "mtu": {"min": 68, "max": 1500},
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    monkeypatch.setattr(SstpcInterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    assert SstpcInterfaceBuilderMixin(version=version).get_capabilities()["ranges"] == {"mtu": {"min": 7, "max": 9}}

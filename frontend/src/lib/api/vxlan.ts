@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { vxlanCreateOps, vxlanDeleteOps, vxlanUpdateOps, type VxlanForm } from "./vxlan-save-ops";
 
 // ============================================================================
@@ -97,11 +98,36 @@ export interface VxlanConfigResponse {
   total: number;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type VxlanRangeKey =
+  | "mtu"
+  | "vni"
+  | "vlan_id"
+  | "port"
+  | "parameters_ip_tos"
+  | "parameters_ip_ttl"
+  | "adjust_mss"
+  | "arp_cache_timeout"
+  | "base_reachable_time"
+  | "dup_addr_detect_transmits";
+
+export type VxlanRanges = Record<VxlanRangeKey, NumberRange>;
+
 export interface VxlanCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
-  instance_name?: string;
-  instance_id?: string;
+  /** Lab `allowed:` / `val_help` values of the enumerated leaves. */
+  values: {
+    source_validation: string[];
+    ipv6_accept_dad: string[];
+    parameters_ip_df: string[];
+    adjust_mss_keywords: string[];
+  };
+  /** Lab `node.def` defaults: the value the device uses while the leaf is unset. */
+  defaults: {
+    port: string;
+  };
+  ranges: VxlanRanges;
 }
 
 export interface VyOSResponse {
@@ -137,7 +163,7 @@ class VxlanService {
   }
 
   /**
-   * Commit one batch; a rejected commit throws its error as an ApiError. An
+   * Commit one batch; a rejected commit throws `rejectedCommit`, whose detail is the device's text. An
    * empty op list has nothing to send, so no POST is made.
    */
   async batchConfigure(
@@ -146,13 +172,10 @@ class VxlanService {
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/vxlan/batch", {
-      interface_name: interfaceName,
+      interface: interfaceName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
+    throwIfFailed(result);
     // The commit landed; a failed cache refresh must not report it as failed.
     // The page reloads the config after every save anyway.
     try {

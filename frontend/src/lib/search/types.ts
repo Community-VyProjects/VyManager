@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { SearchI18n } from "./i18n";
+import type { FeatureGroup } from "@/lib/api/user-management";
 
 /** Entity kinds for filtering and display — distinct from nav "page" sections */
 export type SearchEntityKind =
@@ -59,6 +60,11 @@ export interface SearchResult {
   data?: unknown;
   icon?: ComponentType<{ className?: string }>;
   starred?: boolean;
+  /**
+   * What opens the place it links to: read on one feature of each list (see openable). Not given for a hit
+   * of a config read with the permission of its own page.
+   */
+  openedBy?: readonly (readonly FeatureGroup[])[];
 }
 
 export interface SearchFilters {
@@ -77,12 +83,11 @@ export interface ScoredSearchResult extends SearchResult {
   score: number;
 }
 
-export interface SearchIndexerContext {
-  activeSession: boolean;
-}
+/** Whether the user may read a feature on the active router. */
+export type CanRead = (feature: FeatureGroup) => boolean;
 
 export interface SearchIndexer {
   id: string;
-  /** Fetches the config once and builds results in the UI language (see buildLocalized) */
-  index: (i18n: SearchI18n) => Promise<SearchResult[]>;
+  /** Fetches the config the user may read once and builds results in the UI language (see buildLocalized) */
+  index: (i18n: SearchI18n, canRead: CanRead) => Promise<SearchResult[]>;
 }

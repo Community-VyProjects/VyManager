@@ -6,49 +6,15 @@ import type {
   PimRangeKey,
   PimRpAddress,
 } from "./pim";
-import { isIpv4 } from "./ospfv3-save-ops";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv4Multicast } from "../validators/multicast-address";
+import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { withDraftValue } from "../multi-value-drafts";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
+import { flag, leaf, multi, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = PimBatchOperation;
-type Scalar = string | number | null | undefined;
-
-// ============================================================================
-// Normalizers. The save checks and the emit read values through these.
-// ============================================================================
-
-export function pimText(value: Scalar): string {
-  return value == null ? "" : String(value).trim();
-}
-
-export function pimValue(value: Scalar): string | null {
-  const text = pimText(value);
-  return text === "" ? null : text;
-}
-
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-export function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
-  const b = pimValue(before);
-  const a = pimValue(after);
-  if (a === b) return;
-  if (a === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, a) });
-  }
-}
-
-/** Set or delete a valueless leaf when the flag changed. */
-export function flag(ops: Op[], setOp: string, deleteOp: string, target: string | undefined,
-  before: boolean | null | undefined, after: boolean): void {
-  if (!!before === after) return;
-  const op = after ? setOp : deleteOp;
-  ops.push(target === undefined ? { op } : { op, value: target });
-}
 
 // ============================================================================
 // Save checks. Bounds come from the builder RANGES served in capabilities.
@@ -85,66 +51,44 @@ export type PimProblemKey =
   | "lastInterface"
   | "rpRequired";
 
-/** A keyed error under ``validation``; min and max fill a range message. */
-export interface PimProblem {
-  key: PimProblemKey;
-  min?: number;
-  max?: number;
-}
+/** A keyed error: a range key carries the bounds, any other is a ``validation`` message. */
+export type PimProblem = SaveIssue<PimProblemKey>;
 
-/** Values for a ``validation.*`` message; a range key always has min and max. */
-export function pimProblemArgs(problem: { min?: number; max?: number }): { min: string; max: string } {
-  return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
-}
-
-/** Served builder RANGES, keyed by the feature's range keys (PIM and PIMv6 share these helpers). */
-export type RangeCaps<K extends string> = { ranges?: Partial<Record<K, { min: number; max: number }>> } | null | undefined;
+/** Served builder RANGES, keyed by the feature's range keys (PIM, PIMv6, NHRP, OpenFabric and OSPFv3 share these helpers). */
+export type RangeCaps<K extends string> = { ranges?: Partial<Record<K, NumberRange>> } | null | undefined;
 
 type Caps = Pick<PimCapabilities, "ranges"> | null | undefined;
 
 export function pimRange<K extends string = PimRangeKey>(
   caps: RangeCaps<K>, key: NoInfer<K>,
-): { min: number; max: number } | null {
+): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
-/** A blank value passes; otherwise a plain decimal inside the served range (no parseInt). */
+/**
+ * A blank value passes; otherwise a plain decimal inside the served range (no parseInt). A key with
+ * no served range still takes a whole number only (NHRP serves some ranges on one version). The value
+ * is read through `wholeText`, the text `wholeLeaf` sends, so padding does not count as digits.
+ */
 export function rangeProblem<K extends string, P extends string>(
   caps: RangeCaps<K>, key: NoInfer<K>, problem: P, value: Scalar,
-): { key: P; min?: number; max?: number } | null {
-  const text = pimValue(value);
-  if (text === null) return null;
+): SaveIssue<P> | null {
   const range = pimRange<K>(caps, key);
-  const n = Number(text);
-  if (!/^\d{1,10}$/.test(text) || (range && (n < range.min || n > range.max))) {
-    return { key: problem, min: range?.min, max: range?.max };
-  }
-  return null;
-}
-
-/** The first problem that is set, in check order. */
-export function first<A extends (object | null)[]>(...problems: A): NonNullable<A[number]> | null {
-  return (problems.find((p) => p !== null) ?? null) as NonNullable<A[number]> | null;
+  if (inRange(wholeText(value), range ?? ANY_WHOLE)) return null;
+  return saveIssue(problem, { min: range?.min ?? "", max: range?.max ?? "" });
 }
 
 /** 224.0.0.0/24 is reserved: both labs reject an `igmp join` group inside it. */
 export function isReservedJoinGroup(value: string): boolean {
-  return isIpv4(value) && /^224\.0\.0\.\d+$/.test(value);
-}
-
-/** An IPv4 multicast group address (224.0.0.0/4). */
-export function isIpv4Multicast(value: string): boolean {
-  if (!isIpv4(value)) return false;
-  const octet = Number(value.split(".")[0]);
-  return octet >= 224 && octet <= 239;
+  return isIPv4Address(value) && /^224\.0\.0\.\d+$/.test(value);
 }
 
 /** An IPv4 multicast group range: a prefix with no host bits inside 224.0.0.0/4. */
 export function isIpv4MulticastPrefix(value: string): boolean {
   if (!isIPv4Prefix(value)) return false;
   const [address, length] = value.split("/");
-  return Number(length) >= 4 && isIpv4Multicast(address);
+  return Number(length) >= 4 && isIPv4Multicast(address);
 }
 
 // ============================================================================
@@ -168,20 +112,19 @@ export interface PimGlobalDraft {
 
 /** The draft the General tab starts from. */
 export function pimGlobalDraft(config: PimConfig): PimGlobalDraft {
-  const str = (v: Scalar) => pimText(v);
   return {
     ecmp: config.ecmp,
     ecmp_rebalance: config.ecmp_rebalance,
     no_v6_secondary: config.no_v6_secondary,
-    join_prune_interval: str(config.join_prune_interval),
-    keep_alive_timer: str(config.keep_alive_timer),
-    register_suppress_time: str(config.register_suppress_time),
-    packets: str(config.packets),
-    igmp_watermark_warning: str(config.igmp_watermark_warning),
-    register_accept_list_prefix_list: str(config.register_accept_list_prefix_list),
-    ssm_prefix_list: str(config.ssm_prefix_list),
+    join_prune_interval: text(config.join_prune_interval),
+    keep_alive_timer: text(config.keep_alive_timer),
+    register_suppress_time: text(config.register_suppress_time),
+    packets: text(config.packets),
+    igmp_watermark_warning: text(config.igmp_watermark_warning),
+    register_accept_list_prefix_list: text(config.register_accept_list_prefix_list),
+    ssm_prefix_list: text(config.ssm_prefix_list),
     spt_infinity_and_beyond: config.spt_switchover?.infinity_and_beyond ?? false,
-    spt_prefix_list: str(config.spt_switchover?.prefix_list),
+    spt_prefix_list: text(config.spt_switchover?.prefix_list),
   };
 }
 
@@ -190,7 +133,7 @@ function globalDraftSet(draft: PimGlobalDraft): boolean {
   return draft.ecmp || draft.no_v6_secondary || draft.spt_infinity_and_beyond || [
     draft.join_prune_interval, draft.keep_alive_timer, draft.register_suppress_time, draft.packets,
     draft.igmp_watermark_warning, draft.register_accept_list_prefix_list, draft.ssm_prefix_list,
-  ].some((v) => pimValue(v) !== null);
+  ].some((v) => textOrNull(v) !== null);
 }
 
 /**
@@ -198,7 +141,7 @@ function globalDraftSet(draft: PimGlobalDraft): boolean {
  * the commit ("PIM require defined interfaces!"), so a global setting needs one.
  */
 export function pimGlobalProblem(draft: PimGlobalDraft, caps: Caps, config?: PimConfig | null): PimProblem | null {
-  if (config && config.interfaces.length === 0 && globalDraftSet(draft)) return { key: "interfaceRequired" };
+  if (config && config.interfaces.length === 0 && globalDraftSet(draft)) return saveIssue("interfaceRequired");
   return first(
     rangeProblem(caps, "timer", "joinPruneRange", draft.join_prune_interval),
     rangeProblem(caps, "timer", "keepAliveRange", draft.keep_alive_timer),
@@ -215,28 +158,28 @@ export function pimGlobalOps(original: PimConfig, updated: PimGlobalDraft): Op[]
     ops.push({ op: "delete_ecmp" });
   } else if (updated.ecmp) {
     if (!original.ecmp) ops.push({ op: "set_ecmp" });
-    flag(ops, "set_ecmp_rebalance", "delete_ecmp_rebalance", undefined,
+    flag(ops, "set_ecmp_rebalance", "delete_ecmp_rebalance",
       original.ecmp && original.ecmp_rebalance, updated.ecmp_rebalance);
   }
-  flag(ops, "set_no_v6_secondary", "delete_no_v6_secondary", undefined, original.no_v6_secondary, updated.no_v6_secondary);
-  leaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
+  flag(ops, "set_no_v6_secondary", "delete_no_v6_secondary", original.no_v6_secondary, updated.no_v6_secondary);
+  wholeLeaf(ops, "set_join_prune_interval", "delete_join_prune_interval",
     original.join_prune_interval, updated.join_prune_interval);
-  leaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
-  leaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
+  wholeLeaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", original.keep_alive_timer, updated.keep_alive_timer);
+  wholeLeaf(ops, "set_register_suppress_time", "delete_register_suppress_time",
     original.register_suppress_time, updated.register_suppress_time);
-  leaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
-  leaf(ops, "set_igmp_watermark_warning", "delete_igmp_watermark_warning", undefined,
+  wholeLeaf(ops, "set_packets", "delete_packets", original.packets, updated.packets);
+  wholeLeaf(ops, "set_igmp_watermark_warning", "delete_igmp_watermark_warning",
     original.igmp_watermark_warning, updated.igmp_watermark_warning);
-  leaf(ops, "set_register_accept_list_prefix_list", "delete_register_accept_list_prefix_list", undefined,
+  leaf(ops, "set_register_accept_list_prefix_list", "delete_register_accept_list_prefix_list",
     original.register_accept_list_prefix_list, updated.register_accept_list_prefix_list);
-  leaf(ops, "set_ssm_prefix_list", "delete_ssm_prefix_list", undefined, original.ssm_prefix_list, updated.ssm_prefix_list);
+  leaf(ops, "set_ssm_prefix_list", "delete_ssm_prefix_list", original.ssm_prefix_list, updated.ssm_prefix_list);
   // infinity-and-beyond is the only child of spt-switchover, so turning it off deletes the node.
   const sptBefore = original.spt_switchover?.infinity_and_beyond ?? false;
   if (sptBefore && !updated.spt_infinity_and_beyond) {
     ops.push({ op: "delete_spt_switchover" });
   } else if (updated.spt_infinity_and_beyond) {
     if (!sptBefore) ops.push({ op: "set_spt_switchover_infinity" });
-    leaf(ops, "set_spt_switchover_infinity_prefix_list", "delete_spt_switchover_infinity_prefix_list", undefined,
+    leaf(ops, "set_spt_switchover_infinity_prefix_list", "delete_spt_switchover_infinity_prefix_list",
       sptBefore ? original.spt_switchover?.prefix_list : null, updated.spt_prefix_list);
   }
   return ops;
@@ -248,9 +191,9 @@ export function pimGlobalOps(original: PimConfig, updated: PimGlobalDraft): Op[]
 
 /** `rp keep-alive-timer` with no `rp address` fails the commit, so the timer needs an RP address. */
 export function pimRpTimerProblem(value: Scalar, caps: Caps, config?: PimConfig | null): PimProblem | null {
-  if (config && pimValue(value) !== null) {
-    if (config.interfaces.length === 0) return { key: "interfaceRequired" };
-    if ((config.rp?.addresses.length ?? 0) === 0) return { key: "rpRequired" };
+  if (config && textOrNull(value) !== null) {
+    if (config.interfaces.length === 0) return saveIssue("interfaceRequired");
+    if ((config.rp?.addresses.length ?? 0) === 0) return saveIssue("rpRequired");
   }
   return rangeProblem(caps, "timer", "rpKeepAliveRange", value);
 }
@@ -258,11 +201,11 @@ export function pimRpTimerProblem(value: Scalar, caps: Caps, config?: PimConfig 
 export function pimRpTimerOps(original: PimConfig, value: Scalar): Op[] {
   const ops: Op[] = [];
   // Clearing the timer of an `rp` node with no address would leave it empty; delete the node.
-  if (pimValue(value) === null && pimValue(original.rp?.keep_alive_timer) !== null
+  if (textOrNull(value) === null && textOrNull(original.rp?.keep_alive_timer) !== null
     && (original.rp?.addresses.length ?? 0) === 0) {
     return pimDeleteOps.rp();
   }
-  leaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
+  wholeLeaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", original.rp?.keep_alive_timer, value);
   return ops;
 }
 
@@ -296,16 +239,16 @@ export interface PimInterfaceDraft {
 function joinProblem(joins: PimIgmpJoin[]): PimProblem | null {
   const groups = new Set<string>();
   for (const join of joins) {
-    const group = pimText(join.group);
-    if (!isIpv4(group)) return { key: "joinGroupInvalid" };
-    if (isReservedJoinGroup(group)) return { key: "joinGroupReserved" };
-    if (groups.has(group)) return { key: "joinExists" };
+    const group = text(join.group);
+    if (!isIPv4Address(group)) return saveIssue("joinGroupInvalid");
+    if (isReservedJoinGroup(group)) return saveIssue("joinGroupReserved");
+    if (groups.has(group)) return saveIssue("joinExists");
     groups.add(group);
     const sources = new Set<string>();
     for (const raw of join.source_addresses) {
-      const source = pimText(raw);
-      if (!isIpv4(source)) return { key: "joinSourceInvalid" };
-      if (sources.has(source)) return { key: "joinSourceExists" };
+      const source = text(raw);
+      if (!isIPv4Address(source)) return saveIssue("joinSourceInvalid");
+      if (sources.has(source)) return saveIssue("joinSourceExists");
       sources.add(source);
     }
   }
@@ -318,11 +261,11 @@ export function pimInterfaceProblem(
   caps: Caps,
   configured: string[] = [],
 ): PimProblem | null {
-  const name = pimText(updated.name);
-  if (!name) return { key: "selectInterface" };
-  if (original === null && configured.map(pimText).includes(name)) return { key: "interfaceExists" };
-  const source = pimValue(updated.source_address);
-  if (source !== null && !isIpv4(source)) return { key: "sourceAddressInvalid" };
+  const name = text(updated.name);
+  if (!name) return saveIssue("selectInterface");
+  if (original === null && configured.map(text).includes(name)) return saveIssue("interfaceExists");
+  const source = textOrNull(updated.source_address);
+  if (source !== null && !isIPv4Address(source)) return saveIssue("sourceAddressInvalid");
   const igmp = updated.igmp;
   return first(
     rangeProblem(caps, "dr_priority", "drPriorityRange", updated.dr_priority),
@@ -335,32 +278,40 @@ export function pimInterfaceProblem(
 }
 
 /**
- * Fold a typed-but-not-added join group into the list. A blank draft leaves
- * the list as is; a bad or duplicate group returns the keyed problem instead.
+ * The joins for an edited list of join groups: a kept group keeps its source
+ * addresses, a new group starts with none, and a removed group is dropped.
  */
-export function pimJoinsWithDraft(joins: PimIgmpJoin[], draft: string): { joins: PimIgmpJoin[]; problem: PimProblem | null } {
-  const group = pimText(draft);
-  if (!group) return { joins, problem: null };
-  if (!isIpv4(group)) return { joins, problem: { key: "joinGroupInvalid" } };
-  if (isReservedJoinGroup(group)) return { joins, problem: { key: "joinGroupReserved" } };
-  if (joins.some((j) => pimText(j.group) === group)) return { joins, problem: { key: "joinExists" } };
-  return { joins: [...joins, { group, source_addresses: [] }], problem: null };
+export function pimJoinsForGroups(joins: PimIgmpJoin[], groups: string[]): PimIgmpJoin[] {
+  return groups.map((group) => joins.find((j) => j.group === group) ?? { group, source_addresses: [] });
 }
 
-/** Fold a typed-but-not-added source address into one join. */
-export function pimJoinSourcesWithDraft(join: PimIgmpJoin, draft: string): { join: PimIgmpJoin; problem: PimProblem | null } {
-  const source = pimText(draft);
-  if (!source) return { join, problem: null };
-  if (!isIpv4(source)) return { join, problem: { key: "joinSourceInvalid" } };
-  if (join.source_addresses.map(pimText).includes(source)) return { join, problem: { key: "joinSourceExists" } };
-  return { join: { ...join, source_addresses: [...join.source_addresses, source] }, problem: null };
+/**
+ * The joins as Save sends them: the edited join groups with the group still in the add box, and
+ * each group's sources with the source still in its add box (`sourceDraft(group)`). The save
+ * compares a group or a source as typed text, so the typed text is merged without a key.
+ */
+export function pimJoinsWithDrafts(
+  joins: PimIgmpJoin[],
+  groups: string[],
+  joinGroupDraft: string,
+  sourceDraft: (group: string) => string,
+): PimIgmpJoin[] {
+  return pimJoinsForGroups(joins, withDraftValue(groups, joinGroupDraft)).map((join) => ({
+    ...join,
+    source_addresses: withDraftValue(join.source_addresses, sourceDraft(join.group)),
+  }));
+}
+
+/** An RP address' groups with the group still in the add box. */
+export function pimRpGroupsWithDraft(groups: string[], groupDraft: string): string[] {
+  return withDraftValue(groups, groupDraft);
 }
 
 function joinMap(joins: PimIgmpJoin[] | undefined): Map<string, Set<string>> {
   const map = new Map<string, Set<string>>();
   for (const join of joins ?? []) {
-    const group = pimText(join.group);
-    if (group) map.set(group, new Set(join.source_addresses.map(pimText).filter(Boolean)));
+    const group = text(join.group);
+    if (group) map.set(group, new Set(texts(join.source_addresses)));
   }
   return map;
 }
@@ -373,12 +324,12 @@ function igmpOps(ops: Op[], name: string, before: PimIgmpDraft | null, after: Pi
   }
   if (!after) return;
   if (!before) ops.push({ op: "set_interface_igmp", value: name });
-  flag(ops, "set_interface_igmp_disable", "delete_interface_igmp_disable", name, before?.disabled, after.disabled);
-  leaf(ops, "set_interface_igmp_query_interval", "delete_interface_igmp_query_interval", name,
-    before?.query_interval, after.query_interval);
-  leaf(ops, "set_interface_igmp_query_max_response_time", "delete_interface_igmp_query_max_response_time", name,
-    before?.query_max_response_time, after.query_max_response_time);
-  leaf(ops, "set_interface_igmp_version", "delete_interface_igmp_version", name, before?.version, after.version);
+  flag(ops, "set_interface_igmp_disable", "delete_interface_igmp_disable", before?.disabled, after.disabled, name);
+  wholeLeaf(ops, "set_interface_igmp_query_interval", "delete_interface_igmp_query_interval",
+    before?.query_interval, after.query_interval, name);
+  wholeLeaf(ops, "set_interface_igmp_query_max_response_time", "delete_interface_igmp_query_max_response_time",
+    before?.query_max_response_time, after.query_max_response_time, name);
+  wholeLeaf(ops, "set_interface_igmp_version", "delete_interface_igmp_version", before?.version, after.version, name);
   // A join group is a tag: a kept group only diffs its source addresses.
   const old = joinMap(before?.joins);
   const next = joinMap(after.joins);
@@ -388,36 +339,32 @@ function igmpOps(ops: Op[], name: string, before: PimIgmpDraft | null, after: Pi
   for (const [group, sources] of next) {
     const kept = old.get(group);
     if (!kept) ops.push({ op: "set_interface_igmp_join", value: `${name},${group}` });
-    for (const source of kept ?? []) {
-      if (!sources.has(source)) ops.push({ op: "delete_interface_igmp_join_source", value: `${name},${group},${source}` });
-    }
-    for (const source of sources) {
-      if (!kept?.has(source)) ops.push({ op: "set_interface_igmp_join_source", value: `${name},${group},${source}` });
-    }
+    multi(ops, "set_interface_igmp_join_source", "delete_interface_igmp_join_source", kept, sources, { target: [name, group] });
   }
 }
 
 /** Ops for one interface; ``original`` is null on create. The interface node itself is never re-created. */
 export function pimInterfaceOps(original: PimInterfaceDraft | null, updated: PimInterfaceDraft): Op[] {
   const ops: Op[] = [];
-  const name = pimText(original?.name ?? updated.name);
+  const name = text(original?.name ?? updated.name);
   if (original === null) ops.push({ op: "set_interface", value: name });
   // BFD off drops its profile with it; the profile is only diffed while BFD stays on.
   if (original?.bfd && !updated.bfd) {
     ops.push({ op: "delete_interface_bfd", value: name });
   } else if (updated.bfd) {
     if (!original?.bfd) ops.push({ op: "set_interface_bfd", value: name });
-    leaf(ops, "set_interface_bfd_profile", "delete_interface_bfd_profile", name,
-      original?.bfd ? original.bfd_profile : null, updated.bfd_profile);
+    leaf(ops, "set_interface_bfd_profile", "delete_interface_bfd_profile",
+      original?.bfd ? original.bfd_profile : null, updated.bfd_profile, name);
   }
-  leaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
-  leaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
-  leaf(ops, "set_interface_source_address", "delete_interface_source_address", name,
-    original?.source_address, updated.source_address);
-  flag(ops, "set_interface_no_bsm", "delete_interface_no_bsm", name, original?.no_bsm, updated.no_bsm);
-  flag(ops, "set_interface_no_unicast_bsm", "delete_interface_no_unicast_bsm", name,
-    original?.no_unicast_bsm, updated.no_unicast_bsm);
-  flag(ops, "set_interface_passive", "delete_interface_passive", name, original?.passive, updated.passive);
+  wholeLeaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority",
+    original?.dr_priority, updated.dr_priority, name);
+  wholeLeaf(ops, "set_interface_hello", "delete_interface_hello", original?.hello, updated.hello, name);
+  leaf(ops, "set_interface_source_address", "delete_interface_source_address",
+    original?.source_address, updated.source_address, name);
+  flag(ops, "set_interface_no_bsm", "delete_interface_no_bsm", original?.no_bsm, updated.no_bsm, name);
+  flag(ops, "set_interface_no_unicast_bsm", "delete_interface_no_unicast_bsm",
+    original?.no_unicast_bsm, updated.no_unicast_bsm, name);
+  flag(ops, "set_interface_passive", "delete_interface_passive", original?.passive, updated.passive, name);
   igmpOps(ops, name, original?.igmp ?? null, updated.igmp);
   return ops;
 }
@@ -437,31 +384,22 @@ export function pimRpProblem(
   interfaces: string[] | null = null,
 ): PimProblem | null {
   // `protocols pim` with no interface fails the commit; an RP needs one first.
-  if (interfaces !== null && interfaces.length === 0) return { key: "interfaceRequired" };
-  const address = pimText(updated.address);
-  if (!isIpv4(address)) return { key: "rpAddressInvalid" };
-  if (original === null && others.some((rp) => pimText(rp.address) === address)) return { key: "rpAddressExists" };
-  const groups = updated.groups.map(pimText).filter(Boolean);
+  if (interfaces !== null && interfaces.length === 0) return saveIssue("interfaceRequired");
+  const address = text(updated.address);
+  if (!isIPv4Address(address)) return saveIssue("rpAddressInvalid");
+  if (original === null && others.some((rp) => text(rp.address) === address)) return saveIssue("rpAddressExists");
+  const groups = texts(updated.groups);
   // An RP needs a group. An edit may not remove the last one: the user deletes the RP instead.
-  if (groups.length === 0) return original === null ? { key: "groupRequired" } : { key: "groupLast" };
-  const used = new Set(others.filter((rp) => pimText(rp.address) !== address).flatMap((rp) => rp.groups.map(pimText)));
+  if (groups.length === 0) return original === null ? saveIssue("groupRequired") : saveIssue("groupLast");
+  const used = new Set(others.filter((rp) => text(rp.address) !== address).flatMap((rp) => rp.groups.map(text)));
   const seen = new Set<string>();
   for (const group of groups) {
-    if (!isIpv4MulticastPrefix(group)) return { key: "groupInvalid" };
-    if (seen.has(group)) return { key: "groupExists" };
-    if (used.has(group)) return { key: "groupUsed" };
+    if (!isIpv4MulticastPrefix(group)) return saveIssue("groupInvalid");
+    if (seen.has(group)) return saveIssue("groupExists");
+    if (used.has(group)) return saveIssue("groupUsed");
     seen.add(group);
   }
   return null;
-}
-
-/** Fold a typed-but-not-added group into the list, or return the keyed problem. */
-export function pimRpGroupsWithDraft(groups: string[], draft: string): { groups: string[]; problem: PimProblem | null } {
-  const group = pimText(draft);
-  if (!group) return { groups, problem: null };
-  if (!isIpv4MulticastPrefix(group)) return { groups, problem: { key: "groupInvalid" } };
-  if (groups.map(pimText).includes(group)) return { groups, problem: { key: "groupExists" } };
-  return { groups: [...groups, group], problem: null };
 }
 
 /**
@@ -470,7 +408,7 @@ export function pimRpGroupsWithDraft(groups: string[], draft: string): { groups:
  * `rp` node, which clears the timer with it.
  */
 export function pimRpDeleteOps(config: PimConfig | null | undefined, address: string): Op[] {
-  const others = (config?.rp?.addresses ?? []).filter((rp) => pimText(rp.address) !== pimText(address));
+  const others = (config?.rp?.addresses ?? []).filter((rp) => text(rp.address) !== text(address));
   return config && others.length === 0 ? pimDeleteOps.rp() : pimDeleteOps.rpAddress(address);
 }
 
@@ -482,17 +420,10 @@ export function pimRpDeleteOps(config: PimConfig | null | undefined, address: st
  */
 export function pimRpOps(original: PimRpAddress | null, updated: PimRpAddress): Op[] {
   const ops: Op[] = [];
-  const address = pimText(original?.address ?? updated.address);
-  if (original !== null && updated.groups.map(pimText).filter(Boolean).length === 0) return ops;
+  const address = text(original?.address ?? updated.address);
+  if (original !== null && texts(updated.groups).length === 0) return ops;
   if (original === null) ops.push({ op: "set_rp_address", value: address });
-  const before = new Set((original?.groups ?? []).map(pimText).filter(Boolean));
-  const after = new Set(updated.groups.map(pimText).filter(Boolean));
-  for (const group of before) {
-    if (!after.has(group)) ops.push({ op: "delete_rp_address_group", value: `${address},${group}` });
-  }
-  for (const group of after) {
-    if (!before.has(group)) ops.push({ op: "set_rp_address_group", value: `${address},${group}` });
-  }
+  multi(ops, "set_rp_address_group", "delete_rp_address_group", original?.groups, updated.groups, { target: address });
   return ops;
 }
 
@@ -511,18 +442,18 @@ export function pimHasOtherConfig(config: PimConfig): boolean {
  * delete removes all of `protocols pim`.
  */
 export function pimInterfaceDeleteProblem(config: PimConfig, name: string): PimProblem | null {
-  const others = config.interfaces.filter((i) => i.name !== pimText(name));
-  return others.length === 0 && pimHasOtherConfig(config) ? { key: "lastInterface" } : null;
+  const others = config.interfaces.filter((i) => i.name !== text(name));
+  return others.length === 0 && pimHasOtherConfig(config) ? saveIssue("lastInterface") : null;
 }
 
 export function pimInterfaceDeleteOps(config: PimConfig, name: string): Op[] {
-  const others = config.interfaces.filter((i) => i.name !== pimText(name));
+  const others = config.interfaces.filter((i) => i.name !== text(name));
   return others.length === 0 ? pimDeleteOps.all() : pimDeleteOps.interface(name);
 }
 
 export const pimDeleteOps = {
-  interface: (name: string): Op[] => [{ op: "delete_interface", value: pimText(name) }],
-  rpAddress: (address: string): Op[] => [{ op: "delete_rp_address", value: pimText(address) }],
+  interface: (name: string): Op[] => [{ op: "delete_interface", value: text(name) }],
+  rpAddress: (address: string): Op[] => [{ op: "delete_rp_address", value: text(address) }],
   rp: (): Op[] => [{ op: "delete_rp" }],
   all: (): Op[] => [{ op: "delete_pim" }],
 };

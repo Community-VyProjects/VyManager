@@ -7,7 +7,7 @@ passwords are secrets and load masked.
 
 from typing import Any, Dict, List, Optional
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET, mask_secret
 
 
 def _deep_get(d: Any, *keys):
@@ -53,9 +53,7 @@ def parse_authentication(raw: Any) -> Dict[str, Any]:
             md5_key_ids[str(key_id)] = MASKED_SECRET if has_key else ""
     return {
         "md5_key_ids": md5_key_ids,
-        "plaintext_password": (
-            MASKED_SECRET if auth_raw.get("plaintext-password") else None
-        ),
+        "plaintext_password": mask_secret(auth_raw.get("plaintext-password")),
         "null": "null" in auth_raw,
     }
 
@@ -74,11 +72,11 @@ def parse_access_lists(raw: Any) -> List[Dict[str, Any]]:
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Normalise full VyOS config into the GET /vyos/ospf/config payload."""
-    protocols = full_config.get("protocols", {})
-    if "ospf" not in protocols:
-        return {}
-    # An empty `protocols ospf {}` node still exists and can be deleted.
-    ospf_config = protocols["ospf"] or {}
+    protocols = full_config.get("protocols") or {}
+    # Key membership: an empty `protocols ospf {}` node still exists and can
+    # be deleted. An absent node returns the same shape, empty.
+    configured = "ospf" in protocols
+    ospf_config = protocols.get("ospf") or {}
 
     areas = parse_areas(ospf_config.get("area", {}))
     interfaces = parse_interfaces(ospf_config.get("interface", {}))
@@ -96,7 +94,7 @@ def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     passive = ospf_config.get("passive-interface")
     capability = ospf_config.get("capability")
     return {
-        "configured": True,
+        "configured": configured,
         "parameters": parse_parameters(ospf_config.get("parameters", {})),
         "areas": areas,
         "interfaces": interfaces,
@@ -125,6 +123,8 @@ def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         ),
         "passive_interface_default": "default" in _to_list(passive),
         "maximum_paths": _safe_int(ospf_config.get("maximum-paths")),
+        # A bare `ldp-sync` node parses as {}: key membership, not truthiness.
+        "ldp_sync": "ldp-sync" in ospf_config,
         "ldp_sync_holddown": _safe_int(_deep_get(ospf_config, "ldp-sync", "holddown")),
         "refresh_timers": _safe_int(_deep_get(ospf_config, "refresh", "timers")),
         "aggregation_timer": _safe_int(_deep_get(ospf_config, "aggregation", "timer")),

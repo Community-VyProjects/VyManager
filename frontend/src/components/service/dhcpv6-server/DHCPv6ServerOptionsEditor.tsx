@@ -1,0 +1,93 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import type { DHCPv6OptionScope, DHCPv6ServerCapabilities } from "@/lib/api/dhcpv6-server";
+import {
+  OPTION_LEAVES,
+  isMultiOption,
+  optionListEdit,
+  optionDraftEdit,
+  optionValueEdit,
+  scopeOptionLeaves,
+  type OptionsDraft,
+  type OptionsEdit,
+  valueKey,
+} from "@/lib/api/dhcpv6-server-save-ops";
+import { NumberField } from "@/components/ui/number-field";
+import { TextField } from "./DHCPv6ServerFields";
+
+interface Props {
+  scope: DHCPv6OptionScope;
+  capabilities: DHCPv6ServerCapabilities;
+  value: OptionsDraft;
+  /** Takes an edit and applies it to the options it holds then, not to the ones this render shows. */
+  onChange: (edit: OptionsEdit) => void;
+  /** Prefix of the control ids, unique in the modal. */
+  idPrefix: string;
+  disabled?: boolean;
+}
+
+/**
+ * The options of one scope (shared network, subnet, range, static mapping):
+ * one control per option leaf the device has below that scope, a chip list
+ * for each `multi:` leaf. Renders nothing for a scope without options.
+ */
+export function DHCPv6ServerOptionsEditor({ scope, capabilities, value, onChange, idPrefix, disabled = false }: Props) {
+  const t = useTranslations("dhcpv6Server");
+  const tc = useTranslations("common");
+  const leaves = scopeOptionLeaves(capabilities, scope);
+  if (leaves.length === 0) return null;
+
+  return (
+    <div className="grid grid-cols-2 gap-4">
+      {leaves.map((name) => {
+        const { field, label: labelKey, op } = OPTION_LEAVES[name];
+        const id = `${idPrefix}-${op}`;
+        const label = t(`labels.${labelKey}`);
+        if (isMultiOption(capabilities, name)) {
+          return (
+            <div key={name} className="col-span-2">
+              <MultiValueInput
+                id={id}
+                label={label}
+                values={value.lists[name] ?? []}
+                onChange={(next) => onChange(optionListEdit(name, next))}
+                draft={value.drafts[name] ?? ""}
+                onDraftChange={(next) => onChange(optionDraftEdit(name, next))}
+                compareKey={valueKey}
+                addLabel={tc("addValue", { label })}
+                removeLabel={(v) => tc("removeValue", { value: v })}
+                disabled={disabled}
+              />
+            </div>
+          );
+        }
+        if (field === "info_refresh_time") {
+          return (
+            <NumberField
+              mono
+              key={name}
+              id={id}
+              label={label}
+              value={value.values[name] ?? ""}
+              onChange={(next) => onChange(optionValueEdit(name, next))}
+              range={capabilities.ranges.info_refresh_time}
+              disabled={disabled}
+            />
+          );
+        }
+        return (
+          <TextField
+            key={name}
+            id={id}
+            label={label}
+            value={value.values[name] ?? ""}
+            onChange={(next) => onChange(optionValueEdit(name, next))}
+            disabled={disabled}
+          />
+        );
+      })}
+    </div>
+  );
+}

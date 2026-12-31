@@ -1,0 +1,103 @@
+import type {
+  BatchOperation,
+  SaltMinionConfig,
+} from "./salt-minion";
+import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
+import { wholeText, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { leaf, multi, text, texts, wholeLeaf } from "../save-ops";
+
+/** The settings modal's raw field values. `hash` and `sourceInterface` "" = unset. */
+export interface SaltMinionDraft {
+  masters: string[];
+  id: string;
+  interval: string;
+  hash: string;
+  masterKey: string;
+  sourceInterface: string;
+}
+
+export function draftFromConfig(config: SaltMinionConfig): SaltMinionDraft {
+  return {
+    masters: [...config.masters],
+    id: config.id ?? "",
+    interval: text(config.interval),
+    hash: config.hash ?? "",
+    masterKey: config.master_key ?? "",
+    sourceInterface: config.source_interface ?? "",
+  };
+}
+
+/** The one normalizer the save check and the emit both read. */
+export function normalizeDraft(draft: SaltMinionDraft): SaltMinionDraft {
+  return {
+    masters: texts(draft.masters),
+    id: text(draft.id),
+    interval: wholeText(draft.interval),
+    hash: text(draft.hash),
+    masterKey: text(draft.masterKey),
+    sourceInterface: text(draft.sourceInterface),
+  };
+}
+
+/** A `master` value the lab ip-address or fqdn validator takes. */
+export function isSaltMasterAddress(value: string): boolean {
+  return isIPAddressOrFqdn(value);
+}
+
+export type SaltMinionProblem = SaveIssue<"masterInvalid" | "masterDuplicate" | "intervalRange">;
+
+/** Blocks a save the lab validators would reject. */
+export function saltMinionProblem(
+  draft: SaltMinionDraft,
+  range: NumberRange,
+): SaltMinionProblem | null {
+  const normalized = normalizeDraft(draft);
+  const seen = new Set<string>();
+  for (const master of normalized.masters) {
+    if (!isSaltMasterAddress(master)) return saveIssue("masterInvalid", { master });
+    const key = canonicalAddress(master);
+    if (seen.has(key)) return saveIssue("masterDuplicate", { master });
+    seen.add(key);
+  }
+  const interval = rangeIssue("intervalRange", normalized.interval, range);
+  if (interval) return interval;
+  return null;
+}
+
+/**
+ * The ops that turn `original` into `draft`. A set replaces a single value, so
+ * a leaf is only deleted when it is cleared. `master` is multi: removed values
+ * are deleted one by one and new ones appended; emptying the list deletes it.
+ */
+export function saltMinionOps(original: SaltMinionConfig, draft: SaltMinionDraft): BatchOperation[] {
+  const updated = normalizeDraft(draft);
+  const ops: BatchOperation[] = [];
+
+  multi(ops, "set_master", "delete_master",
+    original.masters, updated.masters, { clearOp: "delete_all_masters" });
+
+  leaf(ops, "set_id", "delete_id", original.id, updated.id);
+  wholeLeaf(
+    ops,
+    "set_interval",
+    "delete_interval",
+    original.interval,
+    updated.interval,
+  );
+  leaf(ops, "set_hash", "delete_hash", original.hash, updated.hash);
+  leaf(ops, "set_master_key", "delete_master_key", original.master_key, updated.masterKey);
+  leaf(
+    ops,
+    "set_source_interface",
+    "delete_source_interface",
+    original.source_interface,
+    updated.sourceInterface,
+  );
+  return ops;
+}
+
+/** `delete service salt-minion`. */
+export function saltMinionDeleteOps(): BatchOperation[] {
+  return [{ op: "delete_salt_minion" }];
+}

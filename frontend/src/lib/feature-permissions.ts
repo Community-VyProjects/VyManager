@@ -83,6 +83,7 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
           { feature: FeatureGroup.HTTPS },
           { feature: FeatureGroup.IPOE_SERVER },
           { feature: FeatureGroup.LLDP },
+          { feature: FeatureGroup.MDNS },
           { feature: FeatureGroup.NDP_PROXY },
           { feature: FeatureGroup.NTP },
           { feature: FeatureGroup.ROUTER_ADVERT },
@@ -200,6 +201,7 @@ export const FEATURE_DISPLAY_NAMES: Record<FeatureGroup, string> = {
   [FeatureGroup.HTTPS]: "HTTPS",
   [FeatureGroup.IPOE_SERVER]: "IPoE Server",
   [FeatureGroup.LLDP]: "LLDP",
+  [FeatureGroup.MDNS]: "mDNS",
   [FeatureGroup.NDP_PROXY]: "NDP Proxy",
   [FeatureGroup.NTP]: "NTP",
   [FeatureGroup.ROUTER_ADVERT]: "Router Advertisement",
@@ -351,4 +353,13 @@ export function getFlatFeatureCategories(): FlatFeatureCategory[] {
     walk(cat.features, 0, items);
     return { name: cat.name, description: cat.description, items };
   });
+}
+
+const BINARY_FEATURES = new Set<string>(
+  getFlatFeatureCategories().flatMap((category) => category.items.filter((item) => item.binary).map((item) => item.feature)),
+);
+
+/** A feature granted whole by one "Allow" toggle. Its routes ask for write, so holding it is write-level access. */
+export function isBinaryFeature(feature: string): boolean {
+  return BINARY_FEATURES.has(feature);
 }

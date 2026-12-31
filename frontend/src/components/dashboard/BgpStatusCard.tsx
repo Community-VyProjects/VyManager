@@ -1,14 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { X, Route, RefreshCw, Clock, ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
+import { X, Route, Clock, ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
+import { formatUnknownAfi, statusAfiNameKey } from "@/components/bgp/afi-name";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
-import { BgpStatusData, BgpAddressFamilyData, BgpPeerData } from "@/hooks/useDashboardSSE";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
+import { BgpAddressFamilyData, BgpPeerData } from "@/hooks/useDashboardSSE";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 
 interface BgpStatusCardProps {
   onRemove?: () => void;
@@ -77,10 +83,12 @@ function PeerRow({ peer }: { peer: BgpPeerData }) {
 
 function FamilySection({ family }: { family: BgpAddressFamilyData }) {
   const t = useTranslations("dashboard");
+  const tb = useTranslations("bgp");
+  const nameKey = statusAfiNameKey(family.afi);
   return (
     <div>
       <div className="flex items-center gap-2 px-3 py-1.5 bg-muted/40 border-b text-[11px] text-muted-foreground sticky top-0">
-        <span className="font-semibold tracking-wide uppercase">{family.label}</span>
+        <span className="font-semibold tracking-wide uppercase">{nameKey ? tb(`content.afiNames.${nameKey}`) : formatUnknownAfi(family.afi)}</span>
         {family.local_as != null && <span className="font-mono">{t("bgp.localAs", { as: String(family.local_as) })}</span>}
         {family.router_id && <span className="font-mono opacity-70">{t("bgp.routerId", { id: family.router_id })}</span>}
         <div className="flex-1" />
@@ -96,13 +104,9 @@ function FamilySection({ family }: { family: BgpAddressFamilyData }) {
 export function BgpStatusCard({ onRemove, span = 1, onSpanChange, height, onHeightChange }: BgpStatusCardProps) {
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
-  // Snapshot the stream so "Paused" freezes the displayed status.
-  const [snapshot, setSnapshot] = useState<BgpStatusData | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- freeze the last SSE snapshot for the paused view
-    if (autoRefresh && sseData.bgpStatus) setSnapshot(sseData.bgpStatus);
-  }, [autoRefresh, sseData.bgpStatus]);
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("bgp-status");
+  const snapshot = useStreamSnapshot(sseData.bgpStatus, autoRefresh);
 
   const status = snapshot;
   const loading = status === null;
@@ -121,15 +125,7 @@ export function BgpStatusCard({ onRemove, span = 1, onSpanChange, height, onHeig
           )}
         </div>
         <div className="flex items-center gap-1.5">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.liveVia", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw className={`h-4 w-4 mr-1 ${autoRefresh && sseStatus === "connected" ? "animate-spin" : ""}`} />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -139,16 +135,18 @@ export function BgpStatusCard({ onRemove, span = 1, onSpanChange, height, onHeig
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
         {loading ? (
-          <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.loading")}</div>
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : families.length === 0 ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
             {t("bgp.noNeighbors")}

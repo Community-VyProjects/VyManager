@@ -4,23 +4,39 @@ import {
   DHCPServerService,
   type DHCPBatchOperation,
   type DHCPConfigResponse,
+  type DHCPServerRanges,
   type DHCPSubnet,
 } from "@/lib/api/dhcp-server";
 import type { VyOSResponse } from "@/lib/types/api";
 import {
   buildServerCreate,
+  buildServerUpdate,
   emptyServerDraft,
-  ipToNumber,
   isIPInSubnet,
   nextSubnetId,
   serverDraftFrom,
   submitServerCreate,
   submitServerUpdate,
+  serverClash,
   validateServerCreate,
   validateServerShared,
   type ServerDraft,
   type ServerFieldSupport,
 } from "./dhcp-server-form";
+
+/** As the backend serves them on 1.4. */
+const RANGES_1_4: DHCPServerRanges = {
+  lease: { min: 0, max: 4294967295 },
+  client_prefix_length: { min: 0, max: 32 },
+};
+/** 1.5 adds the bounds of its own leaves. */
+const RANGES = {
+  ...RANGES_1_4,
+  subnet_id: { min: 1, max: 4294967294 },
+  ddns_ttl_percent: { min: 1, max: 100 },
+  ddns_dns_server_id: { min: 1, max: 999999 },
+  ddns_dns_server_port: { min: 1, max: 65535 },
+} satisfies DHCPServerRanges;
 
 const ok: VyOSResponse = { success: true };
 
@@ -140,18 +156,136 @@ function filledCreate(overrides: Partial<ServerDraft> = {}): ServerDraft {
 }
 
 describe("dhcp server form", () => {
-  it("refuses a blank gateway on edit and a blank network name only on create", () => {
+  it("asks for the gateway, name server, domain name and lease on create, and clears them on edit", () => {
+    const blank = { defaultRouter: "", nameServers: [""], domainName: " ", lease: "" };
+    const keys = {
+      defaultRouter: "defaultRouterRequired", nameServers: "nameServerRequired", domainName: "domainNameRequired", lease: "leaseRequired",
+    };
+    for (const [field, key] of Object.entries(keys)) {
+      const create = filledCreate({ [field]: blank[field as keyof typeof blank] });
+      assert.equal(validateServerCreate(create, RANGES)?.problem, `subnetForm.errors.${key}`);
+    }
+    assert.equal(validateServerCreate(filledCreate({ networkName: "" }), RANGES)?.problem, "subnetForm.errors.networkNameRequired");
+
     const stored = subnet();
-    const draft = serverDraftFrom("LAN", stored);
-    draft.defaultRouter = "";
+    const draft = { ...serverDraftFrom("LAN", stored), ...blank };
+    assert.equal(validateServerShared(draft, stored, RANGES), null);
+    assert.deepEqual(buildServerUpdate({ network: "LAN", subnet: stored }, draft, allOff, []), {
+      network_name: "LAN", subnet: stored.subnet,
+      delete_default_router: true, delete_domain_name: true, delete_lease: true, name_servers: [],
+    });
+    const bare = subnet({ default_router: undefined, domain_name: undefined, lease: undefined, name_servers: [] });
+    assert.equal(validateServerShared(serverDraftFrom("LAN", bare), bare, RANGES), null);
+    assert.equal(buildServerUpdate({ network: "LAN", subnet: bare }, serverDraftFrom("LAN", bare), allOff, []), null);
+  });
+
+  it("refuses a range with one address instead of dropping it", () => {
+    const first = { range_id: "0", start: "192.168.1.100", stop: "192.168.1.200" };
+    const stored = subnet({ ranges: [first, { range_id: "1", start: "192.168.1.10", stop: "192.168.1.20" }] });
+    const edit = (start: string, stop: string, range_id = "1") =>
+      validateServerShared({ ...serverDraftFrom("LAN", stored), ranges: [first, { range_id, start, stop }] }, stored, RANGES);
+    assert.deepEqual(edit("192.168.1.10", ""), { problem: "subnetForm.errors.rangeInvalid", params: { start: "192.168.1.10", stop: "" } });
+    assert.equal(edit("", "192.168.1.20")?.problem, "subnetForm.errors.rangeInvalid");
+    // A stored range is not removed by blanking it; a new row left blank is nothing.
+    assert.equal(edit("", "")?.problem, "subnetForm.errors.rangeInvalid");
+    assert.equal(edit("", "", "2"), null);
+    const create = filledCreate({ ranges: [first, { range_id: "1", start: "192.168.1.10", stop: "" }] });
+    assert.equal(validateServerCreate(create, RANGES)?.problem, "subnetForm.errors.rangeInvalid");
+  });
+
+  it("checks the network name and the boot and time fields as the lab leaves do, on create and edit", () => {
+    for (const networkName of ["my lan", "é", ".lan"]) {
+      assert.equal(validateServerCreate(filledCreate({ networkName }), RANGES)?.problem, "subnetForm.errors.networkNameInvalid");
+    }
+    const stored = subnet();
+    const cases: [keyof ServerDraft, string, string, string][] = [
+      ["bootfileName", "bootfile-name", "pxe/a b.0", "a'b"],
+      ["bootfileServer", "bootfile-server", "boot.lan", "a b"],
+      ["tftpServerName", "tftp-server-name", "192.168.1.5", "2001:db8::1"],
+      ["timeOffset", "time-offset", "-18000", "abc"],
+      ["wpadUrl", "wpad-url", "http://a/b c", "http://a/'b"],
+    ];
+    for (const [field, token, good, bad] of cases) {
+      const found = (value: string) => [
+        validateServerCreate(filledCreate({ [field]: value }), RANGES),
+        validateServerShared({ ...serverDraftFrom("LAN", stored), [field]: value }, stored, RANGES),
+      ];
+      const problem = { problem: "catalog.valueInvalid", params: { value: bad }, token };
+      for (const value of [good, ""]) assert.deepEqual(found(value), [null, null], `${field} ${value}`);
+      assert.deepEqual(found(bad), [problem, problem], field);
+    }
+  });
+
+  it("removes a stored range that has only one address", () => {
+    const first = { range_id: "0", start: "192.168.1.100", stop: "192.168.1.200" };
+    // The API sends null for the unset one.
+    const half = JSON.parse('{"range_id": "1", "start": "192.168.1.10", "stop": null}');
+    const stored = subnet({ ranges: [first, half] });
+    const untouched = serverDraftFrom("LAN", stored);
+    assert.deepEqual(untouched.ranges[1], { range_id: "1", start: "192.168.1.10", stop: "" });
+    assert.equal(validateServerShared(untouched, stored, RANGES)?.problem, "subnetForm.errors.rangeInvalid");
+    const draft = { ...untouched, ranges: [first] };
+    assert.equal(validateServerShared(draft, stored, RANGES), null);
+    assert.deepEqual(buildServerUpdate({ network: "LAN", subnet: stored }, draft, allOff, []), {
+      network_name: "LAN", subnet: stored.subnet, ranges: [first],
+    });
+  });
+
+  it("wants a range only while the subnet has no static mapping", () => {
+    const mapped = subnet({ ranges: [], static_mappings: [{ name: "pc", mac_address: "00:11:22:33:44:55", disable: false }] });
+    assert.equal(validateServerShared(serverDraftFrom("LAN", mapped), mapped, RANGES), null);
+    const none = subnet({ ranges: [] });
+    assert.equal(validateServerShared(serverDraftFrom("LAN", none), none, RANGES)?.problem, "subnetForm.errors.rangeRequired");
+  });
+
+  it("refuses a new subnet that overlaps a stored one, and a new network of a stored name", () => {
+    const config = configFor(subnet());
+    const clash = (cidr: string, networkName = "NEW") => serverClash(filledCreate({ subnet: cidr, networkName }), config);
+    for (const cidr of ["192.168.1.0/24", "192.168.1.128/25", "192.168.0.0/16", "0.0.0.0/0"]) {
+      assert.deepEqual(clash(cidr), { problem: "subnetForm.errors.subnetOverlap", params: { subnet: "192.168.1.0/24", network: "LAN" } }, cidr);
+    }
+    assert.equal(clash("192.168.2.0/24"), null);
+    assert.deepEqual(clash("192.168.2.0/24", " LAN "), { problem: "subnetForm.errors.networkNameTaken", params: { network: "LAN" } });
+    const added = filledCreate({ mode: "existing", networkName: "", selectedNetwork: "LAN", subnet: "192.168.2.0/24" });
+    assert.equal(serverClash(added, config), null);
+  });
+
+  it("refuses a subnet with host bits and leading-zero addresses (lab ipv4-prefix / ipv4-address)", () => {
+    assert.equal(validateServerCreate(filledCreate({ subnet: "10.0.0.1/24" }), RANGES)?.problem, "subnetForm.errors.subnetInvalid");
+    assert.equal(validateServerCreate(filledCreate({ subnet: "192.168.001.0/24" }), RANGES)?.problem, "subnetForm.errors.subnetInvalid");
     assert.equal(
-      validateServerShared(draft, stored.subnet)?.key,
-      "subnetForm.errors.defaultRouterRequired",
+      validateServerCreate(filledCreate({ defaultRouter: "192.168.1.01" }), RANGES)?.problem,
+      "subnetForm.errors.defaultRouterInvalid",
     );
-    const create = filledCreate();
-    create.networkName = "";
-    assert.equal(validateServerCreate(create)?.key, "subnetForm.errors.networkNameRequired");
-    assert.equal(validateServerShared(serverDraftFrom("LAN", stored), stored.subnet), null);
+    assert.deepEqual(validateServerCreate(filledCreate({ nameServers: ["008.8.8.8"] }), RANGES), { problem: "catalog.valueInvalid", params: { value: "008.8.8.8" }, token: "name-server" });
+    assert.deepEqual(
+      validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.099", stop: "192.168.1.200" }] }), RANGES),
+      { problem: "subnetForm.errors.rangeInvalid", params: { start: "192.168.1.099", stop: "192.168.1.200" } },
+    );
+    assert.deepEqual(
+      validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.100", stop: "192.168.1.020" }] }), RANGES),
+      { problem: "subnetForm.errors.rangeInvalid", params: { start: "192.168.1.100", stop: "192.168.1.020" } },
+    );
+    const two = (start: string, stop: string) =>
+      filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.100", stop: "192.168.1.200" }, { range_id: "1", start, stop }] });
+    assert.deepEqual(validateServerCreate(two("192.168.1.50", "192.168.1.250"), RANGES), { problem: "subnetForm.errors.rangeOverlap", params: { start: "192.168.1.50", stop: "192.168.1.250" } });
+    assert.equal(validateServerCreate(two("192.168.1.201", "192.168.1.250"), RANGES), null);
+    assert.equal(validateServerCreate(filledCreate(), RANGES), null);
+    assert.equal(validateServerCreate(filledCreate(), RANGES_1_4), null);
+  });
+
+  it("takes a description of one line without quotes, up to 255 UTF-8 bytes after trimming", () => {
+    const stored = subnet();
+    const checks = [
+      (description: string) => validateServerCreate(filledCreate({ description }), RANGES),
+      (description: string) => validateServerShared({ ...serverDraftFrom("LAN", stored), description }, stored, RANGES),
+    ];
+    for (const described of checks) {
+      assert.equal(described(` ${"中".repeat(85)} `), null);
+      assert.deepEqual(described("中".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+      assert.deepEqual(described("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+      assert.deepEqual(described("a\nb"), { problem: "descriptionMultiline", params: {} });
+    }
   });
 
   it("create emits only the fields the operator filled in", async () => {
@@ -296,6 +430,68 @@ describe("dhcp server form", () => {
   });
 });
 
+describe("numeric fields", () => {
+  const BAD = ["12abc", "64e", "1e3", "2.5", "-1", "+1"];
+
+  it("follows the served bounds", () => {
+    const served = { ...RANGES, lease: { min: 60, max: 120 }, client_prefix_length: { min: 8, max: 30 } };
+    assert.deepEqual(validateServerCreate(filledCreate({ lease: "59" }), served), { problem: "rangeError", params: { min: 60, max: 120 }, field: "lease" });
+    assert.deepEqual(validateServerCreate(filledCreate({ lease: "60", clientPrefixLength: "32" }), served), { problem: "rangeError", params: { min: 8, max: 30 }, field: "clientPrefixLength" });
+  });
+
+  it("refuses a lease that is not a whole number in range, on create and edit", () => {
+    const stored = subnet();
+    const problem = { problem: "rangeError", params: RANGES.lease, field: "lease" };
+    for (const lease of [...BAD, "4294967296"]) {
+      assert.deepEqual(validateServerCreate(filledCreate({ lease }), RANGES), problem, lease);
+      assert.deepEqual(validateServerShared({ ...serverDraftFrom("LAN", stored), lease }, stored, RANGES), problem, lease);
+    }
+    for (const lease of ["0", "010", " 60 ", "4294967295"]) {
+      assert.equal(validateServerCreate(filledCreate({ lease }), RANGES), null, lease);
+    }
+    assert.equal(validateServerCreate(filledCreate({ lease: " " }), RANGES)?.problem, "subnetForm.errors.leaseRequired");
+  });
+
+  it("refuses a client prefix length that is not a whole number in range", () => {
+    for (const clientPrefixLength of [...BAD, "33"]) {
+      assert.deepEqual(
+        validateServerCreate(filledCreate({ clientPrefixLength }), RANGES),
+        { problem: "rangeError", params: RANGES.client_prefix_length, field: "clientPrefixLength" },
+        clientPrefixLength,
+      );
+    }
+    for (const clientPrefixLength of ["", "0", "32"]) {
+      assert.equal(validateServerCreate(filledCreate({ clientPrefixLength }), RANGES), null, clientPrefixLength);
+    }
+  });
+
+  it("sends 0 as 0 and 010 as 10", async () => {
+    const sent = async (lease: string) => {
+      const service = new RecordingDhcpService(configFor(subnet()));
+      await submitServerCreate(filledCreate({ lease }), allOn, 1, [], service);
+      return service.calls[0].operations.find((op) => op.op === "set_subnet_lease")?.value;
+    };
+    assert.equal(await sent("0"), "0");
+    assert.equal(await sent("010"), "10");
+    assert.equal(buildServerCreate(filledCreate({ clientPrefixLength: " 024 " }), allOn, 1, []).client_prefix_length, "24");
+
+    const stored = subnet({ client_prefix_length: "24" });
+    const service = new RecordingDhcpService(configFor(stored));
+    const draft = { ...serverDraftFrom("LAN", stored), lease: "0", clientPrefixLength: "" };
+    await submitServerUpdate({ network: "LAN", subnet: stored }, draft, allOn, [], service);
+    assert.deepEqual(service.calls[0].operations, [
+      { op: "set_subnet_lease", value: "0" },
+      { op: "delete_subnet_client_prefix_length" },
+    ]);
+  });
+
+  it("reads a padded stored number as the same number", () => {
+    const stored = subnet({ lease: "010", client_prefix_length: "024" });
+    const draft = { ...serverDraftFrom("LAN", stored), lease: "10", clientPrefixLength: "24" };
+    assert.equal(buildServerUpdate({ network: "LAN", subnet: stored }, draft, allOn, []), null);
+  });
+});
+
 describe("isIPInSubnet", () => {
   it("matches any prefix length, not only /8, /16 and /24", () => {
     assert.equal(isIPInSubnet("10.0.1.200", "10.0.0.0/23"), true);
@@ -304,11 +500,6 @@ describe("isIPInSubnet", () => {
     assert.equal(isIPInSubnet("192.168.1.16", "192.168.1.0/28"), false);
     assert.equal(isIPInSubnet("172.16.5.5", "0.0.0.0/0"), true);
     assert.equal(isIPInSubnet("not-an-ip", "10.0.0.0/8"), false);
-  });
-
-  it("converts an address to an unsigned number", () => {
-    assert.equal(ipToNumber("192.168.1.10") - ipToNumber("192.168.1.1"), 9);
-    assert.equal(ipToNumber("255.255.255.255"), 0xffffffff);
   });
 });
 
@@ -320,6 +511,6 @@ describe("nextSubnetId", () => {
         { subnets: [{ subnet_id: 2 }, {}] },
       ],
     } as unknown as DHCPConfigResponse;
-    assert.equal(nextSubnetId(config), 4);
+    assert.equal(nextSubnetId(config, RANGES.subnet_id), 4);
   });
 });

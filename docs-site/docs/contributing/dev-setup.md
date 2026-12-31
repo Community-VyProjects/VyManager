@@ -46,12 +46,14 @@ npx prisma migrate deploy
 npm run dev
 ```
 
-`npm run lint` runs ESLint; `npm run build` is the production build. Schema changes go through Prisma: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <migration_name>` — never edit an applied migration.
+`npm run lint` runs ESLint and then every test (`npm test`); `npm run build` is the production build. Schema changes go through Prisma: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <migration_name>` — never edit an applied migration.
 
 ## Dev containers
 
 `container/vymanager-dev/env-file-docker-compose.yml` builds backend and frontend images from the working tree instead of pulling from GHCR — useful for testing the containerized stack against local changes.
 
+The containers run as uid 1000 and write into the bind-mounted `frontend/` directory, so the checkout must be writable by uid 1000. If the stack was last started from images that ran as root, recreate its anonymous volumes once with `docker compose -f container/vymanager-dev/env-file-docker-compose.yml up --build -V`.
+
 ## Feature architecture
 
-New VyOS features follow the three-layer pattern — router (`routers/<feature>/`), builder (`vyos_builders/<feature>/`), mapper (`vyos_mappers/<feature>/` with per-version implementations) — plus a `/capabilities` endpoint and RBAC checks on every route. `CONTRIBUTING.md` names the firewall module as the reference for complex features and the dummy interface for simple ones.
+New VyOS features follow the three-layer pattern — router (`routers/<feature>/`), builder (`vyos_builders/<feature>/`), mapper (`vyos_mappers/<feature>/`, with a subclass for commands only one VyOS version has) — plus a `/capabilities` endpoint and RBAC checks on every route. `backend/README.md` walks through adding one. `CONTRIBUTING.md` names the firewall module as the reference for complex features and the dummy interface for simple ones.

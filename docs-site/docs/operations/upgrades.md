@@ -20,7 +20,7 @@ Database state survives in the `postgres_data` volume. Schema migrations run aut
 
 The dashboard header checks for new releases (`/vyos/version/check` compares the running `VYMANAGER_VERSION` against the latest published release) and shows a link when an update is available.
 
-On-box, use Administration, Update VyManager (pull images, then restart) or re-run [`install-vyos.sh`](../getting-started/install-vyos). Do not delete the `vymanager-*` containers or their `/config/containers/vymanager-*` volumes. Restart is how this box updates.
+On-box, use Administration, Update VyManager (pull images, then restart). A re-run of [`install-vyos.sh`](../getting-started/install-vyos) over an existing stack pulls no images. Do not delete the `vymanager-*` containers or their `/config/containers/vymanager-*` volumes. Restart is how this box updates.
 
 Manual installs upgrade with `git pull`, then reinstall dependencies (`pip install -r requirements.txt`, `npm install`), run `npx prisma migrate deploy`, rebuild the frontend and restart both services.
 
@@ -78,6 +78,8 @@ one of its rules is a migration-time invariant, not a recurring check.
 
 ## VyOS router updates
 
-VyManager reports but does not install router updates. The Sites page shows a per-site rollup of `show system updates` across all reachable instances (see [Sites](../user-guide/sites#fleet-updates)). Install VyOS images through your normal router upgrade process.
+VyManager reports but does not install router updates. The Sites page shows a per-site rollup of `show system updates` across all reachable instances (see [Sites](../user-guide/sites#fleet-updates)), and the Update Check card in System, Advanced shows the connected router's own. Install VyOS images through your normal router upgrade process.
+
+After any VyOS image upgrade the router presents a new API certificate, unless it has one of its own under `service https certificates`: the default self-signed certificate is created per installed image. VyManager refuses the new one ("The router's API certificate changed; connection refused") until a site admin resets the pin under Site Manager → edit instance → Connection (in appliance mode: Administration → This router → Edit instance → Connection). To avoid this, press "Give the router its own certificate" there before the upgrade. See [Securing the API](../getting-started/vyos-http-api#securing-the-api).
 
 After a router major-version upgrade (1.4 to 1.5), edit the instance in Site Manager and update its **VyOS version** field — it selects the command syntax VyManager uses, and capability-gated features stay hidden until it is correct.

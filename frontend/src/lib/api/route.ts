@@ -1,8 +1,11 @@
 import { apiClient } from "./client";
-import type { ApiError, VyOSResponse } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { VyOSResponse } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   policyCreateOps,
   policyDeleteOps,
+  normalizePolicyForm,
   policyUpdateOps,
   ruleDeleteOps,
   ruleSaveOps,
@@ -89,7 +92,7 @@ export interface SetActions {
 }
 
 export interface PolicyRouteRule {
-  rule_number: number;
+  rule_number: string;
   description: string | null;
   disable: boolean;
   log: boolean;
@@ -107,7 +110,7 @@ export interface PolicyRoute {
   rules: PolicyRouteRule[];
 }
 
-export interface RouteConfigResponse {
+interface RouteConfigResponse {
   ipv4_policies: PolicyRoute[];
   ipv6_policies: PolicyRoute[];
   total_ipv4: number;
@@ -117,11 +120,6 @@ export interface RouteConfigResponse {
 // ============================================================================
 // Capabilities (GET /vyos/route/capabilities)
 // ============================================================================
-
-export interface RouteRange {
-  min: number;
-  max: number;
-}
 
 /** The val_help bounds the capabilities carry. */
 export type RouteRangeKey =
@@ -139,13 +137,14 @@ export type RouteRangeKey =
   | "limit_rate"
   | "recent_count"
   | "recent_time"
-  | "tcp_mss"
-  | "geoip_asn"
   | "set_connection_mark"
   | "set_dscp"
   | "set_mark"
   | "set_table"
   | "set_tcp_mss";
+
+/** The bounds of the leaves only 1.5 has. */
+export type RouteV15RangeKey = "tcp_mss" | "geoip_asn";
 
 export interface RouteCapabilitiesResponse {
   version: string;
@@ -170,7 +169,8 @@ export interface RouteCapabilitiesResponse {
     icmp_type_names: string[];
     icmpv6_types: string[];
   };
-  ranges: Partial<Record<RouteRangeKey, RouteRange>>;
+  ranges: Record<RouteRangeKey, NumberRange> & Partial<Record<RouteV15RangeKey, NumberRange>>;
+  /** In UTF-8 bytes, for the policy and the rule description. */
   description_max_length: number;
   instance_name?: string;
   instance_id?: string;
@@ -189,25 +189,17 @@ export interface RouteBatchOperation {
 export interface RouteBatchRequest {
   policy_type: RoutePolicyType;
   name: string;
-  rule_number?: number;
+  rule_number?: string;
   operations: RouteBatchOperation[];
 }
 
 const NO_CHANGES: VyOSResponse = { success: true };
 
-function throwIfFailed(result: VyOSResponse): VyOSResponse {
-  if (!result.success) {
-    const error: ApiError = { message: result.error || "" };
-    throw error;
-  }
-  return result;
-}
-
 // ============================================================================
 // API Service
 // ============================================================================
 
-export class RouteService {
+class RouteService {
   async getCapabilities(): Promise<RouteCapabilitiesResponse> {
     return apiClient.get<RouteCapabilitiesResponse>("/vyos/route/capabilities");
   }
@@ -234,7 +226,7 @@ export class RouteService {
   async createPolicy(policyType: RoutePolicyType, form: PolicyForm): Promise<VyOSResponse> {
     return this.batchConfigure({
       policy_type: policyType,
-      name: form.name.trim(),
+      name: normalizePolicyForm(form).name,
       operations: policyCreateOps(form),
     });
   }
@@ -248,10 +240,10 @@ export class RouteService {
     });
   }
 
-  async deletePolicy(policy: PolicyRoute): Promise<VyOSResponse> {
+  async deletePolicy(policyType: RoutePolicyType, name: string): Promise<VyOSResponse> {
     return this.batchConfigure({
-      policy_type: policy.policy_type,
-      name: policy.name,
+      policy_type: policyType,
+      name,
       operations: policyDeleteOps(),
     });
   }
@@ -264,10 +256,10 @@ export class RouteService {
   async saveRule(
     policyType: RoutePolicyType,
     policyName: string,
-    ruleNumber: number,
+    ruleNumber: string,
     original: PolicyRouteRule | null,
     form: RouteRuleForm,
-    caps: RouteCapabilitiesResponse | null,
+    caps: RouteCapabilitiesResponse,
   ): Promise<VyOSResponse> {
     return this.batchConfigure({
       policy_type: policyType,
@@ -277,7 +269,7 @@ export class RouteService {
     });
   }
 
-  async deleteRule(policyType: RoutePolicyType, policyName: string, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(policyType: RoutePolicyType, policyName: string, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure({
       policy_type: policyType,
       name: policyName,
@@ -287,7 +279,7 @@ export class RouteService {
   }
 
   /** New order of every rule of the policy; a rejected commit throws. */
-  async reorderRules(policyType: RoutePolicyType, policyName: string, ruleNumbers: number[]): Promise<VyOSResponse> {
+  async reorderRules(policyType: RoutePolicyType, policyName: string, ruleNumbers: string[]): Promise<VyOSResponse> {
     return throwIfFailed(
       await apiClient.post<VyOSResponse>("/vyos/route/reorder", {
         policy_type: policyType,

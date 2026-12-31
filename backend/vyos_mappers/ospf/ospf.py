@@ -11,11 +11,50 @@ The shared class holds the commands both labs have. 1.5-only path methods live
 on the subclass in ``ospf_versions``.
 """
 
-from typing import Any, Dict, FrozenSet, List
-from ..base import BaseFeatureMapper
+from typing import Any, Dict, List, Tuple
+
+from vyos_builders.value_checks import interface_name, supported
+
+from ..base import VersionedNodeMapper
+
+# Lab syntax bounds (protocols ospf, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "area_id": {"min": 0, "max": 4294967295},
+    "reference_bandwidth": {"min": 1, "max": 4294967},
+    "metric": {"min": 0, "max": 16777214},
+    "maximum_paths": {"min": 1, "max": 64},
+    "distance": {"min": 1, "max": 255},
+    "area_cost": {"min": 0, "max": 16777215},
+    "cost": {"min": 1, "max": 65535},
+    "priority": {"min": 0, "max": 255},
+    "bandwidth": {"min": 1, "max": 100000},
+    "dead_interval": {"min": 1, "max": 65535},
+    "hello_interval": {"min": 1, "max": 65535},
+    "hello_multiplier": {"min": 1, "max": 10},
+    "retransmit_interval": {"min": 1, "max": 65535},
+    "transmit_delay": {"min": 1, "max": 65535},
+    "md5_key_id": {"min": 1, "max": 255},
+    "ldp_sync_holddown": {"min": 0, "max": 10000},
+    "poll_interval": {"min": 1, "max": 65535},
+    "summary_tag": {"min": 1, "max": 4294967295},
+    "spf_timer": {"min": 0, "max": 600000},
+    "max_metric_on_shutdown": {"min": 5, "max": 100},
+    "max_metric_on_startup": {"min": 5, "max": 86400},
+    "grace_period": {"min": 5, "max": 1800},
+    "supported_grace_time": {"min": 10, "max": 1800},
+    "refresh_timers": {"min": 10, "max": 1800},
+    "aggregation_timer": {"min": 5, "max": 1800},
+    "sr_label": {"min": 16, "max": 1048575},
+    "sr_label_depth": {"min": 1, "max": 16},
+    "sr_prefix_index": {"min": 0, "max": 65535},
+    # The number of an access list: area export-list and import-list, and the access-list tag.
+    "access_list": {"min": 0, "max": 4294967295},
+    # The `redistribute table` tag: a policy route table number.
+    "redistribute_table": {"min": 1, "max": 200},
+}
 
 
-class OspfMapper(BaseFeatureMapper):
+class OspfMapper(VersionedNodeMapper):
     """Shared OSPF commands. 1.5-only path methods live on the subclass."""
 
     # protocols ospf redistribute (both labs). nhrp is 1.5-only.
@@ -23,45 +62,28 @@ class OspfMapper(BaseFeatureMapper):
         "connected", "static", "bgp", "kernel", "rip", "isis", "babel",
     )
 
-    # Leaves only 1.5 has, mapped to the path method the subclass defines.
-    _VERSIONED_NODES = {
-        "interface retransmit-window": "get_interface_retransmit_window",
-        "virtual-link retransmit-window": "get_area_virtual_link_retransmit_window",
-        "interface authentication null": "get_interface_authentication_null",
-        "virtual-link authentication null": "get_area_virtual_link_authentication_null",
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "interface retransmit-window": ("get_interface_retransmit_window", "get_interface_retransmit_window_delete"),
+        "virtual-link retransmit-window": (
+            "get_area_virtual_link_retransmit_window",
+            "get_area_virtual_link_retransmit_window_delete",
+        ),
+        "interface authentication null": ("get_interface_authentication_null",),
+        "virtual-link authentication null": ("get_area_virtual_link_authentication_null",),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_ospf_config
 
         return parse_ospf_config(self, full_config)
 
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
     def redistribute_protocol_list(self) -> List[str]:
-        return list(self._REDIST)
-
-    def redistribute_protocols(self) -> FrozenSet[str]:
-        return frozenset(self.redistribute_protocol_list())
-
-    def _require_redistribute(self, protocol: str) -> None:
-        if protocol not in self.redistribute_protocols():
-            raise ValueError(
-                f"redistribute {protocol} is not supported on this device")
+        """Sorted ``redistribute`` sources this device has."""
+        return sorted(self._REDIST)
 
     # ========================================================================
     # Allowed values (lab ``allowed:`` lines, identical on 1.4 and 1.5)
@@ -94,7 +116,7 @@ class OspfMapper(BaseFeatureMapper):
         return ["explicit-null", "no-php-flag"]
 
     def access_list_export_values(self) -> List[str]:
-        return ["bgp", "connected", "kernel", "rip", "static"]
+        return ["bgp", "connected", "isis", "kernel", "rip", "static"]
 
     def authentication_modes(self) -> List[str]:
         """Interface and virtual-link authentication modes. 1.5 adds null."""
@@ -111,9 +133,10 @@ class OspfMapper(BaseFeatureMapper):
         return ["protocols", "ospf", "area", area_id]
 
     def _interface(self, iface: str) -> List[str]:
-        return ["protocols", "ospf", "interface", iface]
+        return ["protocols", "ospf", "interface", interface_name("interface", iface)]
 
     def _redistribute(self, protocol: str) -> List[str]:
+        supported("redistribute", protocol, self.redistribute_protocol_list())
         return ["protocols", "ospf", "redistribute", protocol]
 
     # ========================================================================
@@ -432,35 +455,27 @@ class OspfMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_redistribute(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol)
 
     def get_redistribute_metric(self, protocol: str, value: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["metric", value]
 
     def get_redistribute_metric_type(self, protocol: str, value: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["metric-type", value]
 
     def get_redistribute_route_map(self, protocol: str, value: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["route-map", value]
 
     def get_redistribute_metric_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["metric"]
 
     def get_redistribute_metric_type_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["metric-type"]
 
     def get_redistribute_route_map_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["route-map"]
 
     def get_redistribute_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol)
 
     def get_redistribute_table(self, table: str) -> List[str]:
@@ -727,6 +742,9 @@ class OspfMapper(BaseFeatureMapper):
     # ========================================================================
     # LDP Sync
     # ========================================================================
+
+    def get_ldp_sync(self) -> List[str]:
+        return self._ospf() + ["ldp-sync"]
 
     def get_ldp_sync_holddown(self, value: str) -> List[str]:
         return self._ospf() + ["ldp-sync", "holddown", value]

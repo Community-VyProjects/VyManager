@@ -170,6 +170,23 @@ describe("POST /api/internal/create-user", { concurrency: false }, () => {
     assert.notEqual(accounts[0].password, "correct-horse");
   });
 
+  it("names an account after its email when the name is missing or only spaces, and trims a given one", async () => {
+    resetStore();
+    const { POST } = await import("./route");
+    const named = async (email: string, name: unknown) => {
+      const response = await POST(post({ email, password: "correct-horse", name }));
+      assert.equal(response.status, 200);
+      return ((await response.json()) as { user: { name: string } }).user.name;
+    };
+    assert.equal(await named("spaces@example.com", "   "), "spaces");
+    assert.equal(await named("tab@example.com", "\t\n"), "tab");
+    assert.equal(await named("empty@example.com", ""), "empty");
+    assert.equal(await named("null@example.com", null), "null");
+    assert.equal(await named("missing@example.com", undefined), "missing");
+    assert.equal(await named("number@example.com", 7), "number");
+    assert.equal(await named("kim@example.com", "  Kim Lee  "), "Kim Lee");
+  });
+
   it("rejects a duplicate email without inserting a session", async () => {
     resetStore();
     const { POST } = await import("./route");
@@ -202,6 +219,23 @@ describe("POST /api/internal/create-user", { concurrency: false }, () => {
     assert.equal(users.length, 0);
     assert.equal(signUpCalls, 0);
     assert.equal(sessionCreates, 0);
+  });
+
+  it("answers 400 for an email or a password no account can have", async () => {
+    resetStore();
+    const { POST } = await import("./route");
+    const refusals = [
+      { email: "a!b@example.com", password: "correct-horse", error: "Invalid email" },
+      { email: "new@example.com", password: "x".repeat(7), error: "Password too short" },
+      { email: "new@example.com", password: "x".repeat(129), error: "Password too long" },
+    ];
+    for (const { error, ...body } of refusals) {
+      const response = await POST(post(body));
+      assert.equal(response.status, 400, error);
+      assert.deepEqual(await response.json(), { error });
+    }
+    assert.equal(users.length, 0);
+    assert.equal(transactionCalls, 0);
   });
 
   it("returns the created user when an after-commit hook throws", async () => {

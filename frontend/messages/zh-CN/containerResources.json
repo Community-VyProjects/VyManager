@@ -2,7 +2,6 @@
   "images": {
     "pulledImages": "已拉取的镜像",
     "addImage": "添加镜像",
-    "loading": "正在加载…",
     "loadFailed": "加载镜像失败",
     "noImages": "此设备上未找到镜像",
     "usedBy": "使用者",
@@ -44,14 +43,12 @@
     "nameRequired": "网络名称为必填项。",
     "nameInvalid": "网络名称只能包含字母、数字、连字符和下划线，最多 11 个字符。",
     "nameExists": "网络“{name}”已存在。",
-    "descriptionTooLong": "网络描述最多 {max} 个字符。",
     "prefixRequired": "请至少添加一个前缀。",
     "prefixInvalid": "“{prefix}”不是网络前缀（主机位必须为零）。",
     "prefixFamily": "最多使用一个 IPv4 前缀和一个 IPv6 前缀。",
     "gatewayInvalid": "网关“{gateway}”不是 IP 地址。",
     "gatewayFamily": "最多使用一个 IPv4 网关和一个 IPv6 网关。",
     "gatewayNotInPrefix": "网关“{gateway}”不在同一地址族的前缀内。",
-    "mtuRange": "MTU 必须在 {min} 到 {max} 之间。",
     "macvlanModeRequired": "MACVLAN 网络需要设置模式。",
     "macvlanParentRequired": "MACVLAN 网络需要父接口。",
     "macvlanParentInvalid": "父接口必须是以太网、绑定或网桥接口。",
@@ -81,12 +78,9 @@
     "allowInsecure": "允许不安全连接 (HTTP)",
     "insecureWarning": "不安全模式允许未加密的 HTTP 连接。仅在受信任的网络中使用。",
     "authentication": "认证",
-    "username": "用户名",
-    "password": "密码",
     "address": "地址",
     "addressPlaceholder": "例如 192.168.1.100",
     "path": "路径",
-    "port": "端口",
     "portPlaceholder": "例如 5000"
   },
   "registryProblems": {
@@ -96,12 +90,10 @@
     "authBoth": "请同时设置用户名和密码，或同时清空两者。",
     "usernameInvalid": "用户名必须为 ASCII 字符，且最多 {max} 个字符。",
     "passwordInvalid": "密码必须为 ASCII 字符，且最多 {max} 个字符。",
-    "passwordMask": "请输入实际密码，而不是 ***。",
     "mirrorExclusive": "镜像地址和主机名只能设置其中一个。",
     "mirrorAddressInvalid": "镜像地址必须是 IP 地址。",
     "mirrorHostNameInvalid": "镜像主机名必须以字母或数字开头，且只能包含字母、数字、点和连字符。",
-    "mirrorPathInvalid": "镜像路径必须以 / 开头。",
-    "mirrorPortRange": "镜像端口必须在 {min} 到 {max} 之间。"
+    "mirrorPathInvalid": "镜像路径必须以 / 开头。"
   },
   "deleteRegistry": {
     "failed": "删除镜像仓库失败",
@@ -122,7 +114,6 @@
       "basic": "基本"
     },
     "fieldRequired": "{label}为必填项。",
-    "fieldNumber": "{label}必须是数字。",
     "selectNetwork": "请选择网络。",
     "subnetRequired": "子网前缀为必填项。",
     "taskCreateNetwork": "创建网络“{name}”",
@@ -137,7 +128,7 @@
     "pullFailedSeeAbove": "拉取镜像失败 — 详见上方。",
     "unexpectedError": "发生意外错误",
     "title": "安装 {name}",
-    "selectOption": "— 请选择 —",
+    "selectOption": "请选择",
     "fixedConfig": "固定配置",
     "fixedImage": "镜像：{image}",
     "fixedRestart": "重启策略：{restart}",
@@ -149,7 +140,7 @@
     "modeExistingHelp": "连接到已配置的 VyOS 容器网络。",
     "modeNewHelp": "在安装过程中创建新的 VyOS 容器网络。",
     "network": "网络",
-    "chooseNetwork": "— 选择网络 —",
+    "chooseNetwork": "选择网络",
     "noNetworksYet": "尚未配置网络。",
     "subnetPrefix": "子网前缀",
     "review": "确认",
@@ -162,7 +153,6 @@
     "deploying": "正在部署…",
     "deploy": "部署",
     "ipAddress": "IP 地址",
-    "macAddress": "MAC 地址",
-    "optionalSuffix": "（可选）"
+    "macAddress": "MAC 地址"
   }
 }

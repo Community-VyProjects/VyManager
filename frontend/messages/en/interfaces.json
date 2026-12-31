@@ -3,10 +3,7 @@
     "title": "Interfaces",
     "total": "{count} total",
     "loadFailed": "Failed to load interface data",
-    "failedToLoad": "Failed to load",
-    "loading": "Loading interfaces...",
-    "failedToLoadInterfaces": "Failed to load interfaces",
-    "tryAgain": "Try Again"
+    "noTypes": "None of the interface types you may view is available on this device."
   },
   "types": {
     "bonding": "Bonding",
@@ -27,7 +24,6 @@
   },
   "titles": {
     "ethernet": "Ethernet Interfaces",
-    "vlan": "VLANs",
     "vxlan": "VXLAN Interfaces",
     "tunnel": "Tunnel Interfaces",
     "l2tpv3": "L2TPv3 Interfaces",
@@ -214,9 +210,7 @@
   "table": {
     "parent": "Parent",
     "addresses": "Addresses",
-    "extra": "Extra",
     "macHwId": "MAC / HW ID",
-    "vlans": "VLANs",
     "optic": "Optic",
     "source": "Source",
     "remotes": "Remotes",
@@ -229,10 +223,7 @@
     "cipher": "Cipher",
     "securityMode": "Security Mode",
     "acService": "AC / Service",
-    "sourceInterface": "Source Interface",
     "mode": "Mode",
-    "server": "Server",
-    "port": "Port",
     "peer": "Peer",
     "namespace": "Namespace",
     "subInterfaces": "Sub-interfaces",
@@ -252,7 +243,7 @@
       "vifS": "{count, plural, one {Showing # VIF-S} other {Showing # VIF-S}}",
       "vifC": "{count, plural, one {Showing # VIF-C} other {Showing # VIF-C}}"
     },
-    "showingVpp": "{shown, plural, one {Showing # of {total} interface} other {Showing # of {total} interfaces}}"
+    "showingVpp": "Showing {shown} of {total, plural, one {# interface} other {# interfaces}}"
   },
   "optic": {
     "alarm": "Alarm",
@@ -263,19 +254,18 @@
     "healthyTitle": "Optic healthy",
     "na": "N/A",
     "noneTitle": "No optical transceiver",
-    "error": "Error",
     "errorTitle": "Transceiver read failed",
     "absentTitle": "No transceiver detected"
   },
   "actions": {
-    "viewDiagnostics": "View transceiver diagnostics"
+    "viewDiagnostics": "View transceiver diagnostics",
+    "showVlans": "Show the VLANs of {name}"
   },
   "macsec": {
     "static": "Static"
   },
   "vpp": {
-    "memberCount": "{count, plural, one {# member} other {# members}}",
-    "bviCount": " ({count} BVI)"
+    "bridgeMembers": "{count, plural, one {# member} other {# members}}{bvi, plural, =0 {} other { (# BVI)}}"
   },
   "bridge": {
     "vifCount": "{count, plural, one {# VIF} other {# VIFs}}",
@@ -284,11 +274,14 @@
     "noVifs": "No VIFs configured on this bridge."
   },
   "wireless": {
-    "open": "Open",
-    "station": "Station",
-    "monitor": "Monitor"
+    "open": "Open"
   },
   "wireguard": {
     "auto": "Auto"
+  },
+  "adjustMss": {
+    "label": "Adjust MSS",
+    "clamp": "Clamp to path MTU",
+    "custom": "Custom MSS value"
   }
 }

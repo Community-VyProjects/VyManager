@@ -12,17 +12,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { NumberField } from "@/components/ui/number-field";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
-import { staticRoutesService, type RoutingTable } from "@/lib/api/static-routes";
+import { staticRoutesService, type RoutingTable, type StaticRouteRanges } from "@/lib/api/static-routes";
 import {
-  TABLE_RANGE,
   routingTableProblem,
   type RoutingTableFields,
   type RoutingTableProblem,
 } from "@/lib/api/static-routes-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
-import type { ApiError } from "@/lib/types/api";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface RoutingTableModalProps {
   open: boolean;
@@ -31,6 +33,8 @@ interface RoutingTableModalProps {
   existing?: RoutingTable | null;
   /** Table ids the device already has. */
   configured: number[];
+  /** Numeric bounds, from capabilities. */
+  ranges: StaticRouteRanges;
 }
 
 function tableFields(table: RoutingTable | null | undefined): RoutingTableFields {
@@ -43,6 +47,7 @@ export function RoutingTableModal({
   onSuccess,
   existing,
   configured,
+  ranges,
 }: RoutingTableModalProps) {
   const t = useTranslations("routingExtras");
   const tc = useTranslations("common");
@@ -68,14 +73,16 @@ export function RoutingTableModal({
   const patch = (fields: Partial<RoutingTableFields>) => setDraft((d) => ({ ...d, ...fields }));
   const lockedTableId = lockedIdentity(existing, (table) => table.table_id.toString(), draft.tableId);
 
-  const problemMessage = (problem: RoutingTableProblem): string => {
-    switch (problem.key) {
+  const problemMessage = (issue: RoutingTableProblem): string => {
+    switch (issue.problem) {
       case "tableIdRange":
-        return t("validation.tableIdRange", { min: problem.min, max: problem.max });
+        return tc("rangeError", { field: t("routingTableModal.tableId"), ...issue.params });
       case "tableExists":
-        return t("validation.tableExists", { name: problem.name });
+        return t("validation.tableExists", issue.params);
+      case "descriptionQuote":
       case "descriptionTooLong":
-        return t("validation.descriptionTooLong", { max: problem.max });
+      case "descriptionMultiline":
+        return tc(issue.problem, issue.params);
       default:
         return t("validation.tableIdRequired");
     }
@@ -83,7 +90,7 @@ export function RoutingTableModal({
 
   const handleSubmit = async () => {
     const original = isEdit ? initial : null;
-    const problem = routingTableProblem(original, draft, configured);
+    const problem = routingTableProblem(original, draft, configured, ranges);
     if (problem) {
       setError(problemMessage(problem));
       return;
@@ -92,15 +99,11 @@ export function RoutingTableModal({
     setSaving(true);
     setError(null);
     try {
-      const result = await staticRoutesService.saveRoutingTable(original, draft);
-      if (result && !result.success) {
-        setError(result.error || failed);
-        return;
-      }
-      if (result) onSuccess();
+      await staticRoutesService.saveRoutingTable(original, draft);
       onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || failed);
+      setError(caughtMessage(err, failed));
     } finally {
       setSaving(false);
     }
@@ -121,30 +124,18 @@ export function RoutingTableModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
+          <NumberField
+            id="table-id"
+            label={t("routingTableModal.tableId")}
+            value={lockedTableId.value}
+            onChange={(v) => patch({ tableId: v })}
+            range={ranges.table}
+            disabled={lockedTableId.disabled}
+            inputClassName={lockedTableId.disabled ? "bg-muted" : undefined}
+          />
 
           <div className="space-y-2">
-            <Label htmlFor="table-id">{t("routingTableModal.tableId", { min: TABLE_RANGE.min, max: TABLE_RANGE.max })}</Label>
-            <Input
-              id="table-id"
-              type="number"
-              min={TABLE_RANGE.min}
-              max={TABLE_RANGE.max}
-              placeholder="100"
-              value={lockedTableId.value}
-              disabled={lockedTableId.disabled}
-              className={lockedTableId.disabled ? "bg-muted" : undefined}
-              onChange={(e) => patch({ tableId: e.target.value })}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="description">{t("shared.descriptionOptional")}</Label>
+            <Label htmlFor="description"><OptionalText label={tc("description")} /></Label>
             <Input
               id="description"
               placeholder={t("routingTableModal.descriptionPlaceholder")}
@@ -156,17 +147,18 @@ export function RoutingTableModal({
           {isEdit && (
             <div className="bg-muted/50 rounded-lg p-3 space-y-1">
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">{t("routingTableModal.ipv4Routes")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("routingTableModal.ipv4Routes") })}</span>
                 <span className="font-mono">{existing.ipv4_routes.length}</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">{t("routingTableModal.ipv6Routes")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("routingTableModal.ipv6Routes") })}</span>
                 <span className="font-mono">{existing.ipv6_routes.length}</span>
               </div>
             </div>
           )}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}

@@ -5,7 +5,7 @@
  */
 
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { flowtableSaveOps, type FlowtableDraft } from "./firewall-flowtables-save-ops";
 
 // ==================== Type Definitions ====================
@@ -23,24 +23,7 @@ export interface FlowtablesConfigResponse {
 }
 
 export interface FlowtablesCapabilities {
-  version: string;
-  features: {
-    flowtables: {
-      supported: boolean;
-      description: string;
-    };
-    hardware_offload: {
-      supported: boolean;
-      description: string;
-    };
-    software_offload: {
-      supported: boolean;
-      description: string;
-    };
-  };
   offload_types: string[];
-  instance_name?: string;
-  instance_id?: string;
 }
 
 export interface FlowtableBatchOperation {
@@ -64,9 +47,7 @@ export interface VyOSResponse {
 const NO_CHANGES: VyOSResponse = { success: true, data: { message: "No changes to apply" } };
 
 class FlowtablesService {
-  /**
-   * Get flowtables capabilities based on VyOS version
-   */
+  /** Offload values the device accepts (`offload_types`). */
   async getCapabilities(): Promise<FlowtablesCapabilities> {
     return apiClient.get<FlowtablesCapabilities>("/vyos/firewall/flowtables/capabilities");
   }
@@ -85,11 +66,7 @@ class FlowtablesService {
   async batchConfigure(request: FlowtableBatchRequest): Promise<VyOSResponse> {
     if (request.operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/firewall/flowtables/batch", request);
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Create (original null) or edit a flowtable in one commit. */

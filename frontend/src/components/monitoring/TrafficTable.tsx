@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
+  Copy,
   Download,
   Pause,
   Play,
@@ -23,8 +24,11 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
+import { copyText } from "@/lib/clipboard";
+import { downloadBlob, stampedFilename } from "@/lib/download";
 import { TrafficEntry, parseTrafficLine, parseChunks } from "@/lib/monitoring/parsers";
 import { cn } from "@/lib/utils";
+import { CountFilterButtons } from "./CountFilterButtons";
 
 // ─── PCAP binary export ───────────────────────────────────────────────────────
 
@@ -198,6 +202,8 @@ interface TrafficTableProps {
 
 const MAX_ENTRIES = 1000;
 
+const TOP_PROTOS = ["TCP", "UDP", "ICMP", "ARP", "ICMPv6"];
+
 const PROTO_STYLES: Record<string, string> = {
   TCP: "bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400",
   UDP: "bg-purple-500/10 text-purple-700 border-purple-500/20 dark:text-purple-400",
@@ -230,6 +236,7 @@ export function TrafficTable({
   onClear,
 }: TrafficTableProps) {
   const t = useTranslations("monitoring");
+  const tc = useTranslations("common");
   const [entries, setEntries] = useState<TrafficEntry[]>([]);
   const [search, setSearch] = useState("");
   const [protoFilter, setProtoFilter] = useState<string | null>(null);
@@ -269,10 +276,11 @@ export function TrafficTable({
   // Flush buffer on resume
   const handleResume = () => {
     setPaused(false);
-    if (bufferRef.current.length > 0) {
+    const buffered = bufferRef.current;
+    bufferRef.current = [];
+    if (buffered.length > 0) {
       setEntries((prev) => {
-        const combined = [...prev, ...bufferRef.current];
-        bufferRef.current = [];
+        const combined = [...prev, ...buffered];
         return combined.length > MAX_ENTRIES ? combined.slice(-MAX_ENTRIES) : combined;
       });
     }
@@ -314,7 +322,7 @@ export function TrafficTable({
   };
 
   const copyToClipboard = (value: string) => {
-    navigator.clipboard.writeText(value).catch(() => {});
+    void copyText(value);
     setContextMenu(null);
   };
 
@@ -337,7 +345,7 @@ export function TrafficTable({
       const terms = search.trim().toLowerCase().split(/\s+/);
       result = result.filter((e) => {
         const haystack = `${e.srcIp} ${e.srcPort} ${e.dstIp} ${e.dstPort} ${e.proto} ${e.flags} ${e.info}`.toLowerCase();
-        return terms.every((t) => haystack.includes(t));
+        return terms.every((term) => haystack.includes(term));
       });
     }
     return result;
@@ -346,29 +354,20 @@ export function TrafficTable({
   const exportPcap = () => {
     const data = buildPcap(filteredEntries);
     const blob = new Blob([data.buffer as ArrayBuffer], { type: "application/vnd.tcpdump.pcap" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `traffic-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.pcap`;
-    document.body.appendChild(a);
-    a.click();
-    URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+    downloadBlob(stampedFilename("traffic", "pcap"), blob);
   };
 
   const handleClear = () => {
     setEntries([]);
+    // An emptied table follows new rows again, wherever it had been scrolled to.
+    autoScrollRef.current = true;
     bufferRef.current = [];
     setBufferedCount(0);
     parsedOffsetRef.current = output.length;
     setSelectedEntry(null);
+    setProtoFilter(null);
     onClear();
   };
-
-  const TOP_PROTOS = ["TCP", "UDP", "ICMP", "ARP", "ICMPv6"];
-  const displayProtos = [...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])].filter(
-    (p) => protoCounts[p]
-  );
 
   return (
     <div className="flex flex-col rounded-lg border bg-card overflow-hidden">
@@ -397,20 +396,13 @@ export function TrafficTable({
           <span className="text-xs text-muted-foreground">
             {t("traffic.packets", { count: entries.length })}
           </span>
-          {displayProtos.map((proto) => (
-            <button
-              key={proto}
-              onClick={() => setProtoFilter(protoFilter === proto ? null : proto)}
-              className={cn(
-                "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors",
-                protoFilter === proto
-                  ? PROTO_STYLES[proto] ?? "border-primary bg-primary/10 text-primary"
-                  : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-              )}
-            >
-              {proto} {protoCounts[proto]}
-            </button>
-          ))}
+          <CountFilterButtons
+            order={[...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])]}
+            counts={protoCounts}
+            active={protoFilter}
+            onChange={setProtoFilter}
+            activeClassName={(proto) => PROTO_STYLES[proto] ?? "border-primary bg-primary/10 text-primary"}
+          />
           {paused && bufferedCount > 0 && (
             <Badge variant="secondary" className="text-[10px]">
               {t("traffic.buffered", { count: bufferedCount })}
@@ -419,13 +411,14 @@ export function TrafficTable({
         </div>
 
         {/* Controls — pushed right */}
-        <div className="flex items-center gap-1.5 ml-auto">
+        <div className="flex flex-wrap items-center gap-1.5 ml-auto">
           <div className="relative">
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("traffic.filterRows")}
+              aria-label={t("traffic.filterRows")}
               className="h-7 pl-6 pr-2 text-xs w-40"
             />
             {search && (
@@ -454,7 +447,7 @@ export function TrafficTable({
             size="sm"
             className="h-7 px-2"
             onClick={exportPcap}
-            disabled={entries.length === 0}
+            disabled={filteredEntries.length === 0}
             title={t("traffic.exportPcap")}
           >
             <Download className="h-3.5 w-3.5" />
@@ -464,8 +457,8 @@ export function TrafficTable({
             size="sm"
             className="h-7 px-2 text-muted-foreground"
             onClick={handleClear}
-            disabled={entries.length === 0}
-            title={t("table.clear")}
+            disabled={entries.length === 0 && bufferedCount === 0}
+            title={tc("clear")}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
@@ -483,7 +476,7 @@ export function TrafficTable({
           <TableHeader className="sticky top-0 z-10 bg-card">
             <TableRow className="hover:bg-transparent border-b">
               <TableHead className="w-[110px] text-xs py-2">{t("traffic.time")}</TableHead>
-              <TableHead className="w-[70px] text-xs py-2">{t("traffic.protocol")}</TableHead>
+              <TableHead className="w-[70px] text-xs py-2">{t("filter.attributes.protocol")}</TableHead>
               <TableHead className="w-[130px] text-xs py-2">{t("traffic.srcIp")}</TableHead>
               <TableHead className="w-[62px] text-xs py-2">{t("traffic.srcPort")}</TableHead>
               <TableHead className="w-[130px] text-xs py-2">{t("traffic.dstIp")}</TableHead>
@@ -497,10 +490,10 @@ export function TrafficTable({
             {filteredEntries.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} className="py-16 text-center text-muted-foreground text-sm">
-                  {isRunning
-                    ? t("traffic.waiting")
-                    : entries.length > 0
+                  {entries.length > 0
                     ? t("traffic.noMatch")
+                    : isRunning
+                    ? t("traffic.waiting")
                     : t("traffic.empty")}
                 </TableCell>
               </TableRow>
@@ -515,7 +508,7 @@ export function TrafficTable({
                     }
                     onContextMenu={(e) => handleContextMenu(e, entry.srcIp || entry.info)}
                     className={cn(
-                      "cursor-pointer text-xs",
+                      "group cursor-pointer text-xs",
                       isSelected && "bg-muted/60"
                     )}
                   >
@@ -591,10 +584,10 @@ export function TrafficTable({
               { label: t("table.timestamp"), value: selectedEntry.timestamp },
               { label: t("traffic.networkProtocol"), value: selectedEntry.networkProto },
               { label: t("traffic.transportProtocol"), value: selectedEntry.proto },
-              { label: t("traffic.sourceIp"), value: selectedEntry.srcIp || "—" },
-              { label: t("traffic.sourcePort"), value: selectedEntry.srcPort || "—" },
-              { label: t("traffic.destinationIp"), value: selectedEntry.dstIp || "—" },
-              { label: t("traffic.destinationPort"), value: selectedEntry.dstPort || "—" },
+              { label: t("filter.attributes.src_host"), value: selectedEntry.srcIp || "—" },
+              { label: t("filter.attributes.src_port"), value: selectedEntry.srcPort || "—" },
+              { label: t("filter.attributes.dst_host"), value: selectedEntry.dstIp || "—" },
+              { label: t("filter.attributes.dst_port"), value: selectedEntry.dstPort || "—" },
               { label: t("traffic.tcpFlags"), value: selectedEntry.flags || "—" },
               { label: t("traffic.lengthBytes"), value: selectedEntry.length || "—" },
             ].map(({ label, value }) => (
@@ -653,7 +646,7 @@ export function TrafficTable({
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted transition-colors text-left"
               onClick={() => copyToClipboard(contextMenu.value)}
             >
-              <Download className="h-3.5 w-3.5 text-muted-foreground" />
+              <Copy className="h-3.5 w-3.5 text-muted-foreground" />
               {t("table.copyValue")}
             </button>
           </div>

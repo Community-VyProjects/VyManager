@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Select,
@@ -9,12 +8,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { showService, InterfaceName } from "@/lib/api/show";
+import type { InterfaceName } from "@/lib/api/show";
+import { usePickLists, usePickListText } from "@/hooks/usePickLists";
 import {
   fromSelectValue,
   interfaceSelectOptions,
   toSelectValue,
 } from "@/lib/interface-select-options";
+
+const PICKS = ["interfaces"] as const;
 
 export interface InterfaceSelectProps {
   /** Currently selected interface name (or sentinel `noneOption.value`). */
@@ -43,6 +45,8 @@ export interface InterfaceSelectProps {
    * and an empty `value` shows it as selected.
    */
   noneOption?: { label: string; value: string };
+  /** Fixed values the leaf takes besides interface names (e.g. `any`), listed after `noneOption`. */
+  extraOptions?: { label: string; value: string }[];
 }
 
 /**
@@ -62,36 +66,19 @@ export function InterfaceSelect({
   className,
   emptyText,
   noneOption,
+  extraOptions,
 }: InterfaceSelectProps) {
   const t = useTranslations("sharedUi");
   const provided = interfaces !== undefined;
-  const [fetched, setFetched] = useState<InterfaceName[]>([]);
-  const [loading, setLoading] = useState(false);
+  const { lists, loading, error: loadError } = usePickLists(PICKS, !provided);
+  const pickListText = usePickListText();
 
-  useEffect(() => {
-    if (provided) return;
-    let active = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- show loading while fetching interface options
-    setLoading(true);
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (active) setFetched(res.interfaces);
-      })
-      .catch(() => {
-        if (active) setFetched([]);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [provided]);
-
-  let list = provided ? interfaces! : fetched;
+  let list = provided ? interfaces! : lists.interfaces;
+  const loadFailed = !provided && loadError !== null;
   if (filter) list = list.filter(filter);
-  list = interfaceSelectOptions(list, value, noneOption?.value);
+  // A fixed value is its own item, never a stray interface name.
+  const fixed = extraOptions?.some((option) => option.value === value) ?? false;
+  list = interfaceSelectOptions(list, fixed ? "" : value, noneOption?.value);
 
   return (
     <Select
@@ -100,14 +87,30 @@ export function InterfaceSelect({
       disabled={disabled}
     >
       <SelectTrigger id={id} className={className}>
-        <SelectValue placeholder={loading ? t("interfaceSelect.loading") : (placeholder ?? t("interfaceSelect.placeholder"))} />
+        <SelectValue
+          placeholder={
+            loading
+              ? t("interfaceSelect.loading")
+              : loadFailed
+                ? pickListText("interfaces")
+                : (placeholder ?? t("interfaceSelect.placeholder"))
+          }
+        />
       </SelectTrigger>
       <SelectContent>
+        {loadFailed && (
+          <div className="px-2 py-1.5 text-sm text-destructive whitespace-pre-wrap">{loadError}</div>
+        )}
         {noneOption && (
           <SelectItem value={toSelectValue(noneOption.value, noneOption.value)}>{noneOption.label}</SelectItem>
         )}
-        {list.length === 0 && !noneOption ? (
-          <div className="px-2 py-1.5 text-sm text-muted-foreground">{emptyText ?? t("interfaceSelect.empty")}</div>
+        {extraOptions?.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+        {list.length === 0 && !noneOption && !extraOptions?.length && !loadFailed ? (
+          <div className="px-2 py-1.5 text-sm text-muted-foreground whitespace-pre-wrap">{emptyText ?? t("interfaceSelect.empty")}</div>
         ) : (
           list.map((iface) => (
             <SelectItem key={iface.name} value={iface.name}>

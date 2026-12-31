@@ -4,9 +4,11 @@ One class holds the commands both VyOS versions have. ``purge-timeout`` and
 IPv6 peer, listen and multicast addresses exist only on 1.5; those live on
 ``conntrack_sync_versions.v1_5.ConntrackSyncMapperV1_5``.
 """
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from vyos_builders.value_checks import interface_name
+
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "conntrack-sync"]
 
@@ -14,33 +16,20 @@ BASE = ["service", "conntrack-sync"]
 ACCEPT_PROTOCOLS = ["tcp", "udp", "icmp", "icmp6", "sctp", "dccp"]
 EXPECT_SYNC_PROTOCOLS = ["all", "ftp", "sip", "h323", "nfs", "sqlnet"]
 
+# Lab val_help bounds, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "event_listen_queue_size": {"min": 0, "max": 4294967295},
+    "interface_port": {"min": 1, "max": 65535},
+    "sync_queue_size": {"min": 0, "max": 4294967295},
+}
 
-class ConntrackSyncMapper(BaseFeatureMapper):
+
+class ConntrackSyncMapper(VersionedNodeMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "purge-timeout": ("get_purge_timeout", "get_purge_timeout_delete"),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Conntrack-sync nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"conntrack-sync {node} is not supported on this device")
+    _NODE_LABEL = "conntrack-sync {node}"
 
     # ========================================================================
     # Value lists
@@ -51,6 +40,10 @@ class ConntrackSyncMapper(BaseFeatureMapper):
 
     def expect_sync_values(self) -> List[str]:
         return list(EXPECT_SYNC_PROTOCOLS)
+
+    def defaults(self) -> Dict[str, Any]:
+        """The value the device uses while the leaf is unset."""
+        return {"event_listen_queue_size": 8, "mcast_group": "225.0.0.50", "sync_queue_size": 1}
 
     def address_families(self) -> List[str]:
         """Address families interface peer, listen-address and mcast-group accept."""
@@ -64,6 +57,9 @@ class ConntrackSyncMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_conntrack_sync_config
 
         return parse_conntrack_sync_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Top-level paths
@@ -152,28 +148,31 @@ class ConntrackSyncMapper(BaseFeatureMapper):
     # interface/<name>
     # ========================================================================
 
+    def _interface(self, interface: str) -> List[str]:
+        return BASE + ["interface", interface_name("interface", interface)]
+
     def get_interface(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface]
+        return self._interface(interface)
 
     def get_interface_delete(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface]
+        return self._interface(interface)
 
     def get_interfaces_delete(self) -> List[str]:
         return BASE + ["interface"]
 
     # interface/<name>/peer
     def get_interface_peer(self, interface: str, peer: str) -> List[str]:
-        return BASE + ["interface", interface, "peer", peer]
+        return self._interface(interface) + ["peer", peer]
 
     def get_interface_peer_delete(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface, "peer"]
+        return self._interface(interface) + ["peer"]
 
     # interface/<name>/port
     def get_interface_port(self, interface: str, port: str) -> List[str]:
-        return BASE + ["interface", interface, "port", port]
+        return self._interface(interface) + ["port", port]
 
     def get_interface_port_delete(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface, "port"]
+        return self._interface(interface) + ["port"]
 
     # ========================================================================
     # listen-address (multi-value)

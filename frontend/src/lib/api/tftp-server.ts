@@ -1,4 +1,14 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
+import {
+  tftpDeleteListenOps,
+  tftpDeleteOps,
+  tftpGeneralOps,
+  tftpListenOps,
+  tftpSetupOps,
+  type TFTPServerGeneral,
+} from "./tftp-server-save-ops";
 
 // ============================================================================
 // Config types (mirror backend Pydantic models)
@@ -10,22 +20,33 @@ export interface TFTPServerListenAddress {
 }
 
 export interface TFTPServerConfig {
+  /** `service tftp-server` exists on the device. */
+  configured: boolean;
   directory: string | null;
   allow_upload: boolean;
   port: string | null;
   listen_addresses: TFTPServerListenAddress[];
 }
 
+interface FeatureFlag {
+  supported: boolean;
+  description: string;
+}
+
+export type TFTPServerRangeKey = "port";
+
+export type TFTPServerRanges = Record<TFTPServerRangeKey, NumberRange>;
+
 export interface TFTPServerCapabilities {
   version: string;
+  ranges: TFTPServerRanges;
   features: {
-    tftp_server: { supported: boolean; description: string };
-    directory: { supported: boolean; description: string };
-    allow_upload: { supported: boolean; description: string };
-    port: { supported: boolean; description: string; default: string };
-    listen_address: { supported: boolean; description: string };
+    tftp_server: FeatureFlag;
+    directory: FeatureFlag;
+    allow_upload: FeatureFlag;
+    port: FeatureFlag & { default: string };
+    listen_address: FeatureFlag;
   };
-  version_info: { is_1_4: boolean; is_1_5: boolean };
 }
 
 export interface BatchOperation {
@@ -39,17 +60,7 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
-export interface TFTPServerGeneralUpdate {
-  original: TFTPServerConfig;
-  directory: string;
-  allowUpload: boolean;
-  port: string; // "" = default (69)
-}
-
-export interface TFTPServerListenAddressUpdate {
-  address: string;
-  vrf: string; // "" = no VRF
-}
+const NO_CHANGES: VyOSResponse = { success: true };
 
 // ============================================================================
 // Service
@@ -66,58 +77,38 @@ class TFTPServerService {
     });
   }
 
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
+  /** Post one batch (none when empty); a rejected commit throws an `ApiError`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/tftp-server/batch", {
       operations,
     });
-    if (!result.success) throw new Error(result.error || "Operation failed");
-    return result;
+    return throwIfFailed(result);
   }
 
-  async updateGeneral(u: TFTPServerGeneralUpdate): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const o = u.original;
+  /** The first commit: the settings and one listen address together (see save-ops). */
+  async setup(general: TFTPServerGeneral, listen: TFTPServerListenAddress): Promise<VyOSResponse> {
+    return this.batchConfigure(tftpSetupOps(general, listen));
+  }
 
-    const dir = u.directory.trim();
-    if (dir !== (o.directory ?? "")) {
-      if (dir === "") ops.push({ op: "delete_directory" });
-      else ops.push({ op: "set_directory", value: dir });
-    }
-
-    if (u.allowUpload !== o.allow_upload) {
-      ops.push({ op: u.allowUpload ? "set_allow_upload" : "delete_allow_upload" });
-    }
-
-    const port = u.port.trim();
-    if (port !== (o.port ?? "")) {
-      if (port === "") ops.push({ op: "delete_port" });
-      else ops.push({ op: "set_port", value: port });
-    }
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+  async updateGeneral(original: TFTPServerConfig, updated: TFTPServerGeneral): Promise<VyOSResponse> {
+    return this.batchConfigure(tftpGeneralOps(original, updated));
   }
 
   async saveListenAddress(
     original: TFTPServerListenAddress | null,
-    u: TFTPServerListenAddressUpdate
+    updated: TFTPServerListenAddress,
   ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const addr = u.address.trim();
-    if (original === null) ops.push({ op: "set_listen_address", value: addr });
-
-    const vrf = u.vrf.trim();
-    if (vrf !== (original?.vrf ?? "")) {
-      if (vrf === "") ops.push({ op: "delete_listen_address_vrf", value: addr });
-      else ops.push({ op: "set_listen_address_vrf", value: `${addr},${vrf}` });
-    }
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+    return this.batchConfigure(tftpListenOps(original, updated));
   }
 
   async deleteListenAddress(address: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_listen_address", value: address }]);
+    return this.batchConfigure(tftpDeleteListenOps(address));
+  }
+
+  /** `delete service tftp-server`: settings and every listen address. */
+  async deleteService(): Promise<VyOSResponse> {
+    return this.batchConfigure(tftpDeleteOps());
   }
 }
 

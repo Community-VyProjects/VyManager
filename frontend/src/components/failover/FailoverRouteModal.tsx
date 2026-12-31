@@ -11,15 +11,17 @@ import {
 } from "@/components/ui/dialog";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
-import { failoverService, type FailoverCapabilities, type FailoverRoute } from "@/lib/api/failover";
+import type { FailoverCapabilities, FailoverRoute, FailoverWriteService } from "@/lib/api/failover";
 import {
   DEFAULT_CHECK_POLICY,
   DEFAULT_CHECK_TYPE,
@@ -34,13 +36,17 @@ import {
   type FailoverProblem,
   type FailoverTargetRow,
 } from "@/lib/api/failover-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface FailoverRouteModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  /** Sends the save: the global failover tree, or a VRF's. */
+  service: FailoverWriteService;
   capabilities: FailoverCapabilities;
   /** Destinations already configured (a create must not reuse one). */
   destinations: string[];
@@ -60,12 +66,18 @@ export function FailoverRouteModal({
   open,
   onOpenChange,
   onSuccess,
+  service,
   capabilities,
   destinations,
   existingRoute,
 }: FailoverRouteModalProps) {
   const t = useTranslations("failover");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    metricRange: t("modal.metric"),
+    portRange: tc("port"),
+    timeoutRange: t("healthCheck.timeout"),
+  };
   const isEdit = modalIsEdit(existingRoute);
   const original = existingRoute ?? null;
   const features = capabilities.features;
@@ -119,7 +131,11 @@ export function FailoverRouteModal({
   // Submit
   // ==========================================================================
 
-  const problemText = (p: FailoverProblem) => t(`validation.${p.key}`, p.values);
+  const problemText = (p: FailoverProblem) => {
+    if (!isFieldRange(rangeLabels, p.problem)) return t(`validation.${p.problem}`, p.params);
+    const error = tc("rangeError", { field: rangeLabels[p.problem], ...p.params });
+    return tc("rowError", { name: p.params.name ?? "", error });
+  };
 
   const handleSubmit = async () => {
     const issue = failoverProblem(original, form, capabilities, { destinations });
@@ -130,12 +146,12 @@ export function FailoverRouteModal({
     setLoading(true);
     setError(null);
     try {
-      if (original) await failoverService.updateRoute(original, form, capabilities);
-      else await failoverService.createRoute(form, capabilities);
+      if (original) await service.updateRoute(original, form, capabilities);
+      else await service.createRoute(form, capabilities);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t(isEdit ? "modal.updateFailed" : "modal.createFailed"));
+      setError(caughtMessage(err, t(isEdit ? "modal.updateFailed" : "modal.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -145,29 +161,23 @@ export function FailoverRouteModal({
   // Render helpers
   // ==========================================================================
 
-  const rangeText = (range: { min: number; max: number }) =>
-    t("modal.rangePlaceholder", { min: range.min, max: range.max });
-
   const numberField = (
     id: string,
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: { min: number; max: number },
+    range: NumberRange,
   ) => (
-    <div className="space-y-1">
-      <Label className="text-xs" htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type="number"
-        className="h-8 text-xs"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={rangeText(range)}
-        min={range.min}
-        max={range.max}
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={range}
+      className="space-y-1"
+      labelClassName="text-xs"
+      inputClassName="h-8 text-xs"
+    />
   );
 
   const renderHealthCheck = (kind: Kind, index: number, prefix: string, check: FailoverCheckForm) => (
@@ -180,9 +190,10 @@ export function FailoverRouteModal({
           <Label className="text-xs" htmlFor={`${prefix}-check-type`}>{t("healthCheck.type")}</Label>
           <NamedListSelect
             id={`${prefix}-check-type`}
+            disabled={loading}
             value={check.type}
             names={features.check_type.values}
-            noneLabel={t("modal.defaultValue", { value: DEFAULT_CHECK_TYPE })}
+            noneLabel={tc("defaultPlaceholder", { value: DEFAULT_CHECK_TYPE })}
             onValueChange={(type) => updateCheck(kind, index, { type })}
           />
         </div>
@@ -190,16 +201,17 @@ export function FailoverRouteModal({
           <Label className="text-xs" htmlFor={`${prefix}-check-policy`}>{t("healthCheck.policy")}</Label>
           <NamedListSelect
             id={`${prefix}-check-policy`}
+            disabled={loading}
             value={check.policy}
             names={features.check_policy.values}
-            noneLabel={t("modal.defaultValue", { value: DEFAULT_CHECK_POLICY })}
+            noneLabel={tc("defaultPlaceholder", { value: DEFAULT_CHECK_POLICY })}
             onValueChange={(policy) => updateCheck(kind, index, { policy })}
           />
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        {numberField(`${prefix}-check-port`, t("healthCheck.port"), check.port, (port) => updateCheck(kind, index, { port }), features.check_port)}
-        {numberField(`${prefix}-check-timeout`, t("healthCheck.timeout"), check.timeout, (timeout) => updateCheck(kind, index, { timeout }), features.check_timeout)}
+        {numberField(`${prefix}-check-port`, tc("port"), check.port, (port) => updateCheck(kind, index, { port }), capabilities.ranges.check_port)}
+        {numberField(`${prefix}-check-timeout`, t("healthCheck.timeout"), check.timeout, (timeout) => updateCheck(kind, index, { timeout }), capabilities.ranges.check_timeout)}
       </div>
 
       <div className="space-y-2">
@@ -239,6 +251,7 @@ export function FailoverRouteModal({
                     <Label className="text-xs" htmlFor={`${targetId}-iface`}>{t("modal.interface")}</Label>
                     <InterfaceSelect
                       id={`${targetId}-iface`}
+                      disabled={loading}
                       className="h-8 text-xs"
                       value={target.interface}
                       onValueChange={(v) => setTarget({ interface: v })}
@@ -248,12 +261,14 @@ export function FailoverRouteModal({
                 )}
                 {showTargetVrf && (
                   <div className="space-y-1">
-                    <Label className="text-xs" htmlFor={`${targetId}-vrf`}>{t("modal.vrf")}</Label>
+                    <Label className="text-xs" htmlFor={`${targetId}-vrf`}>{tc("vrf")}</Label>
                     <VrfSelect
                       id={`${targetId}-vrf`}
+                      disabled={loading}
                       className="h-8 text-xs"
                       value={target.vrf}
                       onValueChange={(v) => setTarget({ vrf: v })}
+                      extraOptions={[{ label: tc("default"), value: "default" }]}
                     />
                   </div>
                 )}
@@ -277,7 +292,7 @@ export function FailoverRouteModal({
 
   const renderGatewayFields = (kind: Kind, index: number, prefix: string, row: GatewayRow) => (
     <div className="grid grid-cols-2 gap-3 items-end">
-      {numberField(`${prefix}-metric`, t("modal.metric"), row.metric, (metric) => updateRow(kind, index, { metric }), features.metric)}
+      {numberField(`${prefix}-metric`, t("modal.metric"), row.metric, (metric) => updateRow(kind, index, { metric }), capabilities.ranges.metric)}
       <div className="flex items-center space-x-2 pb-1">
         <Checkbox
           id={`${prefix}-onlink`}
@@ -311,9 +326,9 @@ export function FailoverRouteModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 pb-2">
+        <fieldset disabled={loading} className="space-y-6 pb-2 min-w-0">
           <div className="space-y-2">
-            <Label htmlFor="failover-destination">{t("modal.destination")}</Label>
+            <Label htmlFor="failover-destination">{t("destination")}</Label>
             <Input
               id="failover-destination"
               value={destination.value}
@@ -328,7 +343,7 @@ export function FailoverRouteModal({
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-medium">{t("modal.nextHops")}</h4>
+              <h4 className="text-sm font-medium">{t("nextHops")}</h4>
               <Button
                 type="button"
                 variant="outline"
@@ -361,7 +376,7 @@ export function FailoverRouteModal({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <Label className="text-xs" htmlFor={`nh-${nhIndex}-addr`}>{t("modal.addressRequired")}</Label>
+                    <Label className="text-xs" htmlFor={`nh-${nhIndex}-addr`}>{t("modal.address")} <span className="text-destructive">*</span></Label>
                     <Input
                       id={`nh-${nhIndex}-addr`}
                       className="h-8 text-xs font-mono"
@@ -371,9 +386,10 @@ export function FailoverRouteModal({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs" htmlFor={`nh-${nhIndex}-iface`}>{t("modal.interfaceRequired")}</Label>
+                    <Label className="text-xs" htmlFor={`nh-${nhIndex}-iface`}>{t("modal.interface")} <span className="text-destructive">*</span></Label>
                     <InterfaceSelect
                       id={`nh-${nhIndex}-iface`}
+                      disabled={loading}
                       className="h-8 text-xs"
                       value={nh.interface}
                       onValueChange={(v) => updateRow("next_hops", nhIndex, { interface: v })}
@@ -392,7 +408,7 @@ export function FailoverRouteModal({
               <Separator />
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-medium">{t("modal.dhcpInterfaces")}</h4>
+                  <h4 className="text-sm font-medium">{t("dhcpInterfaces")}</h4>
                   <Button
                     type="button"
                     variant="outline"
@@ -427,9 +443,10 @@ export function FailoverRouteModal({
 
                       <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                          <Label className="text-xs" htmlFor={`dhcp-${dIndex}-name`}>{t("modal.nameRequired")}</Label>
+                          <Label className="text-xs" htmlFor={`dhcp-${dIndex}-name`}>{tc("name")} <span className="text-destructive">*</span></Label>
                           <InterfaceSelect
                             id={`dhcp-${dIndex}-name`}
+                            disabled={loading}
                             className="h-8 text-xs"
                             value={d.name}
                             onValueChange={(v) => updateRow("dhcp_interfaces", dIndex, { name: v })}
@@ -440,6 +457,7 @@ export function FailoverRouteModal({
                           <Label className="text-xs" htmlFor={`dhcp-${dIndex}-iface`}>{t("modal.interface")}</Label>
                           <InterfaceSelect
                             id={`dhcp-${dIndex}-iface`}
+                            disabled={loading}
                             className="h-8 text-xs"
                             value={d.interface}
                             onValueChange={(v) => updateRow("dhcp_interfaces", dIndex, { interface: v })}
@@ -456,14 +474,9 @@ export function FailoverRouteModal({
               </div>
             </>
           )}
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

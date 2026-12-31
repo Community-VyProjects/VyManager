@@ -11,10 +11,7 @@
     "editingInterface": "Editing interface <code>{name}</code>",
     "createDescription": "Create a new Input Functional Block (IFB) interface for traffic redirection and shaping.",
     "interfaceName": "Interface Name",
-    "nameImmutable": "Interface name cannot be changed.",
-    "namePatternHint": "Must match pattern: ifb0, ifb1, ifb2, ...",
     "redirectTo": "Redirect To",
-    "redirectHint": "Redirect incoming packets to a destination interface",
     "disableInterface": "Disable Interface",
     "createInterface": "Create Interface",
     "errors": {

@@ -1,40 +1,38 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { RefreshCw, ShieldAlert } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { requestError, suricataService, type SuricataCapabilities } from "@/lib/api/suricata";
-import { showService, type InterfaceName } from "@/lib/api/show";
+import { answeredMessage, answeredRun, caughtMessage } from "@/lib/api-error";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
+import { suricataService, type SuricataCapabilities } from "@/lib/api/suricata";
+import type { InterfaceName } from "@/lib/api/show";
 import {
   blockers,
   cloneConfig,
   configsEqual,
-  editorDraft,
   emptyConfig,
+  type EveValues,
   type SuricataConfig,
-} from "@/lib/suricata-model";
+} from "@/lib/api/suricata-save-ops";
+import { Loads } from "@/lib/overlapping-reads";
 import { SuricataEditor } from "./SuricataEditor";
+import { useIssueText } from "./SuricataFields";
 import { SuricataSetup } from "./SuricataSetup";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function SuricataContent() {
   const t = useTranslations("suricata");
   const tc = useTranslations("common");
+  const issueText = useIssueText();
   const { canWrite } = usePermissions();
   const hasWrite = canWrite(FeatureGroup.SURICATA);
   const searchParams = useSearchParams();
@@ -42,32 +40,46 @@ export function SuricataContent() {
   const [capabilities, setCapabilities] = useState<SuricataCapabilities | null>(null);
   const [original, setOriginal] = useState<SuricataConfig | null>(null);
   const [draft, setDraft] = useState<SuricataConfig | null>(null);
+  const pickListText = usePickListText();
   const [interfaces, setInterfaces] = useState<InterfaceName[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [interfacesError, setInterfacesError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [confirmRefresh, setConfirmRefresh] = useState(false);
 
+  const [loads] = useState(() => new Loads());
+  /** Reads capabilities, config and interfaces; throws when Suricata itself cannot be read. */
+  const fetchAll = useCallback(async (refresh: boolean, overtaken: () => boolean) => {
+    try {
+      const [caps, cfg, picks] = await Promise.all([
+        suricataService.getCapabilities(),
+        suricataService.getConfig(refresh),
+        readPickLists(["interfaces"], pickListText),
+      ]);
+      if (overtaken()) return;
+      setCapabilities(caps);
+      setOriginal(cfg);
+      setDraft(cloneConfig(cfg));
+      setInterfaces(picks.lists.interfaces);
+      setInterfacesError(picks.errors.join("\n") || null);
+      setError(null);
+    } finally {
+      if (!overtaken()) setLoading(false);
+    }
+  }, [pickListText]);
+
   const load = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     setLoading(true);
     setError(null);
     try {
-      const [caps, cfg, ifaces] = await Promise.all([
-        suricataService.getCapabilities(),
-        suricataService.getConfig(refresh),
-        showService.getAllInterfaces().catch(() => ({ interfaces: [] as InterfaceName[] })),
-      ]);
-      setCapabilities(caps);
-      setOriginal(cfg);
-      setDraft(editorDraft(cfg));
-      setInterfaces(ifaces.interfaces);
+      await fetchAll(refresh, overtaken);
     } catch (err) {
-      setError(requestError(err));
-    } finally {
-      setLoading(false);
+      if (!overtaken()) setError(answeredMessage(err, t("loadFailed")));
     }
-  }, []);
+  }, [fetchAll, t, loads]);
 
   useEffect(() => {
     void load(false);
@@ -79,10 +91,18 @@ export function SuricataContent() {
     document.getElementById(section)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [searchParams, loading, original]);
 
+  const eve: EveValues = useMemo(
+    () => ({
+      filetypes: capabilities?.features.eve_log.filetypes || [],
+      types: capabilities?.features.eve_log.types || [],
+    }),
+    [capabilities],
+  );
+
   async function save(next: SuricataConfig, base: SuricataConfig) {
-    const reasons = blockers(next);
+    const reasons = blockers(next, eve, base);
     if (reasons.length > 0) {
-      setError(reasons[0]);
+      setError(issueText(reasons[0]));
       return;
     }
     setSaving(true);
@@ -91,46 +111,23 @@ export function SuricataContent() {
       await suricataService.save(base, next);
       await load(true);
     } catch (err) {
-      setError(requestError(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function remove() {
-    setSaving(true);
-    setError(null);
-    setConfirmRemove(false);
-    try {
-      await suricataService.remove();
-      await load(true);
-    } catch (err) {
-      setError(requestError(err));
+      setError(caughtMessage(err, tc("saveFailed")));
     } finally {
       setSaving(false);
     }
   }
 
   if (loading && !original) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error && !original) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => void load(true)}>{tc("retry")}</Button>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={() => void load(true)} />;
   }
 
   const supported = capabilities?.features.suricata.supported ?? false;
   const dirty = original && draft ? !configsEqual(original, draft) : false;
-  const saveBlocked = draft ? blockers(draft) : [];
+  const saveBlocked = draft ? blockers(draft, eve, original) : [];
 
   return (
     <div className="flex h-full flex-col">
@@ -161,7 +158,16 @@ export function SuricataContent() {
               </Button>
             ) : null}
             {supported && original?.configured && hasWrite && dirty ? (
-              <Button size="sm" variant="outline" disabled={saving} onClick={() => original && setDraft(editorDraft(cloneConfig(original)))}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={saving}
+                onClick={() => {
+                  if (!original) return;
+                  setDraft(cloneConfig(original));
+                  setError(null);
+                }}
+              >
                 {t("discard")}
               </Button>
             ) : null}
@@ -179,10 +185,10 @@ export function SuricataContent() {
             </Button>
           </div>
         </div>
-        {dirty && saveBlocked.length > 0 ? (
-          <p className="mt-3 text-sm text-destructive">{saveBlocked[0]}</p>
-        ) : null}
-        {error ? <p className="mt-3 text-sm text-destructive whitespace-pre-wrap">{error}</p> : null}
+        <div className="mt-3 space-y-2 empty:hidden">
+          <FormErrorLine message={error} />
+          <FormErrorLine message={interfacesError} />
+        </div>
       </div>
 
       <div className="flex-1 space-y-6 overflow-auto p-6">
@@ -196,6 +202,7 @@ export function SuricataContent() {
         ) : !original?.configured ? (
           <SuricataSetup
             interfaces={interfaces}
+            eve={eve}
             hasWrite={hasWrite}
             saving={saving}
             onSave={(config) => void save(config, emptyConfig())}
@@ -204,8 +211,10 @@ export function SuricataContent() {
           <>
             <SuricataEditor
               draft={draft}
+              stored={original}
               onChange={setDraft}
               interfaces={interfaces}
+              eve={eve}
               hasWrite={hasWrite}
               saving={saving}
             />
@@ -223,36 +232,30 @@ export function SuricataContent() {
         ) : null}
       </div>
 
-      <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("removeSuricataTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("removeSuricataDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void remove()}>{t("remove")}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <AlertDialog open={confirmRefresh} onOpenChange={setConfirmRefresh}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("discardUnsavedTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("discardUnsavedDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("keepEditing")}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { setConfirmRefresh(false); void load(true); }}>
-              {tc("refresh")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog
+        open={confirmRemove}
+        onOpenChange={setConfirmRemove}
+        action={{
+          title: t("removeSuricataTitle"),
+          description: t("removeSuricataDescription"),
+          confirmLabel: tc("remove"),
+          failedMessage: t("removeFailed"),
+          destructive: true,
+          run: answeredRun(() => suricataService.remove(), t("removeFailed")),
+          onSuccess: () => void load(true),
+        }}
+      />
+      <PageConfirmDialog
+        open={confirmRefresh}
+        onOpenChange={setConfirmRefresh}
+        action={{
+          title: t("discardUnsavedTitle"),
+          description: t("discardUnsavedDescription"),
+          confirmLabel: tc("refresh"),
+          failedMessage: t("loadFailed"),
+          run: answeredRun(() => fetchAll(true, loads.begin()), t("loadFailed")),
+        }}
+      />
     </div>
   );
 }

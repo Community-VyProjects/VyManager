@@ -5,6 +5,14 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
+from gql_show import gql_text, show_field
+from vyos_mappers.system.environment import SystemEnvironmentMapper
+
+HARDWARE_ALIAS = "HardwareSensors"
+
+# Detail of the REST route's answer when ``show environment sensors`` failed.
+HARDWARE_READ_FAILED = "Unable to read hardware sensors"
+
 
 class HardwareSensor(BaseModel):
     name: str
@@ -17,34 +25,26 @@ class HardwareSensor(BaseModel):
 class HardwareSensorsResponse(BaseModel):
     sensors: List[HardwareSensor] = Field(default_factory=list)
     raw: str = ""
-    summary: str = ""
     error: Optional[str] = None
 
 
+# ``sensors`` scales electrical readings and limits one by one: ``800.00 mW  (crit =   6.00 W)``.
+_PREFIXES = {"n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3, "M": 1e6, "G": 1e9}
+_NUMBER = re.compile(r"([-+]?\d+(?:\.\d+)?)(?:\s*([numkMG])[WVAJ]\b)?")
+
+
 def _as_numeric(value: Optional[str]) -> Optional[float]:
-    if value is None:
-        return None
-    match = re.search(r"[-+]?\d+(?:\.\d+)?", value)
+    """The first number in ``value``, in its base unit."""
+    match = _NUMBER.search(value or "")
     if not match:
         return None
-    return float(match.group(0))
+    return float(match.group(1)) * _PREFIXES.get(match.group(2), 1)
 
 
-def _build_hardware_summary(sensors: List[HardwareSensor]) -> str:
-    """Return a compact global status sentence from the parsed sensor states."""
-    critical_count = sum(1 for sensor in sensors if sensor.status == "critical")
-    warning_count = sum(1 for sensor in sensors if sensor.status == "warning")
-
-    if critical_count == 0 and warning_count == 0:
-        return "No issues"
-
-    parts: List[str] = []
-    if critical_count:
-        parts.append(f"{critical_count} in critical" if critical_count != 1 else "1 in critical")
-    if warning_count:
-        parts.append(f"{warning_count} in warning" if warning_count != 1 else "1 in warning")
-
-    return " and ".join(parts)
+def _threshold(name: str, text: str) -> Optional[str]:
+    """The threshold ``name`` as printed, unit included: the reading may be in another one."""
+    match = re.search(rf"\b{name}\s*=\s*([^,)]+)", text)
+    return match.group(1).strip() if match else None
 
 
 def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
@@ -75,12 +75,14 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
             error=(text or "").strip(),
         )
     if "no sensors available" in lower_text or "no sensors found" in lower_text:
-        return HardwareSensorsResponse(sensors=[], raw=text or "", summary="")
+        return HardwareSensorsResponse(sensors=[], raw=text or "")
     
-    lines = (text or "").splitlines()
+    # Thresholds that do not fit are wrapped onto lines of their own, each opening
+    # with a parenthesis: join them to the sensor they belong to.
+    lines = re.sub(r"\n[ \t]*\(", " (", text or "").splitlines()
     current_adapter = None
     
-    for i, raw_line in enumerate(lines):
+    for raw_line in lines:
         line = raw_line.rstrip()
         stripped = line.strip()
         
@@ -103,34 +105,27 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
         # Build full sensor name with adapter prefix
         full_name = f"{current_adapter}: {sensor_name}" if current_adapter else sensor_name
         
-        # Parse sensor value (before parentheses)
-        sensor_value = raw_value.split("(", 1)[0].strip()
+        # The reading ends at the limits, or at the two spaces before ``ALARM`` or ``sensor = ...``
+        sensor_value = re.split(r"\(|\s{2,}", raw_value, maxsplit=1)[0].strip()
         
-        # Combine current line with next line for threshold parsing (handles multi-line VyOS output)
-        combined_value = raw_value
-        if i + 1 < len(lines):
-            combined_value += " " + lines[i + 1].strip()
-        
-        # Extract thresholds
-        high_match = re.search(r"high\s*[:=]\s*([-+]?\d+(?:\.\d+)?)\s*(?:°?[CFK])?", combined_value, re.I)
-        critical_match = re.search(r"crit(?:ical)?\s*[:=]\s*([-+]?\d+(?:\.\d+)?)\s*(?:°?[CFK])?", combined_value, re.I)
-        
+        high = _threshold("high", raw_value)
+        # Voltages and currents name it "crit max"
+        critical = _threshold("crit(?: max)?", raw_value)
         reading = _as_numeric(sensor_value)
-        high_value = _as_numeric(high_match.group(1) if high_match else None)
-        critical_value = _as_numeric(critical_match.group(1) if critical_match else None)
+        high_value = _as_numeric(high)
+        critical_value = _as_numeric(critical)
         
-        # Determine status
+        # The chip's own verdict; it also covers the limits without a field here (min, max).
+        flagged = "ALARM" in raw_value or "FAULT" in raw_value
         if reading is not None:
             if critical_value is not None and reading >= critical_value:
                 status = "critical"
-            elif high_value is not None and reading >= high_value:
+            elif flagged or (high_value is not None and reading >= high_value):
                 status = "warning"
             else:
                 status = "ok"
-        elif "alarm" in raw_value.lower() or "crit" in raw_value.lower():
+        elif flagged:
             status = "critical"
-        elif "warn" in raw_value.lower():
-            status = "warning"
         else:
             status = "ok"
         
@@ -138,26 +133,25 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
             name=full_name.strip(),
             value=sensor_value,
             status=status,
-            high=high_match.group(1).strip() if high_match else None,
-            critical=critical_match.group(1).strip() if critical_match else None,
+            high=high,
+            critical=critical,
         ))
     
-    return HardwareSensorsResponse(sensors=sensors, raw=text or "", summary=_build_hardware_summary(sensors))
+    return HardwareSensorsResponse(sensors=sensors, raw=text or "")
 
 
-def hardware_gql_fields(key_literal: str) -> List[str]:
+def hardware_gql_fields(key_literal: str, mapper: SystemEnvironmentMapper) -> List[str]:
     """GraphQL alias field fetching ``show environment sensors`` via ``Show``.
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``), matching
     the other ``*_gql_fields`` helpers folded into the dashboard broadcaster query.
     """
-    return [
-        f'HardwareSensors: Show(data: {{key: {key_literal}, path: ["environment", "sensors"]}}) {{ data {{ result }} }}'
-    ]
+    return [show_field(HARDWARE_ALIAS, key_literal, mapper.get_sensors_show_path())]
 
 
-def build_hardware_status(gql: dict) -> dict:
-    """Build the ``hardware-sensors`` SSE payload from the shared GraphQL result."""
-    node = (gql or {}).get("HardwareSensors") or {}
-    result = (node.get("data") or {}).get("result")
-    return parse_hardware_sensors(result if isinstance(result, str) else "").dict()
+def build_hardware_status(gql: dict) -> Optional[dict]:
+    """Build the ``hardware-sensors`` payload, or ``None`` when the ``Show`` failed."""
+    text = gql_text(gql, HARDWARE_ALIAS)
+    if text is None:
+        return None
+    return parse_hardware_sensors(text).model_dump()

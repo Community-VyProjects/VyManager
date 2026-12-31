@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -21,27 +21,30 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Monitor, Network, Plus } from "lucide-react";
+import { Monitor, Network, Plus } from "lucide-react";
 import {
   type DHCPCapabilitiesResponse,
   type DHCPSharedNetwork,
   type DHCPStaticMapping,
 } from "@/lib/api/dhcp-server";
-import { ApiError } from "@/lib/types/api";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
+  catalogProblem,
   type CatalogDraft,
 } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
   emptyMappingDraft,
   mappingDraftFrom,
   submitMappingCreate,
   submitMappingUpdate,
+  mappingRules,
   validateMappingCreate,
   validateMappingShared,
   type MappingDraft,
@@ -54,7 +57,7 @@ interface StaticMappingModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   network: DHCPSharedNetwork;
-  capabilities?: DHCPCapabilitiesResponse | null;
+  capabilities: DHCPCapabilitiesResponse;
   existing?: {
     network: string;
     subnet: string;
@@ -72,34 +75,22 @@ export function StaticMappingModal({
 }: StaticMappingModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const isEdit = modalIsEdit(existing);
-  const mappingLeaves = capabilities?.catalog?.static_mapping ?? NO_LEAVES;
-  const [draft, setDraft] = useState<MappingDraft>(emptyMappingDraft());
-  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
-  const [catalogOriginal, setCatalogOriginal] = useState<CatalogDraft>({});
+  const mappingLeaves = capabilities.catalog?.static_mapping ?? NO_LEAVES;
+  // The page remounts this dialog on every open, so the drafts start from the stored mapping.
+  const [draft, setDraft] = useState<MappingDraft>(() => {
+    if (existing) return mappingDraftFrom(existing.subnet, existing.mapping);
+    const next = emptyMappingDraft();
+    if (network.subnets.length === 1) {
+      next.subnet = network.subnets[0].subnet;
+    }
+    return next;
+  });
+  const [catalogOriginal] = useState<CatalogDraft>(() => catalogDraftFrom(mappingLeaves, existing?.mapping.catalog));
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(catalogOriginal);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      setDraft(mappingDraftFrom(existing.subnet, existing.mapping));
-      const loaded = catalogDraftFrom(mappingLeaves, existing.mapping.catalog);
-      setCatalogDraft(loaded);
-      setCatalogOriginal(loaded);
-    } else {
-      const next = emptyMappingDraft();
-      if (network.subnets.length === 1) {
-        next.subnet = network.subnets[0].subnet;
-      }
-      setDraft(next);
-      const loaded = catalogDraftFrom(mappingLeaves, undefined);
-      setCatalogDraft(loaded);
-      setCatalogOriginal(loaded);
-    }
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing]);
 
   const patch = (fields: Partial<MappingDraft>) =>
     setDraft((current) => ({ ...current, ...fields }));
@@ -113,12 +104,17 @@ export function StaticMappingModal({
   };
 
   const handleSubmit = async () => {
-    const canDuid = capabilities?.fields.static_mapping_duid?.supported ?? false;
-    const validationError = isEdit
-      ? validateMappingShared(draft)
-      : validateMappingCreate(draft, canDuid);
+    const rules = mappingRules(capabilities);
+    const validationError = existing
+      ? validateMappingShared(draft, network, rules, existing.mapping.name)
+      : validateMappingCreate(draft, network, rules);
     if (validationError) {
-      setError(t(validationError));
+      setError(typeof validationError === "string" ? t(validationError) : tc(validationError.problem, validationError.params));
+      return;
+    }
+    const badOption = catalogProblem(mappingLeaves, catalogDraft);
+    if (badOption) {
+      setError(problemText(badOption));
       return;
     }
 
@@ -136,12 +132,7 @@ export function StaticMappingModal({
           catalogDraft,
           existing.mapping.name,
         );
-        const updated = await submitMappingUpdate(existing, draft, undefined, follow);
-        const updateError = failedSaveMessage(updated, t("mapping.updateFailed"));
-        if (updateError) {
-          setError(updateError);
-          return;
-        }
+        await submitMappingUpdate(existing, draft, undefined, follow);
       } else {
         const follow = catalogCreateOps(
           "set_mapping_catalog",
@@ -149,22 +140,12 @@ export function StaticMappingModal({
           catalogDraft,
           draft.name.trim(),
         );
-        const created = await submitMappingCreate(network.name, draft, undefined, follow);
-        const createError = failedSaveMessage(created, t("mapping.createFailed"));
-        if (createError) {
-          setError(createError);
-          return;
-        }
+        await submitMappingCreate(network.name, draft, undefined, follow);
       }
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit
-            ? t("mapping.updateFailed")
-            : t("mapping.createFailed")),
-      );
+      setError(caughtMessage(err, isEdit ? t("mapping.updateFailed") : t("mapping.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -194,11 +175,11 @@ export function StaticMappingModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <fieldset disabled={loading} className="space-y-4 py-4 min-w-0">
           <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
             <Network className="h-4 w-4" />
             <span>
-              {t("networkLabel")}{" "}
+              {tc("inlineLabel", { label: t("network") })}{" "}
               <span className="font-medium text-foreground">{network.name}</span>
             </span>
           </div>
@@ -208,9 +189,9 @@ export function StaticMappingModal({
             <Select
               value={lockedSubnet.value}
               onValueChange={(value) => patch({ subnet: value })}
-              disabled={lockedSubnet.disabled}
+              disabled={lockedSubnet.disabled || loading}
             >
-              <SelectTrigger>
+              <SelectTrigger id="subnet">
                 <SelectValue placeholder={t("selectSubnet")} />
               </SelectTrigger>
               <SelectContent>
@@ -279,7 +260,7 @@ export function StaticMappingModal({
             </p>
           </div>
 
-          {capabilities?.fields.static_mapping_duid?.supported && (
+          {capabilities.fields.static_mapping_duid.supported && (
             <div className="space-y-2">
               <Label htmlFor="duid">DUID</Label>
               <Input
@@ -289,11 +270,6 @@ export function StaticMappingModal({
                 onChange={(e) => patch({ duid: e.target.value })}
                 className="font-mono"
               />
-              {!isEdit && (
-                <p className="text-xs text-muted-foreground">
-                  {t("mapping.duidHelp")}
-                </p>
-              )}
             </div>
           )}
 
@@ -317,7 +293,7 @@ export function StaticMappingModal({
             </div>
           )}
 
-          {capabilities?.fields.static_mapping_description?.supported && (
+          {capabilities.fields.static_mapping_description.supported && (
             <div className="space-y-2">
               <Label htmlFor="mapping-description">{tc("description")}</Label>
               <Input
@@ -336,15 +312,11 @@ export function StaticMappingModal({
               setCatalogDraft((current) => ({ ...current, [token]: value }))
             }
             idPrefix="mapping-dhcp"
+            disabled={loading}
           />
 
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
-        </div>
+          <FormErrorLine message={error} />
+        </fieldset>
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

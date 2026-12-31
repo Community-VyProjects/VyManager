@@ -11,8 +11,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from datetime import datetime
 import asyncpg
-from session_cookie import get_session_cookie, verify_session_cookie
 from api_token_crypto import hash_api_token, looks_like_api_token
+from middleware.session import POLLING_ENDPOINTS, login_token
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,6 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
         "/api/auth/session",
         "/session/onboarding-status",  # Must be public to check if first-time setup is needed
         "/oauth-config/public",  # Login page lists enabled providers before auth
-        "/vyos/monitoring/ws/monitor",  # WebSocket auth handled inside handler
         "/vyos/version/check",  # Version check is public
         "/internal/sso-reconcile",  # Internal shared-secret auth (not a session)
     }
@@ -48,15 +47,6 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
     OPTIONAL_AUTH_PATHS = {
         "/session/restore",
         "/session/restore/preview",
-    }
-
-    # Endpoints that should NOT update activity timestamp
-    # These are background polling endpoints - not real user activity
-    POLLING_ENDPOINTS = {
-        "/vyos/config/diff",
-        "/session/current",
-        "/vyos/power/status",  # Polls for scheduled reboot/poweroff status
-        "/vyos/events/banners",  # SSE stream - long-lived connection
     }
 
     def __init__(self, app):
@@ -133,7 +123,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
 
         Flow:
         1. Check if path is public (allow without auth)
-        2. Extract session token from cookie
+        2. Read the verified session token of the cookie
         3. Look up session token in database
         4. Verify session is not expired
         5. Attach user info to request state
@@ -179,35 +169,20 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
                 return await call_next(request)
             # A non-vym Bearer credential falls through to cookie handling below.
 
-        # Extract session token from cookie
-        session_token = get_session_cookie(request)
-
-        if not session_token:
+        # The login the cookie carries: None without a cookie, or with one we did not sign.
+        token_id = login_token(request)
+        if not token_id:
             if optional_auth:
                 return await call_next(request)
             return JSONResponse(
                 status_code=401,
                 content={
-                    "detail": "Authentication required. No session token provided."
+                    "detail": "Authentication required. The request carries no valid login."
                 },
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-        token_to_use = session_token
-
         try:
-            # Better-auth uses signed session cookies: {session_id}.{base64(HMAC-SHA256)}
-            # Verify the signature and extract the session ID
-            token_id = verify_session_cookie(token_to_use)
-            if not token_id:
-                if optional_auth:
-                    return await call_next(request)
-                return JSONResponse(
-                    status_code=401,
-                    content={"detail": "Invalid session token"},
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-
             logger.debug("Validating session token")
 
             # Validate session in database
@@ -250,7 +225,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
 
                 # Update last activity timestamp for inactivity timeout
                 # But only if this is NOT a polling endpoint (real user activity only)
-                is_polling = request.url.path in self.POLLING_ENDPOINTS
+                is_polling = request.url.path in POLLING_ENDPOINTS
 
                 if not is_polling:
                     await conn.execute(

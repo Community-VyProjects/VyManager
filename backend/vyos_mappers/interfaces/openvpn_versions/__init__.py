@@ -3,11 +3,12 @@ OpenVPN Interface Version-Specific Mappers
 
 Factory function returns the appropriate mapper based on VyOS version.
 
-Version differences:
-- 1.4: encryption/ncp-ciphers (single list, no fallback)
-- 1.5: encryption/data-ciphers + encryption/data-ciphers-fallback
-- 1.5: ipv6/address/interface-identifier (1.5 only)
-- 1.5: ip-version (1.5 only, not mapped yet)
+Version differences (lab ``node.def`` trees):
+- 1.4 only: ``encryption ncp-ciphers``
+- 1.5 only: ``encryption data-ciphers``, ``encryption data-ciphers-fallback``,
+  ``ipv6 address interface-identifier``, ``ip-version``
+- ``encryption cipher`` value list, ``server topology`` default and the
+  ``authentication password`` length differ
 """
 
 from ..openvpn import OpenvpnInterfaceMapper

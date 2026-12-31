@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -15,67 +15,55 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Badge } from "@/components/ui/badge";
 import {
   Loader2,
   Plus,
   Trash2,
-  AlertCircle,
   Network,
   Layers,
   Settings2,
 } from "lucide-react";
-import type { ConntrackSyncConfig, ConntrackSyncFeatures } from "@/lib/api/conntrack-sync";
+import type { ConntrackSyncCapabilities, ConntrackSyncConfig } from "@/lib/api/conntrack-sync";
 import {
   conntrackSyncDraft,
   conntrackSyncProblem,
   type ConntrackSyncDraft,
   type ConntrackSyncInterfaceDraft,
 } from "@/lib/api/conntrack-sync-save-ops";
-import type { ApiError } from "@/lib/types/api";
-import { showService, InterfaceName } from "@/lib/api/show";
+import { caughtMessage } from "@/lib/api-error";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { withDraftValue } from "@/lib/multi-value-drafts";
+import { isFieldRange } from "@/lib/save-issue";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface ConntrackSyncModalProps {
   config: ConntrackSyncConfig;
-  features: ConntrackSyncFeatures;
+  capabilities: ConntrackSyncCapabilities;
   onClose: () => void;
   onSubmit: (draft: ConntrackSyncDraft) => Promise<void>;
 }
 
-type ListField = "accept_protocols" | "expect_sync" | "listen_addresses" | "ignore_addresses";
-
 /** Mounted only while open, so the draft starts from the loaded config. */
-export function ConntrackSyncModal({ config, features, onClose, onSubmit }: ConntrackSyncModalProps) {
+export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: ConntrackSyncModalProps) {
+  const { features, ranges, defaults } = capabilities;
   const t = useTranslations("conntrackSync");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    eventQueueRange: t("modal.eventQueue"),
+    syncQueueRange: t("modal.syncQueue"),
+    purgeTimeoutRange: t("modal.purgeTimeout"),
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
-  const [interfacesLoading, setInterfacesLoading] = useState(true);
-
   const [draft, setDraft] = useState<ConntrackSyncDraft>(() => conntrackSyncDraft(config));
-  const [listenInput, setListenInput] = useState("");
-  const [ignoreInput, setIgnoreInput] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (active) setAvailableInterfaces([...res.interfaces].sort((a, b) => a.name.localeCompare(b.name)));
-      })
-      .catch(() => {/* non-critical */})
-      .finally(() => {
-        if (active) setInterfacesLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  // Text still in the address add boxes; saved with the lists so a typed value is not lost.
+  const [listenDraft, setListenDraft] = useState("");
+  const [ignoreDraft, setIgnoreDraft] = useState("");
 
   function update<K extends keyof ConntrackSyncDraft>(field: K, value: ConntrackSyncDraft[K]) {
     setDraft((prev) => ({ ...prev, [field]: value }));
@@ -103,34 +91,30 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
     });
   }
 
-  function addToList(field: ListField, input: string, clear: () => void) {
-    const value = input.trim();
-    if (value) {
-      setDraft((prev) => (prev[field].includes(value) ? prev : { ...prev, [field]: [...prev[field], value] }));
-    }
-    clear();
-  }
-
-  function removeFromList(field: ListField, value: string) {
-    setDraft((prev) => ({ ...prev, [field]: prev[field].filter((v) => v !== value) }));
-  }
-
   function handleOpenChange(open: boolean) {
     if (!open && !saving) onClose();
   }
 
   async function handleSubmit() {
-    const problem = conntrackSyncProblem(draft, features);
-    if (problem) {
-      setError(t(`validation.${problem.key}`, problem.values));
+    const submitted: ConntrackSyncDraft = {
+      ...draft,
+      listen_addresses: withDraftValue(draft.listen_addresses, listenDraft),
+      ignore_addresses: withDraftValue(draft.ignore_addresses, ignoreDraft),
+    };
+    const issue = conntrackSyncProblem(submitted, capabilities);
+    if (issue) {
+      setError(
+        isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+          : t(`validation.${issue.problem}`, issue.params),
+      );
       return;
     }
     setError(null);
     setSaving(true);
     try {
-      await onSubmit(draft);
+      await onSubmit(submitted);
     } catch (err) {
-      setError((err as ApiError).message || t("modal.unexpectedError"));
+      setError(caughtMessage(err, t("modal.unexpectedError")));
     } finally {
       setSaving(false);
     }
@@ -138,7 +122,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
 
   return (
     <Dialog open onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-2xl h-[90vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle>{t("modal.title")}</DialogTitle>
           <DialogDescription>
@@ -163,9 +147,9 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
           </TabsList>
 
           {/* ── Tab 1: Interfaces ── */}
-          <TabsContent value="interfaces" className="flex-1 overflow-hidden flex flex-col">
-            <ScrollArea className="flex-1 pr-4">
-              <div className="space-y-3 py-2">
+          <TabsContent value="interfaces" className="flex-1 overflow-hidden flex flex-col min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-4">
+              <fieldset disabled={saving} className="space-y-3 py-2 min-w-0">
                 {draft.interfaces.length === 0 && (
                   <div className="border border-dashed rounded-md p-6 text-center text-sm text-muted-foreground">
                     {t("modal.noInterfaces")}
@@ -175,42 +159,44 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                 {draft.interfaces.map((row, index) => (
                   <div key={index} className="grid grid-cols-[1fr_1fr_100px_32px] gap-2 items-end">
                     <div className="space-y-1">
-                      <Label className="text-xs">{t("modal.interface")}</Label>
+                      <Label htmlFor={`conntrack-iface-${index}`} className="text-xs">{t("modal.interface")}</Label>
                       <InterfaceSelect
+                        id={`conntrack-iface-${index}`}
                         value={row.name}
                         onValueChange={(val) => updateIfaceRow(index, "name", val)}
-                        disabled={interfacesLoading}
-                        interfaces={availableInterfaces.filter(
-                          (iface) =>
-                            iface.name === row.name ||
-                            !draft.interfaces.some((r, i) => i !== index && r.name === iface.name)
-                        )}
+                        filter={(iface) =>
+                          iface.name === row.name ||
+                          !draft.interfaces.some((r, i) => i !== index && r.name === iface.name)
+                        }
                         placeholder={tc("selectInterface")}
                         emptyText={t("modal.noInterfacesFound")}
+                        disabled={saving}
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">{t("modal.peerIp")}</Label>
+                      <Label htmlFor={`conntrack-peer-${index}`} className="text-xs"><OptionalText label={t("modal.peerIp")} /></Label>
                       <Input
+                        id={`conntrack-peer-${index}`}
                         placeholder={t("modal.peerIpPlaceholder")}
                         value={row.peer}
                         onChange={(e) => updateIfaceRow(index, "peer", e.target.value)}
                       />
                     </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">{t("modal.port")}</Label>
-                      <Input
-                        type="number"
-                        min={features.interface_port.min}
-                        max={features.interface_port.max}
-                        value={row.port}
-                        onChange={(e) => updateIfaceRow(index, "port", e.target.value)}
-                      />
-                    </div>
+                    <NumberField
+                      id={`conntrack-port-${index}`}
+                      className="space-y-1"
+                      labelClassName="text-xs"
+                      label={tc("port")}
+                      value={row.port}
+                      onChange={(value) => updateIfaceRow(index, "port", value)}
+                      range={ranges.interface_port}
+                    />
                     <Button
                       variant="ghost"
                       size="icon"
+                      type="button"
                       className="text-destructive hover:text-destructive mb-0"
+                      aria-label={tc("removeValue", { value: row.name || t("modal.interface") })}
                       onClick={() => removeIfaceRow(index)}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -218,20 +204,20 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   </div>
                 ))}
 
-                <Button variant="outline" size="sm" className="mt-1" onClick={addIfaceRow}>
+                <Button type="button" variant="outline" size="sm" className="mt-1" onClick={addIfaceRow}>
                   <Plus className="h-4 w-4 mr-1.5" />
                   {tc("addInterface")}
                 </Button>
-              </div>
-            </ScrollArea>
+              </fieldset>
+            </div>
           </TabsContent>
 
           {/* ── Tab 2: Protocols & Failover ── */}
-          <TabsContent value="protocols" className="flex-1 overflow-hidden flex flex-col">
-            <ScrollArea className="flex-1 pr-4">
-              <div className="space-y-6 py-2">
+          <TabsContent value="protocols" className="flex-1 overflow-hidden flex flex-col min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-4">
+              <fieldset disabled={saving} className="space-y-6 py-2 min-w-0">
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium">{t("modal.acceptProtocols")}</Label>
+                  <p className="text-sm font-medium">{t("modal.acceptProtocols")}</p>
                   <div className="grid grid-cols-3 gap-3">
                     {features.accept_protocol.options.map((proto) => (
                       <div key={proto} className="flex items-center space-x-2">
@@ -249,7 +235,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                 </div>
 
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium">{t("modal.expectSync")}</Label>
+                  <p className="text-sm font-medium">{t("modal.expectSync")}</p>
                   <div className="grid grid-cols-3 gap-3">
                     {features.expect_sync.options.map((proto) => (
                       <div key={proto} className="flex items-center space-x-2">
@@ -275,65 +261,54 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                     value={draft.sync_group}
                     names={config.vrrp_sync_groups}
                     onValueChange={(value) => update("sync_group", value)}
+                    disabled={saving}
                   />
                 </div>
-              </div>
-            </ScrollArea>
+              </fieldset>
+            </div>
           </TabsContent>
 
           {/* ── Tab 3: Advanced ── */}
-          <TabsContent value="advanced" className="flex-1 overflow-hidden flex flex-col">
-            <ScrollArea className="flex-1 pr-4">
-              <div className="space-y-6 py-2">
+          <TabsContent value="advanced" className="flex-1 overflow-hidden flex flex-col min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-4">
+              <fieldset disabled={saving} className="space-y-6 py-2 min-w-0">
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium">{t("modal.queueSizes")}</Label>
+                  <p className="text-sm font-medium">{t("modal.queueSizes")}</p>
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-queue" className="text-xs">
-                        {t("modal.eventQueue")}
-                      </Label>
-                      <Input
-                        id="event-queue"
-                        type="number"
-                        min={features.event_listen_queue_size.min}
-                        max={features.event_listen_queue_size.max}
-                        placeholder={t("modal.defaultValue", { value: features.event_listen_queue_size.default })}
-                        value={draft.event_listen_queue_size}
-                        onChange={(e) => update("event_listen_queue_size", e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="sync-queue" className="text-xs">
-                        {t("modal.syncQueue")}
-                      </Label>
-                      <Input
-                        id="sync-queue"
-                        type="number"
-                        min={features.sync_queue_size.min}
-                        max={features.sync_queue_size.max}
-                        placeholder={t("modal.defaultValue", { value: features.sync_queue_size.default })}
-                        value={draft.sync_queue_size}
-                        onChange={(e) => update("sync_queue_size", e.target.value)}
-                      />
-                    </div>
+                    <NumberField
+                      id="event-queue"
+                      className="space-y-1.5"
+                      labelClassName="text-xs"
+                      label={t("modal.eventQueue")}
+                      value={draft.event_listen_queue_size}
+                      onChange={(value) => update("event_listen_queue_size", value)}
+                      range={ranges.event_listen_queue_size}
+                      placeholder={tc("defaultPlaceholder", { value: defaults.event_listen_queue_size })}
+                    />
+                    <NumberField
+                      id="sync-queue"
+                      className="space-y-1.5"
+                      labelClassName="text-xs"
+                      label={t("modal.syncQueue")}
+                      value={draft.sync_queue_size}
+                      onChange={(value) => update("sync_queue_size", value)}
+                      range={ranges.sync_queue_size}
+                      placeholder={tc("defaultPlaceholder", { value: defaults.sync_queue_size })}
+                    />
                   </div>
                 </div>
 
-                {features.purge_timeout.supported && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="purge-timeout" className="text-sm font-medium">
-                      {t("modal.purgeTimeout")}
-                    </Label>
-                    <Input
-                      id="purge-timeout"
-                      type="number"
-                      min={features.purge_timeout.min}
-                      max={features.purge_timeout.max}
-                      placeholder={t("modal.defaultValue", { value: features.purge_timeout.default })}
-                      value={draft.purge_timeout}
-                      onChange={(e) => update("purge_timeout", e.target.value)}
-                    />
-                  </div>
+                {features.purge_timeout.supported && defaults.purge_timeout !== undefined && (
+                  <NumberField
+                    id="purge-timeout"
+                    className="space-y-1.5"
+                    labelClassName="text-sm font-medium"
+                    label={t("modal.purgeTimeout")}
+                    value={draft.purge_timeout}
+                    onChange={(value) => update("purge_timeout", value)}
+                    range={ranges.purge_timeout}
+                    placeholder={tc("defaultPlaceholder", { value: defaults.purge_timeout })}
+                  />
                 )}
 
                 <div className="space-y-1.5">
@@ -342,88 +317,34 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   </Label>
                   <Input
                     id="mcast-group"
-                    placeholder={t("modal.defaultValue", { value: features.mcast_group.default })}
+                    placeholder={tc("defaultPlaceholder", { value: defaults.mcast_group })}
                     value={draft.mcast_group}
                     onChange={(e) => update("mcast_group", e.target.value)}
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium">{t("modal.listenAddresses")}</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder={t("modal.listenAddressPlaceholder")}
-                      value={listenInput}
-                      onChange={(e) => setListenInput(e.target.value)}
-                      onKeyDown={(e) =>
-                        e.key === "Enter" &&
-                        (e.preventDefault(), addToList("listen_addresses", listenInput, () => setListenInput("")))
-                      }
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => addToList("listen_addresses", listenInput, () => setListenInput(""))}
-                    >
-                      {tc("add")}
-                    </Button>
-                  </div>
-                  {draft.listen_addresses.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-1">
-                      {draft.listen_addresses.map((addr) => (
-                        <Badge
-                          key={addr}
-                          variant="secondary"
-                          className="cursor-pointer hover:bg-destructive hover:text-destructive-foreground gap-1"
-                          onClick={() => removeFromList("listen_addresses", addr)}
-                        >
-                          {addr} ×
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <MultiValueInput
+                  id="conntrack-listen-addresses"
+                  label={t("modal.listenAddresses")}
+                  values={draft.listen_addresses}
+                  placeholder={t("modal.listenAddressPlaceholder")}
+                  onChange={(values) => update("listen_addresses", values)}
+                  draft={listenDraft}
+                  onDraftChange={setListenDraft}
+                />
 
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium">{t("modal.ignoreAddresses")}</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder={t("modal.ignoreAddressPlaceholder")}
-                      value={ignoreInput}
-                      onChange={(e) => setIgnoreInput(e.target.value)}
-                      onKeyDown={(e) =>
-                        e.key === "Enter" &&
-                        (e.preventDefault(), addToList("ignore_addresses", ignoreInput, () => setIgnoreInput("")))
-                      }
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => addToList("ignore_addresses", ignoreInput, () => setIgnoreInput(""))}
-                    >
-                      {tc("add")}
-                    </Button>
-                  </div>
-                  {draft.ignore_addresses.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-1">
-                      {draft.ignore_addresses.map((addr) => (
-                        <Badge
-                          key={addr}
-                          variant="secondary"
-                          className="cursor-pointer hover:bg-destructive hover:text-destructive-foreground gap-1"
-                          onClick={() => removeFromList("ignore_addresses", addr)}
-                        >
-                          {addr} ×
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <MultiValueInput
+                  id="conntrack-ignore-addresses"
+                  label={t("modal.ignoreAddresses")}
+                  values={draft.ignore_addresses}
+                  placeholder={t("modal.ignoreAddressPlaceholder")}
+                  onChange={(values) => update("ignore_addresses", values)}
+                  draft={ignoreDraft}
+                  onDraftChange={setIgnoreDraft}
+                />
 
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium">{t("modal.options")}</Label>
+                  <p className="text-sm font-medium">{t("modal.options")}</p>
                   <div className="space-y-3">
                     <div className="flex items-center space-x-2.5">
                       <Checkbox
@@ -457,15 +378,14 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                     </div>
                   </div>
                 </div>
-              </div>
-            </ScrollArea>
+              </fieldset>
+            </div>
           </TabsContent>
         </Tabs>
 
         {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3 shrink-0 mt-2">
-            <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-            <p className="text-xs text-destructive whitespace-pre-wrap font-mono">{error}</p>
+          <div className="shrink-0 mt-2">
+            <FormErrorLine message={error} />
           </div>
         )}
 

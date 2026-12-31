@@ -15,56 +15,53 @@ import type {
   MacsecBatchOperation,
   MacsecCapabilities,
   MacsecInterface,
+  MacsecRanges,
 } from "./macsec";
-import { isValidIPv4, isValidIPv4CIDR, isValidIPv6CIDR } from "../validators/firewall";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
-
-/** Keys load from GET /config as this mask; the save never sends it. */
-export const MASKED_SECRET = "***";
+import { firstFreeName } from "../free-name";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
+import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
+import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
+import { firstFreeId } from "@/lib/validators/number-range";
+import { adjustMssProblem } from "@/lib/validators/adjust-mss";
+import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "@/lib/validators/ipv6-min-mtu";
+import { withDraftValue } from "../multi-value-drafts";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
+import { isMacAddress } from "@/lib/validators/mac-address";
+import { isDhcpOptionText, isDuid } from "@/lib/validators/dhcp-option";
+import { isHostName } from "@/lib/validators/host-name";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey, type MirrorLeaves } from "@/lib/mirror-redirect";
+import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  multi,
+  op,
+  rawText,
+  requiredLeaf,
+  requiredSecretLeaf,
+  rowMaskProblem,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+} from "../save-ops";
+import { isFamilyAddressOrPrefix } from "@/lib/validators/ip-address";
 
 // ============================================================================
-// Lab bounds (node.def syntax and val_help on 1.4 and 1.5)
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
-export interface NumericRange {
-  min: number;
-  /** Absent when the leaf has no upper bound. */
-  max?: number;
-}
-
-export const MTU_RANGE = { min: 68, max: 16000 } satisfies NumericRange;
-export const REPLAY_WINDOW_RANGE = { min: 0, max: 4294967295 } satisfies NumericRange;
-export const MKA_PRIORITY_RANGE = { min: 0, max: 255 } satisfies NumericRange;
-export const ADJUST_MSS_RANGE = { min: 536, max: 65535 } satisfies NumericRange;
-export const ARP_CACHE_TIMEOUT_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const BASE_REACHABLE_TIME_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const DAD_TRANSMITS_RANGE: NumericRange = { min: 0 };
-export const DEFAULT_ROUTE_DISTANCE_RANGE = { min: 1, max: 255 } satisfies NumericRange;
-export const PD_ID_RANGE: NumericRange = { min: 0 };
-export const PD_LENGTH_RANGE = { min: 32, max: 64 } satisfies NumericRange;
-export const PD_ADDRESS_RANGE: NumericRange = { min: 0 };
-export const PD_SLA_ID_RANGE = { min: 0, max: 65535 } satisfies NumericRange;
-export const DESCRIPTION_MAX = 255;
 export const PEER_NAME_MAX = 100;
 
-/** `ipv6 accept-dad` values (val_help 0, 1, 2). */
-export const ACCEPT_DAD_VALUES = ["0", "1", "2"];
-/** The `adjust-mss` keyword beside a number. */
-export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
 /** `source-interface` is `list_interfaces --type ethernet`. */
 export const SOURCE_INTERFACE_TYPE = "ethernet";
 
 export const INTERFACE_NAME_RE = /^macsec[0-9]+$/;
 const SECRET_RE = /^([A-Fa-f0-9]{32}|[A-Fa-f0-9]{64})$/;
 const CKN_RE = /^[A-Fa-f0-9]{2,64}$/;
-const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
 const PEER_NAME_RE = new RegExp(`^[^ :]{1,${PEER_NAME_MAX}}$`);
-const INTERFACE_IDENTIFIER_RE = /^::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}$/;
-const DHCP_TEXT_RE = /^[-_a-zA-Z0-9.\s]+$/;
-const HEX_COLON_RE = /^([0-9A-Fa-f]{2}:){2,}[0-9A-Fa-f]{2}$/;
-const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
-const DUID_RE = /^([0-9A-Fa-f]{2}:){0,127}[0-9A-Fa-f]{2}$/;
-const CIDR_LENGTH_RE = /\/(0|[1-9]\d{0,2})$/;
 
 /** Hex digits a key needs with `encrypt` on, by cipher. */
 const KEY_HEX_LENGTH: Record<string, number> = { "gcm-aes-128": 32, "gcm-aes-256": 64 };
@@ -85,6 +82,8 @@ export interface MacsecPeerDraft {
   key: string;
   mac: string;
   disable: boolean;
+  /** The name of the stored peer whose key the row was filled with; null for a new row or a peer stored without one. */
+  loadedName: string | null;
 }
 
 export interface MacsecPdInterfaceDraft {
@@ -182,6 +181,8 @@ type Caps = MacsecCapabilities | null | undefined;
 /** 1.5-only leaves the screen offers only when the device has them. */
 export type MacsecVersionedFeature =
   | "ipv6_address_interface_identifier"
+  /** Whether `address` takes an IPv6 network address (all-zero host bits): 1.4's `ip-host` refuses it. */
+  | "address_ipv6_network"
   | "dhcpv6_options_no_request_dns"
   | "dhcpv6_options_no_request_domain_name";
 
@@ -189,19 +190,14 @@ export function macsecSupports(caps: Caps, flag: MacsecVersionedFeature): boolea
   return caps?.features?.[flag]?.supported === true;
 }
 
-export function macsecCipherValues(caps: Caps): string[] {
-  return caps?.values?.cipher || [];
+/** An enumerated leaf's values on this device (empty until capabilities load). */
+export function macsecValues(caps: Caps, leaf: keyof MacsecCapabilities["values"]): string[] {
+  return caps?.values?.[leaf] || [];
 }
 
-export function macsecSourceValidationValues(caps: Caps): string[] {
-  return caps?.values?.source_validation || [];
-}
-
-/** First `macsecN` that no configured interface uses. */
-export function nextMacsecName(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`macsec${n}`)) n += 1;
-  return `macsec${n}`;
+/** The value the device uses while the leaf is unset (empty until capabilities load). */
+export function macsecDefault(caps: Caps, leaf: keyof MacsecCapabilities["defaults"]): string {
+  return caps?.defaults?.[leaf] || "";
 }
 
 /** Next `peerN` used by neither a row nor a stored peer. */
@@ -210,23 +206,16 @@ export function nextPeerName(rows: MacsecPeerDraft[], original: MacsecInterface 
     ...rows.map((row) => row.name.trim()),
     ...(original?.security?.static?.peers ?? []).map((peer) => peer.name),
   ]);
-  let n = 0;
-  while (used.has(`peer${n}`)) n += 1;
-  return `peer${n}`;
+  return firstFreeName("peer", used);
 }
 
-/** Next prefix delegation id used by neither a row nor a stored entry. */
-export function nextPdId(rows: MacsecPdDraft[], original: MacsecInterface | null): string {
-  const used = new Set([
-    ...rows.map((row) => row.id.trim()),
-    ...Object.keys(original?.dhcpv6_options?.pd ?? {}),
-  ]);
-  let n = 0;
-  while (used.has(String(n))) n += 1;
-  return String(n);
+/** Next prefix delegation id used by neither a row nor a stored entry (blank until capabilities load). */
+export function nextPdId(rows: MacsecPdDraft[], original: MacsecInterface | null, caps: Caps): string {
+  const range = caps?.ranges.pd_id;
+  if (!range) return "";
+  const used = [...rows.map((row) => row.id), ...Object.keys(original?.dhcpv6_options?.pd ?? {})];
+  return firstFreeId(used, range.min, range);
 }
-
-const s = (value: string | null | undefined): string => value ?? "";
 
 function emptyIp(): MacsecIpDraft {
   return {
@@ -298,33 +287,34 @@ export function macsecDraft(
   const dhcpv6 = existing?.dhcpv6_options ?? null;
   const addresses = existing?.addresses ?? [];
   return {
-    name: existing ? existing.name : nextMacsecName(existingNames),
-    source_interface: s(existing?.source_interface),
-    description: s(existing?.description),
-    mtu: s(existing?.mtu),
-    vrf: s(existing?.vrf),
+    name: existing ? existing.name : firstFreeName("macsec", existingNames),
+    source_interface: rawText(existing?.source_interface),
+    description: rawText(existing?.description),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
     disabled: existing?.disabled ?? false,
     addresses: addresses.filter((a) => a !== "dhcp" && a !== "dhcpv6"),
     dhcp: addresses.includes("dhcp"),
     dhcpv6: addresses.includes("dhcpv6"),
-    cipher: existing ? s(sec?.cipher) : macsecCipherValues(caps)[0] || "",
+    cipher: existing ? rawText(sec?.cipher) : macsecValues(caps, "cipher")[0] || "",
     encrypt: existing ? sec?.encrypt ?? false : true,
-    replay_window: s(sec?.replay_window),
+    replay_window: rawText(sec?.replay_window),
     mode: sec?.static ? "static" : "mka",
-    mka_cak: s(sec?.mka?.cak),
-    mka_ckn: s(sec?.mka?.ckn),
-    mka_priority: s(sec?.mka?.priority),
-    static_key: s(sec?.static?.key),
+    mka_cak: rawText(sec?.mka?.cak),
+    mka_ckn: rawText(sec?.mka?.ckn),
+    mka_priority: rawText(sec?.mka?.priority),
+    static_key: rawText(sec?.static?.key),
     peers: (sec?.static?.peers ?? []).map((peer) => ({
       name: peer.name,
-      key: s(peer.key),
-      mac: s(peer.mac),
+      key: rawText(peer.key),
+      mac: rawText(peer.mac),
       disable: peer.disable,
+      loadedName: peer.key ? peer.name : null,
     })),
     ip: ip
       ? {
-          adjust_mss: s(ip.adjust_mss),
-          arp_cache_timeout: s(ip.arp_cache_timeout),
+          adjust_mss: rawText(ip.adjust_mss),
+          arp_cache_timeout: rawText(ip.arp_cache_timeout),
           disable_arp_filter: ip.disable_arp_filter,
           disable_forwarding: ip.disable_forwarding,
           enable_arp_accept: ip.enable_arp_accept,
@@ -333,38 +323,38 @@ export function macsecDraft(
           enable_directed_broadcast: ip.enable_directed_broadcast,
           enable_proxy_arp: ip.enable_proxy_arp,
           proxy_arp_pvlan: ip.proxy_arp_pvlan,
-          source_validation: s(ip.source_validation),
+          source_validation: rawText(ip.source_validation),
         }
       : emptyIp(),
     ipv6: ipv6
       ? {
-          accept_dad: s(ipv6.accept_dad),
+          accept_dad: rawText(ipv6.accept_dad),
           address_autoconf: ipv6.address_autoconf,
           address_eui64: [...(ipv6.address_eui64 ?? [])],
           address_no_default_link_local: ipv6.address_no_default_link_local,
-          address_interface_identifier: s(ipv6.address_interface_identifier),
-          adjust_mss: s(ipv6.adjust_mss),
-          base_reachable_time: s(ipv6.base_reachable_time),
+          address_interface_identifier: rawText(ipv6.address_interface_identifier),
+          adjust_mss: rawText(ipv6.adjust_mss),
+          base_reachable_time: rawText(ipv6.base_reachable_time),
           disable_forwarding: ipv6.disable_forwarding,
-          dup_addr_detect_transmits: s(ipv6.dup_addr_detect_transmits),
-          source_validation: s(ipv6.source_validation),
+          dup_addr_detect_transmits: rawText(ipv6.dup_addr_detect_transmits),
+          source_validation: rawText(ipv6.source_validation),
         }
       : emptyIpv6(),
     dhcp_options: dhcp
       ? {
-          client_id: s(dhcp.client_id),
-          default_route_distance: s(dhcp.default_route_distance),
-          host_name: s(dhcp.host_name),
+          client_id: rawText(dhcp.client_id),
+          default_route_distance: rawText(dhcp.default_route_distance),
+          host_name: rawText(dhcp.host_name),
           mtu: dhcp.mtu,
           no_default_route: dhcp.no_default_route,
           reject: [...(dhcp.reject ?? [])],
-          user_class: s(dhcp.user_class),
-          vendor_class_id: s(dhcp.vendor_class_id),
+          user_class: rawText(dhcp.user_class),
+          vendor_class_id: rawText(dhcp.vendor_class_id),
         }
       : emptyMacsecDhcp(),
     dhcpv6_options: dhcpv6
       ? {
-          duid: s(dhcpv6.duid),
+          duid: rawText(dhcpv6.duid),
           no_release: dhcpv6.no_release,
           no_request_dns: dhcpv6.no_request_dns,
           no_request_domain_name: dhcpv6.no_request_domain_name,
@@ -373,39 +363,43 @@ export function macsecDraft(
           temporary: dhcpv6.temporary,
           pd: Object.entries(dhcpv6.pd ?? {}).map(([id, pd]) => ({
             id,
-            length: s(pd.length),
+            length: rawText(pd.length),
             interfaces: Object.entries(pd.interfaces ?? {}).map(([name, iface]) => ({
               name,
-              address: s(iface.address),
-              sla_id: s(iface.sla_id),
+              address: rawText(iface.address),
+              sla_id: rawText(iface.sla_id),
             })),
           })),
         }
       : emptyMacsecDhcpv6(),
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
-    redirect: s(existing?.redirect),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
+  };
+}
+
+/** Text typed into a list's add box but never added; merged into the list on save. */
+export interface MacsecDrafts {
+  addresses: string;
+  dhcp_reject: string;
+  ipv6_address_eui64: string;
+}
+
+export const NO_DRAFTS: MacsecDrafts = { addresses: "", dhcp_reject: "", ipv6_address_eui64: "" };
+
+/** The draft with each add-box text merged into its list. */
+export function withDrafts(draft: MacsecDraft, drafts: MacsecDrafts): MacsecDraft {
+  return {
+    ...draft,
+    addresses: withDraftValue(draft.addresses, drafts.addresses),
+    dhcp_options: { ...draft.dhcp_options, reject: withDraftValue(draft.dhcp_options.reject, drafts.dhcp_reject) },
+    ipv6: { ...draft.ipv6, address_eui64: withDraftValue(draft.ipv6.address_eui64, drafts.ipv6_address_eui64) },
   };
 }
 
 // ============================================================================
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
-
-/** Every text value, trimmed. A secret equal to MASKED_SECRET is the stored key. */
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
 
 interface PeerRow {
   /** Position of the row in the draft (what the screen numbers). */
@@ -414,6 +408,7 @@ interface PeerRow {
   key: string;
   mac: string;
   disable: boolean;
+  loadedName: string | null;
 }
 
 interface PdInterfaceRow {
@@ -433,7 +428,9 @@ interface PdRow {
 /** Trimmed peer rows; a row the user added and never filled is dropped. */
 function peerRows(peers: MacsecPeerDraft[]): PeerRow[] {
   return peers
-    .map((p, index) => ({ index, name: text(p.name), key: text(p.key), mac: text(p.mac), disable: p.disable }))
+    .map((p, index) => ({
+      index, name: text(p.name), key: text(p.key), mac: text(p.mac), disable: p.disable, loadedName: p.loadedName,
+    }))
     .filter((p) => p.name || p.key || p.mac || p.disable);
 }
 
@@ -466,7 +463,7 @@ interface Norm {
   ckn: string;
   priority: string;
   staticKey: string;
-  peers: Map<string, Omit<PeerRow, "name" | "index">>;
+  peers: Map<string, Omit<PeerRow, "name" | "index" | "loadedName">>;
   ip: MacsecIpDraft;
   ipv6: MacsecIpv6Draft;
   dhcpOptions: MacsecDhcpDraft;
@@ -478,10 +475,10 @@ interface Norm {
 }
 
 function normalize(d: MacsecDraft, caps: Caps): Norm {
-  const addresses = list(d.addresses).filter((a) => a !== "dhcp" && a !== "dhcpv6");
+  const addresses = textList(d.addresses).filter((a) => a !== "dhcp" && a !== "dhcpv6");
   if (d.dhcp) addresses.push("dhcp");
   if (d.dhcpv6) addresses.push("dhcpv6");
-  const peers = new Map<string, Omit<PeerRow, "name" | "index">>();
+  const peers = new Map<string, Omit<PeerRow, "name" | "index" | "loadedName">>();
   for (const row of peerRows(d.peers)) {
     if (row.name) peers.set(row.name, { key: row.key, mac: row.mac, disable: row.disable });
   }
@@ -523,7 +520,7 @@ function normalize(d: MacsecDraft, caps: Caps): Norm {
     ipv6: {
       ...v6,
       accept_dad: text(v6.accept_dad),
-      address_eui64: list(v6.address_eui64),
+      address_eui64: textList(v6.address_eui64),
       // A 1.5-only leaf the device lacks is never read or sent.
       address_interface_identifier: macsecSupports(caps, "ipv6_address_interface_identifier")
         ? text(v6.address_interface_identifier)
@@ -538,7 +535,7 @@ function normalize(d: MacsecDraft, caps: Caps): Norm {
       client_id: text(d.dhcp_options.client_id),
       default_route_distance: text(d.dhcp_options.default_route_distance),
       host_name: text(d.dhcp_options.host_name),
-      reject: list(d.dhcp_options.reject),
+      reject: textList(d.dhcp_options.reject),
       user_class: text(d.dhcp_options.user_class),
       vendor_class_id: text(d.dhcp_options.vendor_class_id),
     },
@@ -559,6 +556,10 @@ function normalize(d: MacsecDraft, caps: Caps): Norm {
   };
 }
 
+function mirrorLeaves(n: Norm): MirrorLeaves {
+  return { mirror_ingress: n.mirrorIngress, mirror_egress: n.mirrorEgress, redirect: n.redirect };
+}
+
 function normalizedOriginal(original: MacsecInterface | null, caps: Caps): Norm {
   if (!original) {
     const blank = macsecDraft(null, caps);
@@ -570,50 +571,6 @@ function normalizedOriginal(original: MacsecInterface | null, caps: Caps): Norm 
 // ============================================================================
 // Emit helpers
 // ============================================================================
-
-const join = (...parts: string[]): string => parts.join(":");
-
-/** One op; `parts` become the colon-joined value (none for a bare op). */
-function op(name: string, ...parts: string[]): MacsecBatchOperation {
-  return parts.length ? { op: name, value: join(...parts) } : { op: name };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: MacsecBatchOperation[], setOp: string, deleteOp: string, prefix: string[], before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, ...prefix, after) : op(deleteOp, ...prefix));
-}
-
-/** A leaf the lab requires: a change is a set; it is never deleted alone. */
-function required(ops: MacsecBatchOperation[], setOp: string, before: string, after: string): void {
-  if (after && after !== before) ops.push(op(setOp, after));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: MacsecBatchOperation[], setOp: string, deleteOp: string, prefix: string[], before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp, ...prefix));
-}
-
-/** Secret leaf: the mask is the stored key (no op); new text is set; cleared is deleted. */
-function secret(ops: MacsecBatchOperation[], setOp: string, deleteOp: string | null, prefix: string[], before: string, after: string): void {
-  if (after === MASKED_SECRET || before === after) return;
-  if (after) ops.push(op(setOp, ...prefix, after));
-  else if (deleteOp) ops.push(op(deleteOp, ...prefix));
-}
-
-/** `multi:` leaf diffed by value: removed values deleted, added ones set. */
-function multi(ops: MacsecBatchOperation[], setOp: string, deleteOp: string, before: string[], after: string[]): void {
-  for (const v of before) if (!after.includes(v)) ops.push(op(deleteOp, v));
-  for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));
-}
-
-/** `adjust-mss`: a number or the clamp keyword, which has its own op. */
-function adjustMss(ops: MacsecBatchOperation[], family: "ip" | "ipv6", before: string, after: string): void {
-  if (before === after) return;
-  if (!after) ops.push(op(`delete_${family}_adjust_mss`));
-  else if (after === CLAMP_MSS_TO_PMTU) ops.push(op(`set_${family}_adjust_mss_clamp_to_pmtu`));
-  else ops.push(op(`set_${family}_adjust_mss`, after));
-}
 
 /** A section's leaf ops, or its one delete when the edit leaves it without a leaf. */
 function section(ops: MacsecBatchOperation[], leafOps: MacsecBatchOperation[], deleteOp: string, beforeEmpty: boolean, afterEmpty: boolean): void {
@@ -653,55 +610,63 @@ function dhcpv6Empty(o: Norm["dhcpv6Options"], pd: Norm["pd"]): boolean {
 
 function ipOps(before: MacsecIpDraft, after: MacsecIpDraft): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
-  adjustMss(ops, "ip", before.adjust_mss, after.adjust_mss);
-  leaf(ops, "set_ip_arp_cache_timeout", "delete_ip_arp_cache_timeout", [], before.arp_cache_timeout, after.arp_cache_timeout);
-  flag(ops, "set_ip_disable_arp_filter", "delete_ip_disable_arp_filter", [], before.disable_arp_filter, after.disable_arp_filter);
-  flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", [], before.disable_forwarding, after.disable_forwarding);
-  flag(ops, "set_ip_enable_arp_accept", "delete_ip_enable_arp_accept", [], before.enable_arp_accept, after.enable_arp_accept);
-  flag(ops, "set_ip_enable_arp_announce", "delete_ip_enable_arp_announce", [], before.enable_arp_announce, after.enable_arp_announce);
-  flag(ops, "set_ip_enable_arp_ignore", "delete_ip_enable_arp_ignore", [], before.enable_arp_ignore, after.enable_arp_ignore);
-  flag(ops, "set_ip_enable_directed_broadcast", "delete_ip_enable_directed_broadcast", [], before.enable_directed_broadcast, after.enable_directed_broadcast);
-  flag(ops, "set_ip_enable_proxy_arp", "delete_ip_enable_proxy_arp", [], before.enable_proxy_arp, after.enable_proxy_arp);
-  flag(ops, "set_ip_proxy_arp_pvlan", "delete_ip_proxy_arp_pvlan", [], before.proxy_arp_pvlan, after.proxy_arp_pvlan);
-  leaf(ops, "set_ip_source_validation", "delete_ip_source_validation", [], before.source_validation, after.source_validation);
+  leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", before.adjust_mss, after.adjust_mss);
+  leaf(ops, "set_ip_arp_cache_timeout", "delete_ip_arp_cache_timeout", before.arp_cache_timeout, after.arp_cache_timeout);
+  flag(ops, "set_ip_disable_arp_filter", "delete_ip_disable_arp_filter", before.disable_arp_filter, after.disable_arp_filter);
+  flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", before.disable_forwarding, after.disable_forwarding);
+  flag(ops, "set_ip_enable_arp_accept", "delete_ip_enable_arp_accept", before.enable_arp_accept, after.enable_arp_accept);
+  flag(ops, "set_ip_enable_arp_announce", "delete_ip_enable_arp_announce",
+    before.enable_arp_announce, after.enable_arp_announce);
+  flag(ops, "set_ip_enable_arp_ignore", "delete_ip_enable_arp_ignore", before.enable_arp_ignore, after.enable_arp_ignore);
+  flag(ops, "set_ip_enable_directed_broadcast", "delete_ip_enable_directed_broadcast",
+    before.enable_directed_broadcast, after.enable_directed_broadcast);
+  flag(ops, "set_ip_enable_proxy_arp", "delete_ip_enable_proxy_arp", before.enable_proxy_arp, after.enable_proxy_arp);
+  flag(ops, "set_ip_proxy_arp_pvlan", "delete_ip_proxy_arp_pvlan", before.proxy_arp_pvlan, after.proxy_arp_pvlan);
+  leaf(ops, "set_ip_source_validation", "delete_ip_source_validation", before.source_validation, after.source_validation);
   return ops;
 }
 
 function ipv6Ops(before: MacsecIpv6Draft, after: MacsecIpv6Draft): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
-  leaf(ops, "set_ipv6_accept_dad", "delete_ipv6_accept_dad", [], before.accept_dad, after.accept_dad);
-  flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", [], before.address_autoconf, after.address_autoconf);
+  leaf(ops, "set_ipv6_accept_dad", "delete_ipv6_accept_dad", before.accept_dad, after.accept_dad);
+  flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", before.address_autoconf, after.address_autoconf);
   multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64", before.address_eui64, after.address_eui64);
-  flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local", [],
+  flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
     before.address_no_default_link_local, after.address_no_default_link_local);
-  leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier", [],
+  leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier",
     before.address_interface_identifier, after.address_interface_identifier);
-  adjustMss(ops, "ipv6", before.adjust_mss, after.adjust_mss);
-  leaf(ops, "set_ipv6_base_reachable_time", "delete_ipv6_base_reachable_time", [], before.base_reachable_time, after.base_reachable_time);
-  flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding", [], before.disable_forwarding, after.disable_forwarding);
-  leaf(ops, "set_ipv6_dup_addr_detect_transmits", "delete_ipv6_dup_addr_detect_transmits", [],
+  leaf(ops, "set_ipv6_adjust_mss", "delete_ipv6_adjust_mss", before.adjust_mss, after.adjust_mss);
+  leaf(ops, "set_ipv6_base_reachable_time", "delete_ipv6_base_reachable_time",
+    before.base_reachable_time, after.base_reachable_time);
+  flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding",
+    before.disable_forwarding, after.disable_forwarding);
+  leaf(ops, "set_ipv6_dup_addr_detect_transmits", "delete_ipv6_dup_addr_detect_transmits",
     before.dup_addr_detect_transmits, after.dup_addr_detect_transmits);
-  leaf(ops, "set_ipv6_source_validation", "delete_ipv6_source_validation", [], before.source_validation, after.source_validation);
+  leaf(ops, "set_ipv6_source_validation", "delete_ipv6_source_validation", before.source_validation, after.source_validation);
   return ops;
 }
 
 function dhcpOps(before: MacsecDhcpDraft, after: MacsecDhcpDraft): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
-  leaf(ops, "set_dhcp_options_client_id", "delete_dhcp_options_client_id", [], before.client_id, after.client_id);
-  leaf(ops, "set_dhcp_options_default_route_distance", "delete_dhcp_options_default_route_distance", [],
+  leaf(ops, "set_dhcp_options_client_id", "delete_dhcp_options_client_id", before.client_id, after.client_id);
+  leaf(ops, "set_dhcp_options_default_route_distance", "delete_dhcp_options_default_route_distance",
     before.default_route_distance, after.default_route_distance);
-  leaf(ops, "set_dhcp_options_host_name", "delete_dhcp_options_host_name", [], before.host_name, after.host_name);
-  flag(ops, "set_dhcp_options_mtu", "delete_dhcp_options_mtu", [], before.mtu, after.mtu);
-  flag(ops, "set_dhcp_options_no_default_route", "delete_dhcp_options_no_default_route", [], before.no_default_route, after.no_default_route);
+  leaf(ops, "set_dhcp_options_host_name", "delete_dhcp_options_host_name", before.host_name, after.host_name);
+  flag(ops, "set_dhcp_options_mtu", "delete_dhcp_options_mtu", before.mtu, after.mtu);
+  flag(ops, "set_dhcp_options_no_default_route", "delete_dhcp_options_no_default_route",
+    before.no_default_route, after.no_default_route);
   multi(ops, "set_dhcp_options_reject", "delete_dhcp_options_reject", before.reject, after.reject);
-  leaf(ops, "set_dhcp_options_user_class", "delete_dhcp_options_user_class", [], before.user_class, after.user_class);
-  leaf(ops, "set_dhcp_options_vendor_class_id", "delete_dhcp_options_vendor_class_id", [], before.vendor_class_id, after.vendor_class_id);
+  leaf(ops, "set_dhcp_options_user_class", "delete_dhcp_options_user_class", before.user_class, after.user_class);
+  leaf(ops, "set_dhcp_options_vendor_class_id", "delete_dhcp_options_vendor_class_id",
+    before.vendor_class_id, after.vendor_class_id);
   return ops;
 }
 
 function pdInterfaceLeaves(ops: MacsecBatchOperation[], id: string, name: string, before: { address: string; sla_id: string }, after: { address: string; sla_id: string }): void {
-  leaf(ops, "set_dhcpv6_options_pd_interface_address", "delete_dhcpv6_options_pd_interface_address", [id, name], before.address, after.address);
-  leaf(ops, "set_dhcpv6_options_pd_interface_sla_id", "delete_dhcpv6_options_pd_interface_sla_id", [id, name], before.sla_id, after.sla_id);
+  leaf(ops, "set_dhcpv6_options_pd_interface_address", "delete_dhcpv6_options_pd_interface_address",
+    before.address, after.address, [id, name], ":");
+  leaf(ops, "set_dhcpv6_options_pd_interface_sla_id", "delete_dhcpv6_options_pd_interface_sla_id",
+    before.sla_id, after.sla_id, [id, name], ":");
 }
 
 const NO_PD_INTERFACE = { address: "", sla_id: "" };
@@ -713,14 +678,14 @@ function pdOps(ops: MacsecBatchOperation[], before: Norm["pd"], after: Norm["pd"
   for (const [id, now] of after) {
     const was = before.get(id);
     if (!was) ops.push(op("set_dhcpv6_options_pd", id));
-    leaf(ops, "set_dhcpv6_options_pd_length", "delete_dhcpv6_options_pd_length", [id], was?.length ?? "", now.length);
+    leaf(ops, "set_dhcpv6_options_pd_length", "delete_dhcpv6_options_pd_length", was?.length, now.length, id, ":");
     const wasIfaces = was?.interfaces ?? new Map<string, { address: string; sla_id: string }>();
     for (const name of wasIfaces.keys()) {
-      if (!now.interfaces.has(name)) ops.push(op("delete_dhcpv6_options_pd_interface", id, name));
+      if (!now.interfaces.has(name)) ops.push(op("delete_dhcpv6_options_pd_interface", [id, name], ":"));
     }
     for (const [name, iface] of now.interfaces) {
       const wasIface = wasIfaces.get(name);
-      if (!wasIface) ops.push(op("set_dhcpv6_options_pd_interface", id, name));
+      if (!wasIface) ops.push(op("set_dhcpv6_options_pd_interface", [id, name], ":"));
       pdInterfaceLeaves(ops, id, name, wasIface ?? NO_PD_INTERFACE, iface);
     }
   }
@@ -730,14 +695,15 @@ function dhcpv6Ops(before: Norm, after: Norm): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
   const b = before.dhcpv6Options;
   const a = after.dhcpv6Options;
-  leaf(ops, "set_dhcpv6_options_duid", "delete_dhcpv6_options_duid", [], b.duid, a.duid);
-  flag(ops, "set_dhcpv6_options_no_release", "delete_dhcpv6_options_no_release", [], b.no_release, a.no_release);
-  flag(ops, "set_dhcpv6_options_no_request_dns", "delete_dhcpv6_options_no_request_dns", [], b.no_request_dns, a.no_request_dns);
-  flag(ops, "set_dhcpv6_options_no_request_domain_name", "delete_dhcpv6_options_no_request_domain_name", [],
+  leaf(ops, "set_dhcpv6_options_duid", "delete_dhcpv6_options_duid", b.duid, a.duid);
+  flag(ops, "set_dhcpv6_options_no_release", "delete_dhcpv6_options_no_release", b.no_release, a.no_release);
+  flag(ops, "set_dhcpv6_options_no_request_dns", "delete_dhcpv6_options_no_request_dns", b.no_request_dns, a.no_request_dns);
+  flag(ops, "set_dhcpv6_options_no_request_domain_name", "delete_dhcpv6_options_no_request_domain_name",
     b.no_request_domain_name, a.no_request_domain_name);
-  flag(ops, "set_dhcpv6_options_parameters_only", "delete_dhcpv6_options_parameters_only", [], b.parameters_only, a.parameters_only);
-  flag(ops, "set_dhcpv6_options_rapid_commit", "delete_dhcpv6_options_rapid_commit", [], b.rapid_commit, a.rapid_commit);
-  flag(ops, "set_dhcpv6_options_temporary", "delete_dhcpv6_options_temporary", [], b.temporary, a.temporary);
+  flag(ops, "set_dhcpv6_options_parameters_only", "delete_dhcpv6_options_parameters_only",
+    b.parameters_only, a.parameters_only);
+  flag(ops, "set_dhcpv6_options_rapid_commit", "delete_dhcpv6_options_rapid_commit", b.rapid_commit, a.rapid_commit);
+  flag(ops, "set_dhcpv6_options_temporary", "delete_dhcpv6_options_temporary", b.temporary, a.temporary);
   pdOps(ops, before.pd, after.pd);
   return ops;
 }
@@ -749,28 +715,29 @@ function peerOps(ops: MacsecBatchOperation[], before: Norm["peers"], after: Norm
   for (const [name, now] of after) {
     const was = before.get(name);
     if (!was) ops.push(op("set_security_static_peer", name));
-    secret(ops, "set_security_static_peer_key", "delete_security_static_peer_key", [name], was?.key ?? "", now.key);
-    leaf(ops, "set_security_static_peer_mac", "delete_security_static_peer_mac", [name], was?.mac ?? "", now.mac);
-    flag(ops, "set_security_static_peer_disable", "delete_security_static_peer_disable", [name], was?.disable ?? false, now.disable);
+    secretLeaf(ops, "set_security_static_peer_key", "delete_security_static_peer_key", was?.key, now.key, name, ":");
+    leaf(ops, "set_security_static_peer_mac", "delete_security_static_peer_mac", was?.mac, now.mac, name, ":");
+    flag(ops, "set_security_static_peer_disable", "delete_security_static_peer_disable",
+      was?.disable ?? false, now.disable, name);
   }
 }
 
 function securityOps(ops: MacsecBatchOperation[], original: MacsecInterface | null, before: Norm, after: Norm): void {
-  required(ops, "set_security_cipher", before.cipher, after.cipher);
-  flag(ops, "set_security_encrypt", "delete_security_encrypt", [], before.encrypt, after.encrypt);
-  leaf(ops, "set_security_replay_window", "delete_security_replay_window", [], before.replay, after.replay);
+  requiredLeaf(ops, "set_security_cipher", before.cipher, after.cipher);
+  flag(ops, "set_security_encrypt", "delete_security_encrypt", before.encrypt, after.encrypt);
+  leaf(ops, "set_security_replay_window", "delete_security_replay_window", before.replay, after.replay);
   // The other mode's node is dropped in the same commit, before the new sets,
   // whenever the device has it (a device may hold both).
   if (after.mode === "static" && original?.security?.mka) ops.push(op("delete_security_mka"));
   if (after.mode === "mka" && original?.security?.static) ops.push(op("delete_security_static"));
   // The new mode diffs against its own loaded node (blank when it is absent).
   if (after.mode === "mka") {
-    secret(ops, "set_security_mka_cak", "delete_security_mka_cak", [], before.cak, after.cak);
-    leaf(ops, "set_security_mka_ckn", "delete_security_mka_ckn", [], before.ckn, after.ckn);
-    leaf(ops, "set_security_mka_priority", "delete_security_mka_priority", [], before.priority, after.priority);
+    secretLeaf(ops, "set_security_mka_cak", "delete_security_mka_cak", before.cak, after.cak);
+    leaf(ops, "set_security_mka_ckn", "delete_security_mka_ckn", before.ckn, after.ckn);
+    leaf(ops, "set_security_mka_priority", "delete_security_mka_priority", before.priority, after.priority);
   } else {
     // The static key is required while `static` exists: never deleted alone.
-    secret(ops, "set_security_static_key", null, [], before.staticKey, after.staticKey);
+    requiredSecretLeaf(ops, "set_security_static_key", after.staticKey);
     peerOps(ops, before.peers, after.peers);
   }
 }
@@ -784,11 +751,11 @@ export function macsecSaveOps(original: MacsecInterface | null, draft: MacsecDra
   const after = normalize(draft, caps);
   const ops: MacsecBatchOperation[] = [];
 
-  required(ops, "set_source_interface", before.source, after.source);
-  leaf(ops, "set_interface_description", "delete_interface_description", [], before.description, after.description);
-  leaf(ops, "set_mtu", "delete_mtu", [], before.mtu, after.mtu);
-  leaf(ops, "set_vrf", "delete_vrf", [], before.vrf, after.vrf);
-  flag(ops, "set_interface_disable", "delete_interface_disable", [], before.disabled, after.disabled);
+  requiredLeaf(ops, "set_source_interface", before.source, after.source);
+  leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
+  leaf(ops, "set_mtu", "delete_mtu", before.mtu, after.mtu);
+  leaf(ops, "set_vrf", "delete_vrf", before.vrf, after.vrf);
+  flag(ops, "set_interface_disable", "delete_interface_disable", before.disabled, after.disabled);
   multi(ops, "set_interface_address", "delete_interface_address", before.addresses, after.addresses);
 
   securityOps(ops, original, before, after);
@@ -811,15 +778,8 @@ export function macsecSaveOps(original: MacsecInterface | null, draft: MacsecDra
     ops.push(op("delete_dhcpv6_options"));
   }
 
-  // A bare `mirror {}` (left by deleting both leaves) still blocks redirect, so
-  // a draft without a mirror leaf deletes the node whenever the device has it.
-  if (!after.mirrorIngress && !after.mirrorEgress && original?.mirror_configured) {
-    ops.push(op("delete_mirror"));
-  } else {
-    leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", [], before.mirrorIngress, after.mirrorIngress);
-    leaf(ops, "set_mirror_egress", "delete_mirror_egress", [], before.mirrorEgress, after.mirrorEgress);
-  }
-  leaf(ops, "set_redirect", "delete_redirect", [], before.redirect, after.redirect);
+  mirrorOps(ops, mirrorLeaves(before), mirrorLeaves(after), original?.mirror_configured ?? false);
+  leaf(ops, "set_redirect", "delete_redirect", before.redirect, after.redirect);
 
   return ops;
 }
@@ -833,26 +793,27 @@ export function macsecDeleteOps(): MacsecBatchOperation[] {
 // ============================================================================
 
 export type MacsecProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "nameFormat"
   | "nameExists"
   | "sourceRequired"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "mtuRange"
+  | "mtuNeedsIpv6Off"
   | "addressInvalid"
   | "cipherRequired"
   | "replayWindowRange"
   | "cakRequired"
   | "cakInvalid"
   | "cakLength"
-  | "cakMask"
+  | SecretMaskProblem
   | "cknRequired"
   | "cknInvalid"
   | "mkaPriorityRange"
   | "staticKeyRequired"
   | "staticKeyInvalid"
   | "staticKeyLength"
-  | "staticKeyMask"
   | "peerRequired"
   | "peerNameRequired"
   | "peerNameInvalid"
@@ -860,12 +821,11 @@ export type MacsecProblemKey =
   | "peerKeyRequired"
   | "peerKeyInvalid"
   | "peerKeyLength"
-  | "peerKeyMask"
   | "peerMacRequired"
   | "peerMacInvalid"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "eui64Invalid"
@@ -885,45 +845,13 @@ export type MacsecProblemKey =
   | "pdInterfaceDuplicate"
   | "pdAddressRange"
   | "pdSlaIdRange"
-  | "mirrorRedirect";
+  | MirrorProblemKey;
 
-export interface MacsecProblem {
-  key: MacsecProblemKey;
-  values?: Record<string, string | number>;
-}
-
-function problem(key: MacsecProblemKey, values?: Record<string, string | number>): MacsecProblem {
-  return values ? { key, values } : { key };
-}
-
-/** Digits only (no `1.5`, `1e1`), inside the range. */
-export function inRange(value: string, range: NumericRange): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && (range.max === undefined || n <= range.max);
-}
-
-function bounds(range: NumericRange): Record<string, number> {
-  return range.max === undefined ? { min: range.min } : { min: range.min, max: range.max };
-}
-
-/** An optional numeric leaf: blank passes, anything else must be in range. */
-function rangeProblem(value: string, range: NumericRange, key: MacsecProblemKey, extra: Record<string, string> = {}): MacsecProblem | null {
-  return value && !inRange(value, range) ? problem(key, { ...extra, ...bounds(range) }) : null;
-}
-
-function adjustMssProblem(value: string, key: MacsecProblemKey): MacsecProblem | null {
-  if (value === CLAMP_MSS_TO_PMTU) return null;
-  return rangeProblem(value, ADJUST_MSS_RANGE, key);
-}
-
-function isAddress(value: string): boolean {
-  if (!CIDR_LENGTH_RE.test(value)) return false;
-  return value.includes(":") ? isValidIPv6CIDR(value) : isValidIPv4CIDR(value);
-}
-
-function dhcpTextValid(value: string): boolean {
-  return DHCP_TEXT_RE.test(value) || HEX_COLON_RE.test(value);
+export interface MacsecProblem extends SaveIssue<MacsecProblemKey> {
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
+  /** The key a mask problem names: a label key under `modal.security`. */
+  field?: "cak" | "localKey" | "peerKey";
 }
 
 /** A typed key: hex of 32 or 64 digits, matching the cipher while encrypt is on. */
@@ -935,14 +863,10 @@ function keyProblem(
   length: MacsecProblemKey,
   extra: Record<string, string> = {},
 ): MacsecProblem | null {
-  if (!SECRET_RE.test(value)) return problem(invalid, extra);
+  if (!SECRET_RE.test(value)) return saveIssue(invalid, extra);
   const need = macsecKeyHexLength(cipher);
-  if (encrypt && need && value.length !== need) return problem(length, { ...extra, length: need });
+  if (encrypt && need && value.length !== need) return saveIssue(length, { ...extra, length: need });
   return null;
-}
-
-function first(...checks: (MacsecProblem | null)[]): MacsecProblem | null {
-  return checks.find((c) => c !== null) ?? null;
 }
 
 /**
@@ -954,96 +878,119 @@ function rekeyed(before: Norm, after: Norm): boolean {
   return after.encrypt && (after.cipher !== before.cipher || !before.encrypt);
 }
 
-function mkaProblem(before: Norm, after: Norm): MacsecProblem | null {
-  if (after.cak === MASKED_SECRET && (before.cak !== MASKED_SECRET || rekeyed(before, after))) return problem("cakMask");
-  if (after.encrypt && !after.cak) return problem("cakRequired");
-  if (after.encrypt && !after.ckn) return problem("cknRequired");
-  if (after.cak && after.cak !== MASKED_SECRET) {
+function mkaProblem(before: Norm, after: Norm, ranges: MacsecRanges): MacsecProblem | null {
+  const mask = secretMaskProblem(rekeyed(before, after) ? null : before.cak, after.cak, !!before.cak);
+  if (mask) return { ...saveIssue(mask), field: "cak" };
+  if (after.encrypt && !after.cak) return saveIssue("cakRequired");
+  if (after.encrypt && !after.ckn) return saveIssue("cknRequired");
+  if (after.cak && !isSecretMask(after.cak)) {
     const issue = keyProblem(after.cak, after.encrypt, after.cipher, "cakInvalid", "cakLength");
     if (issue) return issue;
   }
-  if (after.ckn && !CKN_RE.test(after.ckn)) return problem("cknInvalid");
-  return rangeProblem(after.priority, MKA_PRIORITY_RANGE, "mkaPriorityRange");
+  if (after.ckn && !CKN_RE.test(after.ckn)) return saveIssue("cknInvalid");
+  return rangeIssue("mkaPriorityRange", after.priority, ranges.mka_priority);
 }
 
 function staticProblem(before: Norm, draft: MacsecDraft, after: Norm): MacsecProblem | null {
   const rekey = rekeyed(before, after);
-  if (after.staticKey === MASKED_SECRET && (before.staticKey !== MASKED_SECRET || rekey)) return problem("staticKeyMask");
-  if (!after.staticKey) return problem("staticKeyRequired");
-  if (after.staticKey !== MASKED_SECRET) {
+  const mask = secretMaskProblem(rekey ? null : before.staticKey, after.staticKey, !!before.staticKey);
+  if (mask) return { ...saveIssue(mask), field: "localKey" };
+  if (!after.staticKey) return saveIssue("staticKeyRequired");
+  if (!isSecretMask(after.staticKey)) {
     const issue = keyProblem(after.staticKey, after.encrypt, after.cipher, "staticKeyInvalid", "staticKeyLength");
     if (issue) return issue;
   }
   const rows = peerRows(draft.peers);
-  if (rows.length === 0) return problem("peerRequired");
+  if (rows.length === 0) return saveIssue("peerRequired");
   const seen = new Set<string>();
   for (const row of rows) {
-    if (!row.name) return problem("peerNameRequired", { n: row.index + 1 });
-    if (!PEER_NAME_RE.test(row.name)) return problem("peerNameInvalid", { name: row.name, max: PEER_NAME_MAX });
-    if (seen.has(row.name)) return problem("peerNameDuplicate", { name: row.name });
+    if (!row.name) return saveIssue("peerNameRequired", { n: row.index + 1 });
+    if (!PEER_NAME_RE.test(row.name)) return saveIssue("peerNameInvalid", { name: row.name, max: PEER_NAME_MAX });
+    if (seen.has(row.name)) return saveIssue("peerNameDuplicate", { name: row.name });
     seen.add(row.name);
-    const storedPeerKey = before.peers.get(row.name)?.key ?? "";
     // The mask stands for the stored key of this peer only; a renamed or new peer needs a typed key.
-    if (row.key === MASKED_SECRET && (storedPeerKey !== MASKED_SECRET || rekey)) return problem("peerKeyMask", { name: row.name });
-    if (!row.key && (after.encrypt || !row.disable)) return problem("peerKeyRequired", { name: row.name });
-    if (row.key && row.key !== MASKED_SECRET) {
+    const peerMask = rowMaskProblem(rekey ? null : before.peers.get(row.name)?.key, row.key, row.name, row.loadedName);
+    if (peerMask) return { ...saveIssue(peerMask, { name: row.name }), field: "peerKey" };
+    if (!row.key && (after.encrypt || !row.disable)) return saveIssue("peerKeyRequired", { name: row.name });
+    if (row.key && !isSecretMask(row.key)) {
       const issue = keyProblem(row.key, after.encrypt, after.cipher, "peerKeyInvalid", "peerKeyLength", { name: row.name });
       if (issue) return issue;
     }
-    if (!row.mac && !row.disable) return problem("peerMacRequired", { name: row.name });
-    if (row.mac && !MAC_RE.test(row.mac)) return problem("peerMacInvalid", { name: row.name });
+    if (!row.mac && !row.disable) return saveIssue("peerMacRequired", { name: row.name });
+    if (row.mac && !isMacAddress(row.mac)) return saveIssue("peerMacInvalid", { name: row.name });
   }
   return null;
 }
 
-function ipv6Problem(v6: MacsecIpv6Draft): MacsecProblem | null {
+/**
+ * `stored` are the EUI-64 prefixes the device already holds: they were committed there, so
+ * only added ones get the check one version's validator is stricter about.
+ */
+function ipv6Problem(v6: MacsecIpv6Draft, stored: string[], caps: MacsecCapabilities): MacsecProblem | null {
   for (const prefix of v6.address_eui64) {
-    if (!isValidIPv6CIDR(prefix) || !prefix.endsWith("/64")) return problem("eui64Invalid", { value: prefix });
+    if (!stored.includes(prefix) && !isEui64Prefix(prefix)) return saveIssue("eui64Invalid", { value: prefix });
   }
-  if (v6.address_interface_identifier && !INTERFACE_IDENTIFIER_RE.test(v6.address_interface_identifier)) {
-    return problem("interfaceIdentifierInvalid");
+  if (v6.address_interface_identifier && !isInterfaceIdentifier(v6.address_interface_identifier)) {
+    return saveIssue("interfaceIdentifierInvalid");
   }
   return first(
-    adjustMssProblem(v6.adjust_mss, "ipv6AdjustMssRange"),
-    rangeProblem(v6.base_reachable_time, BASE_REACHABLE_TIME_RANGE, "baseReachableTimeRange"),
-    rangeProblem(v6.dup_addr_detect_transmits, DAD_TRANSMITS_RANGE, "dadTransmitsRange"),
+    adjustMssProblem(v6.adjust_mss, "ipv6AdjustMssInvalid", caps.ranges.adjust_mss, caps.values.adjust_mss_keywords),
+    rangeIssue("baseReachableTimeRange", v6.base_reachable_time, caps.ranges.base_reachable_time),
+    rangeIssue("dadTransmitsRange", v6.dup_addr_detect_transmits, caps.ranges.dup_addr_detect_transmits),
   );
 }
 
-function dhcpProblem(o: MacsecDhcpDraft): MacsecProblem | null {
-  if (o.client_id && !dhcpTextValid(o.client_id)) return problem("dhcpClientIdInvalid");
-  if (o.host_name && !HOST_NAME_RE.test(o.host_name)) return problem("dhcpHostNameInvalid");
-  if (o.user_class && !dhcpTextValid(o.user_class)) return problem("dhcpUserClassInvalid");
-  if (o.vendor_class_id && !dhcpTextValid(o.vendor_class_id)) return problem("dhcpVendorClassIdInvalid");
+function dhcpProblem(o: MacsecDhcpDraft, ranges: MacsecRanges): MacsecProblem | null {
+  if (o.client_id && !isDhcpOptionText(o.client_id)) return saveIssue("dhcpClientIdInvalid");
+  if (o.host_name && !isHostName(o.host_name)) return saveIssue("dhcpHostNameInvalid");
+  if (o.user_class && !isDhcpOptionText(o.user_class)) return saveIssue("dhcpUserClassInvalid");
+  if (o.vendor_class_id && !isDhcpOptionText(o.vendor_class_id)) return saveIssue("dhcpVendorClassIdInvalid");
   for (const value of o.reject) {
-    if (!isValidIPv4(value) && !isIPv4Prefix(value)) return problem("dhcpRejectInvalid", { value });
+    if (!isFamilyAddressOrPrefix(value, "ipv4")) return saveIssue("dhcpRejectInvalid", { value });
   }
-  return rangeProblem(o.default_route_distance, DEFAULT_ROUTE_DISTANCE_RANGE, "defaultRouteDistanceRange");
+  return rangeIssue("defaultRouteDistanceRange", o.default_route_distance, ranges.dhcp_default_route_distance);
 }
 
-function dhcpv6Problem(draft: MacsecDraft, after: Norm): MacsecProblem | null {
-  if (after.dhcpv6Options.duid && !DUID_RE.test(after.dhcpv6Options.duid)) return problem("duidInvalid");
+function dhcpv6Problem(draft: MacsecDraft, after: Norm, ranges: MacsecRanges): MacsecProblem | null {
+  if (after.dhcpv6Options.duid && !isDuid(after.dhcpv6Options.duid)) return saveIssue("duidInvalid");
   const ids = new Set<string>();
   for (const row of pdRows(draft.dhcpv6_options.pd)) {
-    if (!row.id) return problem("pdIdRequired", { n: row.index + 1 });
-    if (!inRange(row.id, PD_ID_RANGE)) return problem("pdIdRange", { id: row.id, ...bounds(PD_ID_RANGE) });
-    if (ids.has(row.id)) return problem("pdIdDuplicate", { id: row.id });
+    if (!row.id) return saveIssue("pdIdRequired", { n: row.index + 1 });
+    const pdId = rangeIssue("pdIdRange", row.id, ranges.pd_id, { id: row.id });
+    if (pdId) return pdId;
+    if (ids.has(row.id)) return saveIssue("pdIdDuplicate", { id: row.id });
     ids.add(row.id);
-    const lengthIssue = rangeProblem(row.length, PD_LENGTH_RANGE, "pdLengthRange", { id: row.id });
+    const lengthIssue = rangeIssue("pdLengthRange", row.length, ranges.pd_length, { id: row.id });
     if (lengthIssue) return lengthIssue;
     const names = new Set<string>();
     for (const iface of row.interfaces) {
-      if (!iface.name) return problem("pdInterfaceRequired", { id: row.id });
-      if (names.has(iface.name)) return problem("pdInterfaceDuplicate", { id: row.id, name: iface.name });
+      if (!iface.name) return saveIssue("pdInterfaceRequired", { id: row.id });
+      if (names.has(iface.name)) return saveIssue("pdInterfaceDuplicate", { id: row.id, name: iface.name });
       names.add(iface.name);
       const issue = first(
-        rangeProblem(iface.address, PD_ADDRESS_RANGE, "pdAddressRange", { id: row.id, name: iface.name }),
-        rangeProblem(iface.sla_id, PD_SLA_ID_RANGE, "pdSlaIdRange", { id: row.id, name: iface.name }),
+        rangeIssue("pdAddressRange", iface.address, ranges.pd_interface_address, { id: row.id, name: iface.name }),
+        rangeIssue("pdSlaIdRange", iface.sla_id, ranges.pd_sla_id, { id: row.id, name: iface.name }),
       );
       if (issue) return issue;
     }
   }
   return null;
+}
+
+/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. */
+function ipv6NetworkRefused(value: string, caps: MacsecCapabilities): boolean {
+  return !macsecSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
+}
+
+/**
+ * An MTU below the IPv6 minimum commits only with IPv6 off: no default
+ * link-local, and no IPv6 address, `dhcpv6`, EUI-64 prefix, SLAAC or interface
+ * identifier. Checked only when this save changes a leaf the rule reads
+ * (`stored`: the loaded interface, null on create), so a stored state does not
+ * hold an unrelated edit up.
+ */
+function mtuIpv6Problem(stored: Norm | null, n: Norm): MacsecProblem | null {
+  return saveNeedsIpv6Off(stored, n) ? saveIssue("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
 
 /**
@@ -1056,43 +1003,49 @@ export function macsecSaveProblem(
   caps: Caps,
   existingNames: string[] = [],
 ): MacsecProblem | null {
+  if (!caps) return saveIssue("capabilitiesMissing");
+  const { ranges } = caps;
   const before = normalizedOriginal(original, caps);
   const after = normalize(draft, caps);
 
   if (!original) {
     const name = text(draft.name);
-    if (!name) return problem("nameRequired");
-    if (!INTERFACE_NAME_RE.test(name)) return problem("nameFormat");
-    if (existingNames.includes(name)) return problem("nameExists", { name });
+    if (!name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(name)) return saveIssue("nameFormat");
+    if (existingNames.includes(name)) return saveIssue("nameExists", { name });
   }
-  if (!after.source) return problem("sourceRequired");
-  if (after.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  const basic = rangeProblem(after.mtu, MTU_RANGE, "mtuRange");
+  if (!after.source) return saveIssue("sourceRequired");
+  const described = descriptionIssue(after.description);
+  if (described) return described;
+  const basic = rangeIssue("mtuRange", after.mtu, ranges.mtu);
   if (basic) return basic;
+  // A value already stored was committed on this device; only added addresses are checked.
   for (const address of after.addresses) {
-    if (address !== "dhcp" && address !== "dhcpv6" && !isAddress(address)) return problem("addressInvalid", { value: address });
+    if (address === "dhcp" || address === "dhcpv6" || before.addresses.includes(address)) continue;
+    if (!isInterfaceAddress(address) || ipv6NetworkRefused(address, caps)) return saveIssue("addressInvalid", { value: address });
   }
+  const mtuIpv6 = mtuIpv6Problem(original ? before : null, after);
+  if (mtuIpv6) return mtuIpv6;
 
-  if (!after.cipher) return problem("cipherRequired");
-  const replay = rangeProblem(after.replay, REPLAY_WINDOW_RANGE, "replayWindowRange");
+  if (!after.cipher) return saveIssue("cipherRequired");
+  const replay = rangeIssue("replayWindowRange", after.replay, ranges.replay_window);
   if (replay) return replay;
-  const security = after.mode === "mka" ? mkaProblem(before, after) : staticProblem(before, draft, after);
+  const security = after.mode === "mka" ? mkaProblem(before, after, ranges) : staticProblem(before, draft, after);
   if (security) return security;
 
   const ip = first(
-    adjustMssProblem(after.ip.adjust_mss, "ipAdjustMssRange"),
-    rangeProblem(after.ip.arp_cache_timeout, ARP_CACHE_TIMEOUT_RANGE, "arpCacheTimeoutRange"),
-    ipv6Problem(after.ipv6),
+    adjustMssProblem(after.ip.adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, caps.values.adjust_mss_keywords),
+    rangeIssue("arpCacheTimeoutRange", after.ip.arp_cache_timeout, ranges.arp_cache_timeout),
+    ipv6Problem(after.ipv6, before.ipv6.address_eui64, caps),
   );
   if (ip) return ip;
   if (after.dhcp) {
-    const dhcp = dhcpProblem(after.dhcpOptions);
+    const dhcp = dhcpProblem(after.dhcpOptions, ranges);
     if (dhcp) return dhcp;
   }
   if (after.dhcpv6) {
-    const dhcpv6 = dhcpv6Problem(draft, after);
+    const dhcpv6 = dhcpv6Problem(draft, after, ranges);
     if (dhcpv6) return dhcpv6;
   }
-  if ((after.mirrorIngress || after.mirrorEgress) && after.redirect) return problem("mirrorRedirect");
-  return null;
+  return mirrorIssue(mirrorLeaves(after), original ? original.name : text(draft.name));
 }

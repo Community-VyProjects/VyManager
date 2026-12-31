@@ -144,6 +144,14 @@ def test_last_arg_keeps_commas(client):
     ]]
 
 
+@pytest.mark.parametrize("op", ["set_instance_interface", "delete_instance_interface"])
+def test_a_refused_interface_name_is_400(client, op):
+    resp = _post(client, [{"op": "set_instance", "value": "5"}, {"op": op, "value": "5,eth 0"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert client.executed == []
+
+
 def test_device_calls_run_off_the_event_loop(client):
     assert client.http.get("/vyos/broadcast-relay/config").status_code == 200
     assert _post(client, [{"op": "delete_global_disable"}]).status_code == 200

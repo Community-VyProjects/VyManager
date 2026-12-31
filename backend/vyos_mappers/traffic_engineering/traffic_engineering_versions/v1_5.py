@@ -17,31 +17,25 @@ Leaves under ``protocols traffic-engineering``:
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Tuple
+from typing import Dict, List
+
+from vyos_builders.value_checks import interface_name, number
 
 from ..traffic_engineering import TrafficEngineeringMapper
 
 BASE = ["protocols", "traffic-engineering"]
 
-# Lab node.def regexes. ASCII and \Z so a non-ASCII digit or a trailing newline
-# cannot pass.
+# Lab node.def regex of an admin-group name. ASCII and \Z so a non-ASCII digit
+# or a trailing newline cannot pass.
 _GROUP_NAME = re.compile(r"[-a-zA-Z0-9]+\Z", re.ASCII)
-# The interface tag passes validate-value when either its regex or
-# interface-exists passes (any existing interface, QinQ and host names
-# included), so only a shape that cannot reach the CLI as one word is refused.
-_INTERFACE = re.compile(r"[^\s,'\"]+\Z", re.ASCII)
-_DIGITS = re.compile(r"[0-9]+\Z", re.ASCII)
 
 # Lab val_help ranges.
-BIT_POSITION_RANGE: Tuple[int, int] = (0, 31)
-U32_RANGE: Tuple[int, int] = (1, 4294967295)
-
-
-def _number(value: str, bounds: Tuple[int, int], label: str) -> str:
-    low, high = bounds
-    if not _DIGITS.match(value) or not low <= int(value) <= high:
-        raise ValueError(f"{label} must be {low}-{high}")
-    return value
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "bit_position": {"min": 0, "max": 31},
+    "max_bandwidth": {"min": 1, "max": 4294967295},
+    "max_reservable_bandwidth": {"min": 1, "max": 4294967295},
+    "metric": {"min": 1, "max": 4294967295},
+}
 
 
 class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
@@ -51,16 +45,8 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     # Value ranges
     # ------------------------------------------------------------------
 
-    def value_ranges(self) -> Dict[str, Dict[str, int]]:
-        def bounds(pair: Tuple[int, int]) -> Dict[str, int]:
-            return {"min": pair[0], "max": pair[1]}
-
-        return {
-            "bit_position": bounds(BIT_POSITION_RANGE),
-            "max_bandwidth": bounds(U32_RANGE),
-            "max_reservable_bandwidth": bounds(U32_RANGE),
-            "metric": bounds(U32_RANGE),
-        }
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     # ------------------------------------------------------------------
     # Whole tree
@@ -82,7 +68,7 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     def get_admin_group_bit_position(self, name: str, bit: str) -> List[str]:
         return self.get_admin_group(name) + [
             "bit-position",
-            _number(bit, BIT_POSITION_RANGE, "Bit position"),
+            number("Bit position", bit, RANGES_V1_5["bit_position"]),
         ]
 
     def get_admin_group_bit_position_delete(self, name: str) -> List[str]:
@@ -93,9 +79,7 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     # ------------------------------------------------------------------
 
     def get_interface(self, iface: str) -> List[str]:
-        if not _INTERFACE.match(iface):
-            raise ValueError("Invalid interface name")
-        return BASE + ["interface", iface]
+        return BASE + ["interface", interface_name("interface", iface)]
 
     def get_interface_delete(self, iface: str) -> List[str]:
         return self.get_interface(iface)
@@ -109,7 +93,7 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     def get_interface_max_bandwidth(self, iface: str, value: str) -> List[str]:
         return self.get_interface(iface) + [
             "max-bandwidth",
-            _number(value, U32_RANGE, "Max bandwidth"),
+            number("Max bandwidth", value, RANGES_V1_5["max_bandwidth"]),
         ]
 
     def get_interface_max_bandwidth_delete(self, iface: str) -> List[str]:
@@ -118,14 +102,14 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     def get_interface_max_reservable_bandwidth(self, iface: str, value: str) -> List[str]:
         return self.get_interface(iface) + [
             "max-reservable-bandwidth",
-            _number(value, U32_RANGE, "Max reservable bandwidth"),
+            number("Max reservable bandwidth", value, RANGES_V1_5["max_reservable_bandwidth"]),
         ]
 
     def get_interface_max_reservable_bandwidth_delete(self, iface: str) -> List[str]:
         return self.get_interface(iface) + ["max-reservable-bandwidth"]
 
     def get_interface_metric(self, iface: str, value: str) -> List[str]:
-        return self.get_interface(iface) + ["metric", _number(value, U32_RANGE, "Metric")]
+        return self.get_interface(iface) + ["metric", number("Metric", value, RANGES_V1_5["metric"])]
 
     def get_interface_metric_delete(self, iface: str) -> List[str]:
         return self.get_interface(iface) + ["metric"]

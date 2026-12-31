@@ -8,6 +8,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { SearchProvider } from "@/contexts/SearchContext";
 import { UnifiedViewProvider } from "@/contexts/UnifiedViewContext";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { SessionWatch } from "@/components/auth/SessionWatch";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -44,6 +45,7 @@ export default async function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         {publicWs ? <meta name="vymanager-ws-base" content={publicWs} /> : null}
+        <SessionWatch />
         <NextIntlClientProvider>
           <ThemeProvider>
             <SearchProvider>

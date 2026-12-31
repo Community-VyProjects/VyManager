@@ -17,13 +17,14 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateSstpcModal.tsx").exists()
     assert not (COMP / "EditSstpcModal.tsx").exists()
     assert (COMP / "SstpcModal.tsx").exists()
-    assert (COMP / "DeleteSstpcModal.tsx").exists()
+    assert not (COMP / "DeleteSstpcModal.tsx").exists()
 
 
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/SstpcModal"' in page
-    assert 'from "@/components/interfaces/DeleteSstpcModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.sstpc" in page
     assert 'from "@/components/sstpc/' not in page
     assert "<SstpcModal" in page
     assert 'from "@/components/sstpc/CreateSstpcModal"' not in page

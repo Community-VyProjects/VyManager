@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   X,
   Thermometer,
-  RefreshCw,
-  Loader2,
   AlertTriangle,
   CheckCircle2,
   CircleAlert,
@@ -23,8 +22,14 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
-import { type HardwareSensorsResponse } from "@/lib/api/show";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
+import type { HardwareSensor } from "@/lib/api/show";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
+import { countByStatus, sensorTiles, worstStatus } from "@/lib/hardware-sensors";
 import { hardwareSensorsLayout } from "@/lib/hardware-sensors-layout";
 
 // ============================================================================
@@ -40,11 +45,9 @@ interface HardwareSensorsCardProps {
   config?: Record<string, unknown>;
 }
 
-type SensorReading = HardwareSensorsResponse["sensors"][number];
-
-function SensorStatusBadge({ sensor }: { sensor: SensorReading }) {
+function SensorStatusBadge({ status }: { status: HardwareSensor["status"] }) {
   const t = useTranslations("dashboard");
-  if (sensor.status === "critical") {
+  if (status === "critical") {
     return (
       <Badge variant="destructive" className="shrink-0">
         <CircleAlert className="h-3 w-3 mr-1" />
@@ -52,7 +55,7 @@ function SensorStatusBadge({ sensor }: { sensor: SensorReading }) {
       </Badge>
     );
   }
-  if (sensor.status === "warning") {
+  if (status === "warning") {
     return (
       <Badge className="bg-yellow-600 shrink-0">
         <AlertTriangle className="h-3 w-3 mr-1" />
@@ -74,7 +77,7 @@ function SensorStatusBadge({ sensor }: { sensor: SensorReading }) {
 function SensorTile({
   name,
   value,
-  badge,
+  status,
   high,
   critical,
   tileClass,
@@ -82,7 +85,7 @@ function SensorTile({
 }: {
   name: string;
   value: string;
-  badge: ReactNode;
+  status: HardwareSensor["status"];
   high?: string | null;
   critical?: string | null;
   tileClass: string;
@@ -105,7 +108,7 @@ function SensorTile({
           ) : null}
         </div>
       </div>
-      {badge}
+      <SensorStatusBadge status={status} />
     </div>
   );
 }
@@ -124,38 +127,18 @@ export function HardwareSensorsCard({
   const t = useTranslations("dashboard");
   const layout = hardwareSensorsLayout(span);
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
-  // Snapshot the stream so "Paused" freezes the displayed readings.
-  const [snapshot, setSnapshot] = useState<HardwareSensorsResponse | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- freeze the last SSE snapshot for the paused view
-    if (autoRefresh && sseData.hardwareSensors) setSnapshot(sseData.hardwareSensors);
-  }, [autoRefresh, sseData.hardwareSensors]);
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("hardware-sensors");
+  const snapshot = useStreamSnapshot(sseData.hardwareSensors, autoRefresh);
 
-  const showData = snapshot;
-  const isLoading = showData === null && autoRefresh;
-
-  const cpuSensors = showData?.sensors.filter((sensor) => {
-    const name = sensor.name.toLowerCase();
-    return (
-      name.includes("coretemp") ||
-      name.includes("package id") ||
-      name.includes("core 0") ||
-      name.includes("core 1") ||
-      name.includes("cpu") ||
-      name.includes("k10temp")
-    );
-  }) ?? [];
-
-  const otherSensors = showData?.sensors.filter((sensor) => !cpuSensors.some((cpu) => cpu.name === sensor.name)) ?? [];
-
-  const averageCpuTemp =
-    cpuSensors.length > 0
-      ? cpuSensors.reduce((total, sensor) => {
-          const value = Number.parseFloat(sensor.value.replace(/[^\d.+-]/g, ""));
-          return total + (Number.isFinite(value) ? value : 0);
-        }, 0) / cpuSensors.length
-      : null;
+  const sensors = snapshot?.sensors ?? [];
+  const { cpu, single } = sensorTiles(sensors);
+  const overall = worstStatus(sensors);
+  const { critical, warning } = countByStatus(sensors);
+  const summary = [
+    critical > 0 ? t("hardwareSensors.inCritical", { count: critical }) : null,
+    warning > 0 ? t("hardwareSensors.inWarning", { count: warning }) : null,
+  ].filter(Boolean).join(" · ") || t("hardwareSensors.noIssues");
 
   return (
     <Card className="flex flex-col h-full">
@@ -165,15 +148,7 @@ export function HardwareSensorsCard({
           <CardTitle className="text-lg font-medium">{t("hardwareSensors.title")}</CardTitle>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.liveVia", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw className={`h-4 w-4 ${layout.showLiveLabel ? "mr-1" : ""} ${autoRefresh && sseStatus === "connected" ? "animate-spin" : ""}`} />
-            {layout.showLiveLabel ? (autoRefresh ? t("stream.live") : t("stream.paused")) : null}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} showLabel={layout.showLiveLabel} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -183,40 +158,39 @@ export function HardwareSensorsCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="space-y-4 overflow-y-auto flex-1 min-h-0">
-        {isLoading ? (
-          <div className="flex items-center gap-2 py-8 text-muted-foreground">
-            <Loader2 className="animate-spin" />
-            {t("hardwareSensors.reading")}
-          </div>
-        ) : showData?.error ? (
-          <p className="py-8 text-sm text-destructive">{showData.error}</p>
-        ) : showData && !showData.sensors.length ? (
+        {snapshot === null ? (
+          <CardWaiting live={autoRefresh} error={streamError} />
+        ) : snapshot.error ? (
+          <FormErrorLine message={snapshot.error} />
+        ) : sensors.length === 0 ? (
           <p className="py-8 text-sm text-muted-foreground">
             {t("hardwareSensors.noSensors")}
           </p>
-        ) : showData?.sensors.length ? (
+        ) : (
           <div className="space-y-3">
             <div className={layout.statusClass}>
               <div className="flex items-center gap-2">
-                {showData.summary === "No issues" ? (
+                {overall === "ok" ? (
                   <CheckCircle2 className="h-4 w-4 text-green-600" />
-                ) : showData.summary?.includes("critical") ? (
+                ) : overall === "critical" ? (
                   <CircleAlert className="h-4 w-4 text-red-600" />
                 ) : (
                   <AlertTriangle className="h-4 w-4 text-yellow-600" />
                 )}
-                <span className="text-sm font-medium">{showData.summary || t("hardwareSensors.sensorsLoaded")}</span>
+                <span className="text-sm font-medium">{summary}</span>
               </div>
 
-              {cpuSensors.length > 1 ? (
+              {cpu !== null ? (
                 <Dialog>
                   <DialogTrigger asChild>
                     <Button variant="outline" size="sm" className="h-8">
@@ -224,15 +198,16 @@ export function HardwareSensorsCard({
                       {t("hardwareSensors.perCoreTemps")}
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="max-w-[min(680px,calc(100vw-2rem))] max-h-[80vh] overflow-hidden">
+                  <DialogContent className="sm:max-w-[min(680px,calc(100vw-2rem))]" aria-describedby={undefined}>
                     <DialogHeader>
                       <DialogTitle>{t("hardwareSensors.coreTemps")}</DialogTitle>
                     </DialogHeader>
-                    <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
-                      {cpuSensors.map((sensor) => (
-                        <div key={sensor.name} className="flex items-center justify-between rounded-md border p-2">
-                          <span className="text-sm font-medium break-words pr-3">{sensor.name}</span>
+                    <div className="min-w-0 space-y-2">
+                      {cpu.sensors.map((sensor, index) => (
+                        <div key={`${sensor.name}-${index}`} className="flex items-center justify-between gap-3 rounded-md border p-2">
+                          <span className="min-w-0 flex-1 text-sm font-medium break-words">{sensor.name}</span>
                           <span className="font-mono text-sm shrink-0">{sensor.value}</span>
+                          <SensorStatusBadge status={sensor.status} />
                         </div>
                       ))}
                     </div>
@@ -241,42 +216,30 @@ export function HardwareSensorsCard({
               ) : null}
             </div>
 
-            <div className={`${layout.tileGridClass} min-h-0 flex-1 overflow-y-auto pr-1`}>
-              {averageCpuTemp !== null ? (
+            <div className={layout.tileGridClass}>
+              {cpu !== null ? (
                 <SensorTile
                   name={t("hardwareSensors.avgCpuTemp")}
-                  value={`${averageCpuTemp >= 0 ? "+" : ""}${averageCpuTemp.toFixed(1)}°C`}
+                  value={`${cpu.average >= 0 ? "+" : ""}${cpu.average.toFixed(1)}°C`}
+                  status={cpu.status}
                   tileClass={layout.tileClass}
                   nameClass={layout.nameClass}
-                  badge={
-                    <Badge
-                      variant="outline"
-                      className="shrink-0 border-green-500/30 text-green-700 dark:text-green-400"
-                    >
-                      <CheckCircle2 className="h-3 w-3 mr-1" />
-                      CPU
-                    </Badge>
-                  }
                 />
               ) : null}
-              {otherSensors.map((sensor) => (
+              {single.map((sensor, index) => (
                 <SensorTile
-                  key={`${sensor.name}-${sensor.value}`}
+                  key={`${sensor.name}-${index}`}
                   name={sensor.name}
                   value={sensor.value}
+                  status={sensor.status}
                   high={sensor.high}
                   critical={sensor.critical}
                   tileClass={layout.tileClass}
                   nameClass={layout.nameClass}
-                  badge={<SensorStatusBadge sensor={sensor} />}
                 />
               ))}
             </div>
           </div>
-        ) : (
-          <p className="py-8 text-sm text-muted-foreground">
-            {t("hardwareSensors.clickLive")}
-          </p>
         )}
       </CardContent>
     </Card>

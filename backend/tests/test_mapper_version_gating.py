@@ -22,9 +22,6 @@ from vyos_mappers.firewall.zones_versions import get_firewall_zones_mapper
 from vyos_mappers.interfaces.ethernet_versions import get_ethernet_mapper
 from vyos_mappers.isis.isis_versions import get_isis_mapper
 from vyos_mappers.ospf.ospf_versions import get_ospf_mapper
-from vyos_mappers.vrf.vrf_bgp import VrfBgpMapper
-from vyos_mappers.vrf.vrf_bgp_versions import get_vrf_bgp_mapper
-from vyos_mappers.vrf.vrf_isis import VrfIsisMapper
 
 
 def test_isis_v14_rejects_ti_lfa_instead_of_silent_noop():
@@ -53,17 +50,17 @@ def test_mappers_14_reject_redistribute_nhrp():
     vrf_builder = VrfBatchBuilder("1.4")
     with pytest.raises(ValueError, match="not supported"):
         vrf_builder.set_vrf_ospf_redistribute("blue", "nhrp")
-    vrf_bgp = VrfBgpMapper("1.4")
+    # VRF BGP ops run the global BGP builder.
     with pytest.raises(ValueError, match="not supported"):
-        vrf_bgp.get_bgp_af_redistribute("blue", "ipv4-unicast", "nhrp")
+        vrf_builder.set_vrf_bgp_af_redistribute("blue", "ipv4-unicast,nhrp")
     isis = get_isis_mapper("1.4")
     with pytest.raises(ValueError, match="not supported"):
         isis.get_redistribute_path("ipv4", "nhrp", "level-1")
     with pytest.raises(ValueError, match="not supported"):
         isis.get_redistribute_path("ipv6", "nhrp", "level-1")
-    vrf_isis = VrfIsisMapper("1.4")
+    # VRF IS-IS ops run the global IS-IS builder.
     with pytest.raises(ValueError, match="not supported"):
-        vrf_isis.get_isis_redistribute_level("blue", "ipv4", "nhrp", "level-1")
+        vrf_builder.set_vrf_isis_redistribute_ipv4("blue", "nhrp,level-1")
 
 
 def test_mappers_14_delete_redistribute_nhrp():
@@ -74,9 +71,36 @@ def test_mappers_14_delete_redistribute_nhrp():
     with pytest.raises(ValueError, match="redistribute nhrp is not supported"):
         VrfBatchBuilder("1.4").delete_vrf_ospf_redistribute("blue", "nhrp")
     isis = get_isis_mapper("1.4")
-    assert isis.get_redistribute_delete_path("ipv4", "nhrp", "level-1")[-2:] == ["nhrp", "level-1"]
-    vrf_isis = VrfIsisMapper("1.4")
-    assert vrf_isis.get_isis_redistribute_delete("blue", "ipv4", "nhrp")[-1] == "nhrp"
+    with pytest.raises(ValueError, match="redistribute nhrp is not supported"):
+        isis.get_redistribute_delete_path("ipv4", "nhrp", "level-1")
+    # VRF IS-IS ops run the global IS-IS builder, which checks the protocol.
+    with pytest.raises(ValueError, match="redistribute nhrp is not supported"):
+        VrfBatchBuilder("1.4").delete_vrf_isis_redistribute_ipv4_protocol("blue", "nhrp")
+
+
+@pytest.mark.parametrize("getter, args", [
+    ("get_redistribute_delete_path", ("level-1",)),
+    ("get_redistribute_protocol_delete_path", ()),
+    ("get_redistribute_metric_delete_path", ("level-1",)),
+    ("get_redistribute_route_map_delete_path", ("level-1",)),
+])
+@pytest.mark.parametrize("af, protocol", [("ipv4", "nhrp"), ("ipv6", "nhrp"), ("ipv6", "ospf")])
+def test_isis_redistribute_deletes_check_the_allowlist(getter, args, af, protocol):
+    isis = get_isis_mapper("1.4")
+    with pytest.raises(ValueError, match=f"redistribute {protocol} is not supported"):
+        getattr(isis, getter)(af, protocol, *args)
+
+
+@pytest.mark.parametrize("getter, args, tail", [
+    ("get_redistribute_delete_path", ("level-1",), ["level-1"]),
+    ("get_redistribute_protocol_delete_path", (), []),
+    ("get_redistribute_metric_delete_path", ("level-1",), ["level-1", "metric"]),
+    ("get_redistribute_route_map_delete_path", ("level-1",), ["level-1", "route-map"]),
+])
+def test_isis_15_redistribute_nhrp_deletes(getter, args, tail):
+    isis = get_isis_mapper("1.5")
+    path = getattr(isis, getter)("ipv4", "nhrp", *args)
+    assert path == ["protocols", "isis", "redistribute", "ipv4", "nhrp", *tail]
 
 
 def test_ospf_14_rejects_redistribute_nhrp():
@@ -178,9 +202,9 @@ def test_capabilities_read_mapper_allowlist():
     caps_15 = OspfBatchBuilder(version="1.5").get_capabilities()
     assert "nhrp" in caps_15["features"]["redistribute"]["protocols"]
     babel_14 = BabelBatchBuilder(version="1.4").get_capabilities()
-    assert "nhrp" not in babel_14["redistribute_protocols"]["ipv4"]
+    assert "nhrp" not in babel_14["features"]["redistribute"]["protocols"]["ipv4"]
     babel_15 = BabelBatchBuilder(version="1.5").get_capabilities()
-    assert "nhrp" in babel_15["redistribute_protocols"]["ipv4"]
+    assert "nhrp" in babel_15["features"]["redistribute"]["protocols"]["ipv4"]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -209,20 +233,16 @@ def test_bgp_capabilities_gate_local_rib_on_the_monitor_allowlist():
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_vrf_bgp_builder_follows_global_bmp_allowlist(version):
-    """VRF batch ops reuse the global BGP builder, and the VRF mapper keeps
-    the same monitor allowlist: local-rib is 1.5-only on both."""
-    mapper = get_vrf_bgp_mapper(version)
+    """VRF batch ops run the global BGP builder: local-rib is 1.5-only."""
     builder = VrfBatchBuilder(version=version)
     if "1.4" in version:
         with pytest.raises(ValueError, match="not supported"):
-            mapper.get_bgp_bmp_target_monitor("blue", "T1", "ipv4-unicast", "local-rib")
-        with pytest.raises(ValueError, match="not supported"):
             builder.set_vrf_bgp_bmp_target_monitor("blue", "T1,ipv4-unicast,local-rib")
     else:
-        assert mapper.get_bgp_bmp_target_monitor("blue", "T1", "ipv4-unicast", "local-rib")[-1] == "local-rib"
         builder.set_vrf_bgp_bmp_target_monitor("blue", "T1,ipv4-unicast,local-rib")
         assert builder.get_operations()[0]["path"][-1] == "local-rib"
-    assert mapper.get_bgp_bmp_target_monitor("blue", "T1", "ipv4-unicast", "pre-policy")[-1] == "pre-policy"
+    builder.set_vrf_bgp_bmp_target_monitor("blue", "T1,ipv4-unicast,pre-policy")
+    assert builder.get_operations()[-1]["path"][-1] == "pre-policy"
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -233,11 +253,11 @@ def test_allowlist_rejects_unknown_bmp_monitor_policy(version):
 
 @pytest.mark.parametrize("version", ["1.4", "1.4.0", "1.4.4 sagitta"])
 def test_factories_substring_match_14(version):
-    assert type(get_ethernet_mapper(version)).__name__ == "EthernetMapper_v1_4"
-    assert type(get_firewall_zones_mapper(version)).__name__ == "FirewallZonesMapper_v1_4"
+    assert type(get_ethernet_mapper(version)).__name__ == "EthernetInterfaceMapper"
+    assert type(get_firewall_zones_mapper(version)).__name__ == "FirewallZonesMapper"
 
 
 @pytest.mark.parametrize("version", ["1.5", "1.5.0", "2025.rolling"])
 def test_factories_default_to_15(version):
     assert type(get_ethernet_mapper(version)).__name__ == "EthernetMapper_v1_5"
-    assert type(get_firewall_zones_mapper(version)).__name__ == "FirewallZonesMapper_v1_5"
+    assert type(get_firewall_zones_mapper(version)).__name__ == "FirewallZonesMapperV1_5"

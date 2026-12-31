@@ -8,10 +8,16 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { apiClient } from "@/lib/api/client";
 import { configService, type ConfigDiff, type CommitConfirmStatus } from "@/lib/api/config";
 import { ConfigDiffModal } from "./ConfigDiffModal";
 import {
   commitConfirmActionKey,
+  commitConfirmAsks,
+  commitConfirmIdentity,
+  commitConfirmMay,
+  commitConfirmOffer,
+  refusedAsNotYours,
   commitConfirmRebootWarns,
   commitConfirmStarter,
   commitConfirmWarnsBeforeArming,
@@ -20,18 +26,20 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 
 interface UnsavedChangesBannerProps {
+  /** From the banner stream alone: every save, confirm and commit signals it to read the diff again. */
   configDiff: ConfigDiff | null;
   commitConfirm: CommitConfirmStatus | null;
+  /** The timer was confirmed here: this is its state until the stream says more. */
+  onConfirmed: (status: CommitConfirmStatus) => void;
 }
 
-export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChangesBannerProps) {
+export function UnsavedChangesBanner({ configDiff: diff, commitConfirm: cc, onConfirmed }: UnsavedChangesBannerProps) {
   const t = useTranslations("configChanges");
   const tc = useTranslations("common");
-  const [diff, setDiff] = useState<ConfigDiff | null>(null);
-  const [cc, setCc] = useState<CommitConfirmStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
@@ -47,14 +55,36 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
   const { canWrite } = usePermissions();
   const canChange = canWrite(FeatureGroup.CONFIGURATION);
 
-  // Sync SSE-driven props into local state
+  // Whether this user may confirm the pending one. A reply of the status route says; the stream's
+  // pushes do not, so what was learned about a timer is kept for it, and asked once when nothing says.
+  const pendingConfirm = commitConfirmIdentity(cc);
+  const [knownConfirm, setKnownConfirm] = useState<{ of: string; may: boolean | null } | null>(null);
+  if (pendingConfirm !== null && typeof cc?.can_confirm === "boolean"
+      && (knownConfirm?.of !== pendingConfirm || knownConfirm.may !== cc.can_confirm)) {
+    setKnownConfirm({ of: pendingConfirm, may: cc.can_confirm });
+  }
+  const [refusedConfirm, setRefusedConfirm] = useState<string | null>(null);
+  const asksConfirm = commitConfirmAsks(cc, knownConfirm);
   useEffect(() => {
-    if (configDiff !== null) setDiff(configDiff);
-  }, [configDiff]);
-
-  useEffect(() => {
-    if (commitConfirm !== null) setCc(commitConfirm);
-  }, [commitConfirm]);
+    if (!asksConfirm) {
+      return;
+    }
+    let stale = false;
+    apiClient
+      .background(() => configService.getCommitConfirmStatus())
+      .then((status) => {
+        // Kept under the timer the reply itself is about, which may not be the one that asked.
+        const about = commitConfirmIdentity(status);
+        if (!stale && about !== null) {
+          setKnownConfirm({ of: about, may: status.can_confirm ?? null });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [asksConfirm, pendingConfirm]);
+  const offer = commitConfirmOffer(canChange, commitConfirmMay(cc, knownConfirm, refusedConfirm));
 
   // Manage the per-second tick for the countdown
   useEffect(() => {
@@ -75,21 +105,23 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     setConfirming(true);
     setError(null);
     try {
-      const result = await configService.confirmCommit();
-      if (!result.success) {
-        const msg = result.error || t("banner.confirmFailed");
-        setError(msg);
-        toast.error(t("banner.confirmFailedTitle"), msg);
-        return;
-      }
+      await configService.confirmCommit();
       toast.success(t("banner.confirmedTitle"), t("banner.confirmedMessage"));
       // Keep this row's settings: the unsaved-changes banner warns before the next arm.
-      setCc((prev) => ({ active: false, enabled: prev?.enabled, action: prev?.action }));
-      // SSE will push the updated diff shortly; the eager fetch is best
-      // effort, so its failure never reads as a failed confirm or save.
-      configService.getDiff().then(setDiff).catch(() => undefined);
+      onConfirmed({ active: false, enabled: cc?.enabled, action: cc?.action });
     } catch (err) {
-      const msg = thrownMessage(err, t("banner.confirmFailed"));
+      if (isRefused(err)) {
+        // Refused: the status says whether that was for not being theirs to confirm. Then say so in
+        // their language and stop offering it for that timer; any other refusal keeps the backend's words.
+        const notYours = refusedAsNotYours(
+          await apiClient.background(() => configService.getCommitConfirmStatus()).catch(() => null));
+        if (notYours !== null) {
+          setRefusedConfirm(notYours);
+          toast.error(t("banner.confirmFailedTitle"), t("banner.confirmNotYours"));
+          return;
+        }
+      }
+      const msg = caughtMessage(err, t("banner.confirmFailed"));
       setError(msg);
       toast.error(t("banner.confirmFailedTitle"), msg);
     } finally {
@@ -101,19 +133,10 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     setSaving(true);
     setError(null);
     try {
-      const result = await configService.saveConfig();
-      if (!result.success) {
-        const msg = result.error || t("banner.saveFailed");
-        setError(msg);
-        toast.error(t("banner.saveFailedTitle"), msg);
-        return;
-      }
+      await configService.saveConfig();
       toast.success(t("banner.savedTitle"), t("banner.savedMessage"));
-      // SSE will push the updated diff shortly; the eager fetch is best
-      // effort, so its failure never reads as a failed confirm or save.
-      configService.getDiff().then(setDiff).catch(() => undefined);
     } catch (err) {
-      const msg = thrownMessage(err, t("banner.saveFailed"));
+      const msg = caughtMessage(err, t("banner.saveFailed"));
       setError(msg);
       toast.error(t("banner.saveFailedTitle"), msg);
     } finally {
@@ -125,17 +148,11 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     setDiscarding(true);
     setError(null);
     try {
-      const result = await configService.discardConfig();
-      if (!result.success) {
-        const msg = result.error || t("banner.discardFailed");
-        setError(msg);
-        toast.error(t("banner.discardFailedTitle"), msg);
-        return;
-      }
+      await configService.discardConfig();
       toast.success(t("banner.discardedTitle"), t("banner.discardedMessage"));
       window.location.reload();
     } catch (err) {
-      const msg = thrownMessage(err, t("banner.discardFailed"));
+      const msg = caughtMessage(err, t("banner.discardFailed"));
       setError(msg);
       toast.error(t("banner.discardFailedTitle"), msg);
     } finally {
@@ -176,10 +193,10 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
         )}
       >
         <div className="container mx-auto px-4 py-3">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="flex min-w-0 flex-1 basis-48 wrap-anywhere items-center gap-3">
               <Clock className="h-5 w-5 text-white flex-shrink-0" />
-              <div className="flex flex-col">
+              <div className="flex min-w-0 flex-col">
                 <p className="text-sm font-semibold text-white">
                   {t("banner.commitConfirmTitle")}
                 </p>
@@ -205,13 +222,16 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {error && (
                 <span className="text-xs text-white bg-red-600/30 px-3 py-1 rounded">
                   {error}
                 </span>
               )}
-              {canChange && (
+              {offer === "notYours" && (
+                <span className="text-xs text-white/90">{t("banner.confirmNotYours")}</span>
+              )}
+              {offer === "confirm" && (
                 <Button
                   size="sm"
                   onClick={handleConfirm}
@@ -256,18 +276,18 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
         )}
       >
         <div className="container mx-auto px-4 py-3">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="flex min-w-0 flex-1 basis-48 wrap-anywhere items-center gap-3">
               <div className="flex-shrink-0">
                 <AlertTriangle className="h-5 w-5 text-white" />
               </div>
-              <div className="flex flex-col">
+              <div className="flex min-w-0 flex-col">
                 <p className="text-sm font-semibold text-white">
                   {t("banner.unsavedTitle")}
                 </p>
                 <p className="text-xs text-blue-100">
                   {changeDetails
-                    ? t("banner.withDetails", { summary: changeSummary, details: changeDetails })
+                    ? tc("noted", { text: changeSummary, note: changeDetails })
                     : changeSummary}
                 </p>
                 {commitConfirmWarnsBeforeArming(cc) && (
@@ -276,7 +296,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {error && (
                 <span className="text-xs text-white bg-red-600/30 px-3 py-1 rounded">
                   {error}
@@ -335,8 +355,10 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("banner.discardTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("banner.discardDescription")}
+            {/* One description: a second one would share its id and not be read out. */}
+            <AlertDialogDescription className="space-y-2">
+              <span className="block">{t("banner.discardDescription")}</span>
+              {diff.discard_keeps && <span className="block">{t("banner.discardKeepsHttps")}</span>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   containerDeleteOps,
   containerOps,
@@ -196,12 +197,28 @@ export interface ContainerVerifyRules {
   unique_attachment_addresses: boolean;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type ContainerRangeKey = "memory" | "shared_memory" | "uid" | "gid";
+
+/** The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type ContainerV15RangeKey =
+  | "stop_timeout"
+  | "health_check_interval"
+  | "health_check_timeout"
+  | "health_check_retry"
+  | "tmpfs_size"
+  | "network_mtu"
+  | "registry_mirror_port";
+
+export type ContainerRanges = Record<ContainerRangeKey, NumberRange> & Partial<Record<ContainerV15RangeKey, NumberRange>>;
+
 export interface ContainerCapabilities extends ContainerVerifyRules {
   version: string;
   instance_name?: string | null;
   instance_id?: string | null;
   features: ContainerFeatures;
   values: ContainerValues;
+  ranges: ContainerRanges;
 }
 
 export interface VyOSResponse {
@@ -210,6 +227,13 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
+export interface ContainerFileResponse {
+  success: boolean;
+  content?: string | null;
+  error?: string | null;
+}
+
+/** The image, restart and log commands answer a failure with its output, for the output dialog; the file and directory calls throw it. */
 export interface ContainerSSHResponse {
   success: boolean;
   output?: string | null;
@@ -242,11 +266,7 @@ class ContainerService {
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/container/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   // --------------------------------------------------------------------------
@@ -334,27 +354,27 @@ class ContainerService {
   }
 
   async createBaseDir(): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/base-dir", {});
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/base-dir", {}));
   }
 
   async createContainerDirs(paths: string[]): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/mkdir", { paths });
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/mkdir", { paths }));
   }
 
   async touchContainerFiles(paths: string[]): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/touch", { paths });
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/touch", { paths }));
   }
 
-  async readContainerFile(path: string): Promise<{ success: boolean; content?: string; error?: string }> {
-    return apiClient.get("/vyos/container/file", { path });
+  async readContainerFile(path: string): Promise<ContainerFileResponse> {
+    return throwIfFailed(await apiClient.get<ContainerFileResponse>("/vyos/container/file", { path }));
   }
 
   async writeContainerFile(path: string, content: string): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/file", { path, content });
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/file", { path, content }));
   }
 
   async removeContainerDir(path: string): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/rmdir", { path });
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/rmdir", { path }));
   }
 
   async updateImageRef(imageRef: string): Promise<ContainerSSHResponse> {

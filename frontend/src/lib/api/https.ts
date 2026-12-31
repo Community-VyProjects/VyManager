@@ -1,10 +1,14 @@
+import type { NumberRange } from "@/lib/validators/number-range";
 import { apiClient } from "./client";
+import { throwIfFailed } from "../api-error";
 import { buildHttpsSaveOps, type HttpsSaveOptions } from "./https-save-ops";
 
 export interface HTTPSCertificates {
   certificate?: string | null;
   ca_certificate?: string | null;
   dh_params?: string | null;
+  /** 1.5 only. */
+  verify_client?: string | null;
 }
 
 export interface HTTPSApiKey {
@@ -25,10 +29,24 @@ export interface HTTPSGraphQL {
   cors_allow_origins: string[];
 }
 
+export interface HTTPSRestOidc {
+  issuer?: string | null;
+  audience?: string | null;
+  jwks_url?: string | null;
+}
+
+/** 1.5 only: every leaf is unset on 1.4. */
+export interface HTTPSRestAuth {
+  expiration?: number | null;
+  secret_length?: number | null;
+  oidc: HTTPSRestOidc;
+}
+
 export interface HTTPSRestAPI {
   enabled: boolean;
   debug: boolean;
   strict: boolean;
+  authentication: HTTPSRestAuth;
 }
 
 export interface HTTPSApi {
@@ -49,8 +67,15 @@ export interface HTTPSConfig {
   api: HTTPSApi;
 }
 
+export type HTTPSRangeKey = "port" | "request_body_size_limit" | "token_expiration" | "secret_length";
+
+export type HTTPSRanges = Record<HTTPSRangeKey, NumberRange>;
+
 export interface HTTPSCapabilities {
   version: string;
+  ranges: HTTPSRanges;
+  /** The value the device uses while the leaf is unset. */
+  defaults: Record<HTTPSRangeKey, number>;
   features: Record<string, unknown>;
 }
 
@@ -76,6 +101,7 @@ class HTTPSService {
     });
   }
 
+  /** Commits the changed leaves. A commit the device rejects throws its error text. */
   async saveConfig(
     original: HTTPSConfig,
     updated: HTTPSConfig,
@@ -83,7 +109,7 @@ class HTTPSService {
   ): Promise<VyOSResponse> {
     const operations = buildHttpsSaveOps(original, updated, options);
     if (operations.length === 0) return { success: true };
-    return this.batchConfigure(operations);
+    return throwIfFailed(await this.batchConfigure(operations));
   }
 
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {

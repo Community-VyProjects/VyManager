@@ -14,6 +14,9 @@ import { HardwareSensorsResponse } from "@/lib/api/show";
 
 export type SSEStatus = "disconnected" | "connecting" | "connected" | "error";
 
+/** A payload drawn over time: `receivedAt` (ms) is the time of the sample. */
+export type Sampled<T> = T & { receivedAt: number };
+
 export interface InterfaceCountersData {
   interfaces: InterfaceCounter[];
   total: number;
@@ -120,7 +123,6 @@ export interface BgpPeerData {
 
 export interface BgpAddressFamilyData {
   afi: string;                   // raw key, e.g. "ipv4_unicast"
-  label: string;                 // display label, e.g. "IPv4 Unicast"
   router_id: string | null;
   local_as: number | null;
   vrf_name: string | null;
@@ -177,27 +179,42 @@ export interface FirewallHitsData {
 }
 
 export interface DashboardSSEData {
-  interfaceCounters: InterfaceCountersData | null;
+  interfaceCounters: Sampled<InterfaceCountersData> | null;
   systemInfo: SystemInfoData | null;
   wireguardPeers: WireGuardPeersData | null;
-  qosStats: QoSStatsResponse | null;
+  qosStats: Sampled<QoSStatsResponse> | null;
   openvpnStatus: OpenVpnStatus | null;
   vrrpStatus: VrrpStatusData | null;
   bgpStatus: BgpStatusData | null;
   ipsecStatus: IPSecStatus | null;
-  pppoeSessions: PPPoESessionsResponse | null;
+  pppoeSessions: Sampled<PPPoESessionsResponse> | null;
   hardwareSensors: HardwareSensorsResponse | null;
   transceiverHealth: TransceiverHealthData | null;
   firewallHits: FirewallHitsData | null;
 }
 
+/** The event names of the stream; an `error` event names the one it is about. */
+export type DashboardChannel =
+  | "interface-counters"
+  | "system-info"
+  | "wireguard-peers"
+  | "qos-stats"
+  | "openvpn-status"
+  | "vrrp-status"
+  | "bgp-status"
+  | "ipsec-status"
+  | "pppoe-sessions"
+  | "hardware-sensors"
+  | "transceiver-health"
+  | "firewall-statistics";
+
 export interface DashboardSSEState {
   status: SSEStatus;
   data: DashboardSSEData;
-  /** Last error event of any channel, as `<channel>: <message>`; cleared by that channel's next payload. */
-  error: string | null;
-  /** Current error message per channel, cleared by that channel's next payload. */
-  channelErrors: Record<string, string>;
+  /** The router's text per channel whose last read failed ("" when it gave none); cleared by its next payload. */
+  channelErrors: Partial<Record<DashboardChannel, string>>;
+  /** Error events received per channel; a repeat of the same message still advances it. */
+  channelErrorSeq: Partial<Record<DashboardChannel, number>>;
 }
 
 // ============================================================================
@@ -226,8 +243,8 @@ export function useDashboardSSE(options?: {
     transceiverHealth: null,
     firewallHits: null,
   });
-  const [error, setError] = useState<string | null>(null);
-  const [channelErrors, setChannelErrors] = useState<Record<string, string>>({});
+  const [channelErrors, setChannelErrors] = useState<DashboardSSEState["channelErrors"]>({});
+  const [channelErrorSeq, setChannelErrorSeq] = useState<DashboardSSEState["channelErrorSeq"]>({});
   const esRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
@@ -246,8 +263,7 @@ export function useDashboardSSE(options?: {
 
     // A newer payload on a channel resolves that channel's last error, so a
     // repeat of the same error text is reported again instead of being lost.
-    const clearChannelError = (channel: string) => {
-      setError((prev) => (prev?.startsWith(`${channel}: `) ? null : prev));
+    const clearChannelError = (channel: DashboardChannel) => {
       setChannelErrors((prev) => {
         if (!(channel in prev)) return prev;
         const next = { ...prev };
@@ -258,13 +274,12 @@ export function useDashboardSSE(options?: {
 
     es.addEventListener("connected", () => {
       setStatus("connected");
-      setError(null);
       setChannelErrors({});
     });
 
     es.addEventListener("interface-counters", (event: MessageEvent) => {
       try {
-        const payload = JSON.parse(event.data) as InterfaceCountersData;
+        const payload = { ...(JSON.parse(event.data) as InterfaceCountersData), receivedAt: Date.now() };
         setData((prev) => ({ ...prev, interfaceCounters: payload }));
         clearChannelError("interface-counters");
       } catch {
@@ -294,7 +309,7 @@ export function useDashboardSSE(options?: {
 
     es.addEventListener("qos-stats", (event: MessageEvent) => {
       try {
-        const payload = JSON.parse(event.data) as QoSStatsResponse;
+        const payload = { ...(JSON.parse(event.data) as QoSStatsResponse), receivedAt: Date.now() };
         setData((prev) => ({ ...prev, qosStats: payload }));
         clearChannelError("qos-stats");
       } catch {
@@ -344,7 +359,7 @@ export function useDashboardSSE(options?: {
 
     es.addEventListener("pppoe-sessions", (event: MessageEvent) => {
       try {
-        const payload = JSON.parse(event.data) as PPPoESessionsResponse;
+        const payload = { ...(JSON.parse(event.data) as PPPoESessionsResponse), receivedAt: Date.now() };
         setData((prev) => ({ ...prev, pppoeSessions: payload }));
         clearChannelError("pppoe-sessions");
       } catch {
@@ -382,20 +397,21 @@ export function useDashboardSSE(options?: {
       }
     });
 
-    es.addEventListener("error", (event: MessageEvent) => {
+    // The backend's `error` events and the browser's own connection errors share this name.
+    es.addEventListener("error", (event: Event) => {
+      if (!("data" in event)) {
+        // EventSource auto-reconnects; update status to show it's recovering
+        setStatus("error");
+        return;
+      }
       try {
-        const payload = JSON.parse(event.data) as { channel: string; message: string };
-        setError(`${payload.channel}: ${payload.message}`);
+        const payload = JSON.parse(event.data as string) as { channel: DashboardChannel; message: string };
         setChannelErrors((prev) => ({ ...prev, [payload.channel]: payload.message }));
+        setChannelErrorSeq((prev) => ({ ...prev, [payload.channel]: (prev[payload.channel] ?? 0) + 1 }));
       } catch {
         // Ignore malformed payloads
       }
     });
-
-    es.onerror = () => {
-      // EventSource auto-reconnects; update status to show it's recovering
-      setStatus("error");
-    };
 
     return () => {
       es.close();
@@ -406,5 +422,5 @@ export function useDashboardSSE(options?: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- interestsKey is the stable serialization of interests
   }, [enabled, interestsKey]);
 
-  return { status, data, error, channelErrors };
+  return { status, data, channelErrors, channelErrorSeq };
 }

@@ -15,23 +15,34 @@ Config tree:
       whitelist      (multi-value, IPv4 prefix)
 """
 
-from typing import List
+from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
+
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "threshold": {"min": 1, "max": 255},
+}
 
 
 class IgmpProxyMapper(BaseFeatureMapper):
     """Mapper for IGMP Proxy commands. Identical on VyOS 1.4 and 1.5."""
 
-    def __init__(self, version: str):
-        super().__init__(version)
-
-    def parse_config(self, full_config):
+    def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_igmp_proxy_config
 
         return parse_igmp_proxy_config(self, full_config)
 
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
     def _base(self) -> List[str]:
         return ["protocols", "igmp-proxy"]
+
+    def _interface(self, interface: str) -> List[str]:
+        return self._base() + ["interface", interface_name("interface", interface)]
 
     # ========================================================================
     # Global Paths
@@ -51,28 +62,28 @@ class IgmpProxyMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface]
+        return self._interface(interface)
 
     def get_interface_role(self, interface: str, value: str) -> List[str]:
-        return self._base() + ["interface", interface, "role", value]
+        return self._interface(interface) + ["role", value]
 
     def get_interface_role_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface, "role"]
+        return self._interface(interface) + ["role"]
 
     def get_interface_threshold(self, interface: str, value: str) -> List[str]:
-        return self._base() + ["interface", interface, "threshold", value]
+        return self._interface(interface) + ["threshold", value]
 
     def get_interface_threshold_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface, "threshold"]
+        return self._interface(interface) + ["threshold"]
 
     def get_interface_alt_subnet(self, interface: str, value: str) -> List[str]:
-        return self._base() + ["interface", interface, "alt-subnet", value]
+        return self._interface(interface) + ["alt-subnet", value]
 
     def get_interface_alt_subnet_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface, "alt-subnet"]
+        return self._interface(interface) + ["alt-subnet"]
 
     def get_interface_whitelist(self, interface: str, value: str) -> List[str]:
-        return self._base() + ["interface", interface, "whitelist", value]
+        return self._interface(interface) + ["whitelist", value]
 
     def get_interface_whitelist_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface, "whitelist"]
+        return self._interface(interface) + ["whitelist"]

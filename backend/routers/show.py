@@ -18,16 +18,22 @@ import json
 import httpx
 
 from starlette.concurrency import run_in_threadpool
-from session_vyos_service import get_session_vyos_service
+from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
-from vyos_mappers.system.updates import SystemUpdatesMapper
+from vyos_mappers.system.environment import SystemEnvironmentMapper
 from fastapi_permissions import has_permission, require_any_read_permission, require_read_permission
+from middleware.session import still_acts_on
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel
-from stream_auth import fail_closed
-from system_updates import SystemUpdatesInfo, parse_system_updates
-from hardware_status import HardwareSensorsResponse, hardware_gql_fields, build_hardware_status
+from stream_auth import RecheckClock, fail_closed
+from system_updates import SystemUpdatesInfo, UpdatesRefused, read_system_updates
+from hardware_status import (
+    HARDWARE_READ_FAILED,
+    HardwareSensorsResponse,
+    build_hardware_status,
+    hardware_gql_fields,
+)
 from dashboard_broadcaster import (
     _STREAM_INTERESTS,
     _get_broadcaster,
@@ -36,8 +42,10 @@ from dashboard_broadcaster import (
 from interface_show import (
     InterfaceCountersResponse,
     InterfaceName,
+    ethernet_without_address,
     parse_interface_counters,
     parse_show_ethernet_names,
+    _interfaces_from_config,
     _interfaces_from_kernel,
 )
 from firewall_statistics import (
@@ -53,42 +61,19 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-async def dashboard_session_closed(open_conn, user_id: str, instance_id: str) -> bool:
-    """Close the dashboard stream when the session is gone or cannot be checked."""
-    from routers.events import _has_active_session
+async def dashboard_session_closed(request: Request, user_id: str, instance_id: str) -> bool:
+    """Close the dashboard stream when the request no longer acts on the instance, or that cannot be checked."""
+    async def still_holds() -> bool:
+        # One short org-scoped connection per check: a stream must never hold a
+        # transaction open between ticks.
+        async with request_scoped_conn(request) as conn:
+            return await still_acts_on(conn, request, user_id, instance_id)
 
-    async def still_signed_in() -> bool:
-        async with open_conn() as conn:
-            return await _has_active_session(conn, user_id, instance_id)
-
-    result = await fail_closed(still_signed_in)
+    result = await fail_closed(still_holds)
     return result.close_reason is not None
 
 
 router = APIRouter(prefix="/vyos/show", tags=["show"])
-
-
-# ========================================================================
-# Pydantic Models
-# ========================================================================
-
-
-class SystemMemory(BaseModel):
-    """Parsed memory statistics from 'show system memory'."""
-    total: Optional[str] = None
-    free: Optional[str] = None
-    used: Optional[str] = None
-
-
-class DiskPartition(BaseModel):
-    """Single filesystem entry from 'show disk-usage'."""
-    filesystem: str
-    size: str
-    used: str
-    available: str
-    use_percent: str
-    mounted_on: str
-
 
 
 @router.get("/hardware-sensors", response_model=HardwareSensorsResponse)
@@ -96,16 +81,17 @@ async def get_hardware_sensors(request: Request):
     """Return CPU, NIC, and other temperatures from VyOS `show environment sensors`."""
     await require_read_permission(request, FeatureGroup.INTERFACES)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         gql = await _fetch_graphql_hardware(service)
-        if gql is None:
-            raise HTTPException(status_code=502, detail="Unable to read hardware sensors")
-        return build_hardware_status(gql)
+        payload = build_hardware_status(gql) if gql is not None else None
+        if payload is None:
+            raise HTTPException(status_code=502, detail=HARDWARE_READ_FAILED)
+        return payload
     except HTTPException:
         raise
     except Exception as e:
         logger.exception("Unable to read hardware sensors")
-        raise HTTPException(status_code=500, detail="Unable to read hardware sensors") from e
+        raise HTTPException(status_code=500, detail=HARDWARE_READ_FAILED) from e
 
 
 async def firewall_statistics_access(request: Request) -> tuple[bool, bool, bool]:
@@ -132,7 +118,7 @@ async def get_firewall_statistics(request: Request):
             detail="Insufficient permissions. Read access to Firewall Policies, Zones, or Bridge required.",
         )
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         text = await fetch_firewall_statistics_text(service)
         if text is None:
             raise HTTPException(status_code=502, detail="Unable to read firewall statistics")
@@ -141,10 +127,14 @@ async def get_firewall_statistics(request: Request):
         if zones and not policies:
             try:
                 config = await run_in_threadpool(service.get_full_config, refresh=False)
-                zone_chains = zone_chain_names(config)
-            except Exception:
+            except HTTPException:
+                raise
+            except Exception as e:
+                # Without the zone chains a zones-only viewer would see no
+                # rows, which reads as "no counters".
                 logger.exception("Unable to read zone chain names for statistics filter")
-                zone_chains = {"ipv4": set(), "ipv6": set()}
+                raise HTTPException(status_code=502, detail="Unable to read firewall statistics") from e
+            zone_chains = zone_chain_names(config)
         return filter_firewall_statistics(
             stats,
             policies=policies,
@@ -180,9 +170,13 @@ async def _fetch_graphql_hardware(service) -> Optional[dict]:
     """Fetch hardware sensors through VyOS GraphQL."""
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
-    payload = {"query": "{ " + " ".join(hardware_gql_fields(json.dumps(api_key))) + " }"}
 
     try:
+        mapper = cast(
+            SystemEnvironmentMapper,
+            CommandMapperRegistry.get_mapper("system_environment", service.get_version() or ""),
+        )
+        payload = {"query": "{ " + " ".join(hardware_gql_fields(json.dumps(api_key), mapper)) + " }"}
         async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
         if resp.status_code != 200:
@@ -212,7 +206,7 @@ async def get_interface_counters(request: Request):
     """
     await require_read_permission(request, FeatureGroup.INTERFACES)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         catalog = cast(
             InterfaceCatalogMapper,
             CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),
@@ -258,64 +252,6 @@ class AllInterfacesResponse(BaseModel):
     total: int
 
 
-def _interfaces_from_config(interfaces_config: dict) -> List[InterfaceName]:
-    """Build the interface list from the VyOS ``interfaces`` config tree.
-
-    Returns every configured interface (regardless of active/up status), plus
-    VLAN sub-interfaces (vif), QinQ service VLANs (vif-s) and their customer
-    VLANs (vif-c). Sorted by name.
-    """
-    interfaces: List[InterfaceName] = []
-
-    if not isinstance(interfaces_config, dict):
-        return interfaces
-
-    # Process each interface type
-    for iface_type, iface_data in interfaces_config.items():
-        if not isinstance(iface_data, dict):
-            continue
-
-        # Each interface type contains interface names as keys
-        for iface_name, iface_config in iface_data.items():
-            cfg = iface_config if isinstance(iface_config, dict) else {}
-            interfaces.append(InterfaceName(
-                name=iface_name,
-                type=iface_type,
-                description=cfg.get("description") or None,
-            ))
-
-            # Handle VLANs (vif) - 802.1q sub-interfaces
-            if "vif" in cfg:
-                vif_data = cfg["vif"]
-                if isinstance(vif_data, dict):
-                    for vlan_id, vlan_cfg in vif_data.items():
-                        vif_name = f"{iface_name}.{vlan_id}"
-                        vlan_desc = vlan_cfg.get("description") or None if isinstance(vlan_cfg, dict) else None
-                        interfaces.append(InterfaceName(name=vif_name, type="vif", description=vlan_desc))
-
-            # Handle VIF-S (QinQ service VLANs)
-            if "vif-s" in cfg:
-                vif_s_data = cfg["vif-s"]
-                if isinstance(vif_s_data, dict):
-                    for s_vlan_id, s_vlan_config in vif_s_data.items():
-                        vif_s_name = f"{iface_name}.{s_vlan_id}"
-                        s_desc = s_vlan_config.get("description") or None if isinstance(s_vlan_config, dict) else None
-                        interfaces.append(InterfaceName(name=vif_s_name, type="vif-s", description=s_desc))
-
-                        # Handle VIF-C (QinQ customer VLANs) nested in VIF-S
-                        if isinstance(s_vlan_config, dict) and "vif-c" in s_vlan_config:
-                            vif_c_data = s_vlan_config["vif-c"]
-                            if isinstance(vif_c_data, dict):
-                                for c_vlan_id, c_vlan_cfg in vif_c_data.items():
-                                    vif_c_name = f"{iface_name}.{s_vlan_id}.{c_vlan_id}"
-                                    c_desc = c_vlan_cfg.get("description") or None if isinstance(c_vlan_cfg, dict) else None
-                                    interfaces.append(InterfaceName(name=vif_c_name, type="vif-c", description=c_desc))
-
-    # Sort interfaces by name for consistent ordering
-    interfaces.sort(key=lambda x: x.name)
-    return interfaces
-
-
 @router.get("/all-interfaces", response_model=AllInterfacesResponse)
 async def get_all_interfaces(request: Request):
     """
@@ -341,7 +277,7 @@ async def get_all_interfaces(request: Request):
         # Config-derived list is both the result without the kernel command
         # and the fallback / enrichment source.
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        config_list = _interfaces_from_config(full_config.get("interfaces", {}))
+        config_list = _interfaces_from_config(full_config.get("interfaces"))
 
         interfaces = config_list
 
@@ -380,7 +316,7 @@ async def get_all_interfaces(request: Request):
 
 
 # ========================================================================
-# Endpoint: Available Ethernet Interfaces (unconfigured physical ports)
+# Endpoint: Available Ethernet Interfaces (physical ports with no address)
 # ========================================================================
 
 
@@ -392,8 +328,9 @@ class AvailableEthernetInterfacesResponse(BaseModel):
 @router.get("/available-ethernet-interfaces", response_model=AvailableEthernetInterfacesResponse)
 async def get_available_ethernet_interfaces(request: Request):
     """
-    Return physical ethernet interfaces that exist on the router but are not
-    yet configured in VyOS. Used to populate the create-interface dropdown.
+    Return the physical ethernet ports of the router that have no address
+    configured, ports with other settings included. Used to populate the
+    create-interface dropdown.
     """
     await require_read_permission(request, FeatureGroup.ETHERNET)
     try:
@@ -403,7 +340,8 @@ async def get_available_ethernet_interfaces(request: Request):
             CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),
         )
 
-        # Operational show to list all physical ethernet ports
+        # Operational show to list all physical ethernet ports. A refused or
+        # failed reply is a device error, not a router with no free port.
         response = await run_in_threadpool(
             service.device.show, path=catalog.get_ethernet_show_path()
         )
@@ -413,18 +351,14 @@ async def get_available_ethernet_interfaces(request: Request):
                 response.status,
                 response.error,
             )
+            raise HTTPException(
+                status_code=500,
+                detail="Unable to read available ethernet interfaces",
+            )
         all_eth = parse_show_ethernet_names(_extract_show_output(response))
 
-        # Exclude interfaces that already have an address configured.
-        # Interfaces in the config tree with no address (e.g. disabled/empty)
-        # are still considered available.
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        eth_config = full_config.get("interfaces", {}).get("ethernet", {})
-        with_address = {
-            name for name, cfg in eth_config.items()
-            if isinstance(cfg, dict) and "address" in cfg
-        }
-        available = sorted(i for i in all_eth if i not in with_address)
+        available = ethernet_without_address(all_eth, full_config.get("interfaces"))
 
         return AvailableEthernetInterfacesResponse(interfaces=available, total=len(available))
 
@@ -445,37 +379,21 @@ async def get_system_updates(request: Request):
     """
     Get available-update info for the active instance via ``show system updates``.
 
-    Requires ``set system update-check url <url>`` to be configured on the box;
-    when it is not, ``configured`` is False and the rest of the fields are empty.
+    ``status`` says whether ``system update-check url`` is set on the router and
+    whether the router got a version from it; ``check_url`` is that URL.
 
     The reported URL is for display only — VyManager never fetches it.
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
-        service = get_session_vyos_service(request)
-        mapper = cast(
-            SystemUpdatesMapper,
-            CommandMapperRegistry.get_mapper("system_updates", service.get_version() or ""),
-        )
-
-        response = await run_in_threadpool(
-            service.device.show, path=mapper.get_updates_show_path()
-        )
-        # An unset update-check url is an HTTP 200 whose text has no
-        # "Current version" line, which parses as configured=False. A refused
-        # or failed reply is a device error.
-        if response.status != 200 or response.error:
-            logger.warning(
-                "'show system updates' failed (status %s): %s",
-                response.status,
-                response.error,
-            )
-            raise HTTPException(status_code=500, detail="Unable to read system updates")
-
-        return parse_system_updates(_extract_show_output(response))
+        service = get_live_vyos_service(request)
+        return await run_in_threadpool(read_system_updates, service)
 
     except HTTPException:
         raise
+    except UpdatesRefused as e:
+        logger.warning("Update check refused (%s)", e)
+        raise HTTPException(status_code=500, detail="Unable to read system updates")
     except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -505,7 +423,8 @@ async def dashboard_stream(
     that runs a single set of VyOS GraphQL queries.
 
     Fast data  (interface counters): every 3 s.
-    Slow data  (system info and WG config): every 15 s.
+    Slow data  (system info, hardware sensors and the config-derived gates,
+    including the WireGuard interfaces from the cached config): every 15 s.
     PPPoE sessions when requested: every 3 s.
     WG live peers: background task, 15 s minimum between queries.
 
@@ -522,7 +441,7 @@ async def dashboard_stream(
     That op dumps every nft ruleset, so it runs on its own task with a 15 s floor
     and only while a permitted subscriber asks for it.
     """
-    service = get_session_vyos_service(request)
+    service = get_live_vyos_service(request)
     include_wireguard = await has_permission(request, FeatureGroup.WIREGUARD, PermissionLevel.READ)
     include_vrrp = await has_permission(request, FeatureGroup.HIGH_AVAILABILITY, PermissionLevel.READ)
     include_bgp = await has_permission(request, FeatureGroup.BGP, PermissionLevel.READ)
@@ -552,7 +471,6 @@ async def dashboard_stream(
         "transceiver-health": include_transceiver,
         FIREWALL_STATS_INTEREST: include_firewall,
     }
-    broadcaster = _get_broadcaster(service)
 
     instance_id: str = service.config.instance_id
     user_id: str = request.state.user["id"]
@@ -564,24 +482,26 @@ async def dashboard_stream(
     retain_firewall_interest(requested, include_firewall=include_firewall)
 
     async def event_generator():
+        # Look up and subscribe in one step: the last viewer of a pump can leave
+        # (and drop it from the registry) while this request awaits above.
+        broadcaster = _get_broadcaster(service)
         queue = broadcaster.subscribe(requested)
         try:
             yield 'event: connected\ndata: {"message":"Dashboard stream connected"}\n\n'
+            clock = RecheckClock()
             while True:
                 if await request.is_disconnected():
                     break
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=30.0)
+                    event = await asyncio.wait_for(queue.get(), timeout=clock.remaining())
                 except asyncio.TimeoutError:
-                    # Close the stream if the user's session has expired.
-                    # One short org-scoped connection per tick - a stream
-                    # must never hold a transaction open between ticks.
-                    if await dashboard_session_closed(
-                        lambda: request_scoped_conn(request),
-                        user_id,
-                        instance_id,
-                    ):
-                        break
+                    event = None
+                # Close the stream once the request no longer acts on the instance. Asked on
+                # a deadline: the broadcaster sends every few seconds, so a check that waited
+                # for a quiet stream would never run.
+                if clock.due() and await dashboard_session_closed(request, user_id, instance_id):
+                    break
+                if event is None:
                     yield ": keep-alive\n\n"
                     continue
                 kind = event["type"]

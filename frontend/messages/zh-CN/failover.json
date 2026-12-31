@@ -1,6 +1,9 @@
 {
   "example": "例如 {value}",
   "addRoute": "添加路由",
+  "destination": "目标",
+  "nextHops": "下一跳",
+  "dhcpInterfaces": "DHCP 接口",
   "errors": {
     "loadFailed": "加载故障转移配置失败"
   },
@@ -9,30 +12,21 @@
     "subtitle": "带健康检查、可自动切换路径的故障转移路由"
   },
   "stats": {
-    "routes": "路由",
-    "nextHops": "下一跳",
-    "checkTargets": "检查目标",
-    "dhcpInterfaces": "DHCP 接口"
+    "routes": "路由"
   },
   "content": {
     "searchPlaceholder": "按目标、下一跳搜索...",
     "empty": "未配置故障转移路由",
-    "emptyHint": "添加故障转移路由，以启用基于健康检查的路径切换",
     "noMatch": "没有与“{query}”匹配的路由"
   },
   "table": {
-    "destination": "目标",
-    "nextHops": "下一跳",
-    "healthCheck": "健康检查",
     "metrics": "度量值",
-    "dhcpInterfaces": "DHCP 接口",
     "more": "另外 {count} 个",
     "targetCount": "（{count} 个目标）"
   },
   "deleteModal": {
     "title": "删除故障转移路由",
-    "description": "确定要删除 <mono>{destination}</mono> 的故障转移路由吗？这将移除与此路由关联的所有下一跳、DHCP 接口和健康检查。",
-    "deleteRoute": "删除路由",
+    "description": "删除 {destination} 的故障转移路由？",
     "failed": "删除故障转移路由失败"
   },
   "validation": {
@@ -47,9 +41,6 @@
     "nextHopInterfaceRequired": "下一跳 {address}：接口为必填项",
     "dhcpNameMissing": "DHCP 接口 #{n}：名称为必填项",
     "dhcpDuplicate": "DHCP 接口 {name} 重复列出",
-    "metricRange": "{name}：度量值必须在 {min} 到 {max} 之间",
-    "portRange": "{name}：端口必须在 {min} 到 {max} 之间",
-    "timeoutRange": "{name}：超时必须在 {min} 到 {max} 之间",
     "tcpPortRequired": "{name}：tcp 检查类型需要填写端口",
     "targetRequired": "{name}：至少需要一个检查目标",
     "targetAddressMissing": "{name}，目标 #{n}：地址为必填项",
@@ -62,7 +53,6 @@
     "title": "健康检查",
     "type": "检查类型",
     "policy": "策略",
-    "port": "端口",
     "timeout": "超时",
     "checkTargets": "检查目标",
     "addTarget": "添加目标",
@@ -73,23 +63,15 @@
     "addTitle": "添加故障转移路由",
     "editDescription": "修改 {destination} 的故障转移路由配置。",
     "addDescription": "配置带健康检查下一跳的新故障转移路由。",
-    "destination": "目标",
-    "nextHops": "下一跳",
     "addNextHop": "添加下一跳",
     "nextHopN": "下一跳 #{n}",
-    "addressRequired": "地址 *",
+    "address": "地址",
     "metric": "度量值",
     "interface": "接口",
-    "interfaceRequired": "接口 *",
     "onlink": "Onlink（直连）",
-    "vrf": "VRF",
-    "defaultValue": "默认（{value}）",
-    "rangePlaceholder": "{min}-{max}",
     "createFailed": "创建故障转移路由失败",
     "updateFailed": "更新故障转移路由失败",
-    "dhcpInterfaces": "DHCP 接口",
     "addDhcpInterface": "添加 DHCP 接口",
-    "dhcpInterfaceN": "DHCP 接口 #{n}",
-    "nameRequired": "名称 *"
+    "dhcpInterfaceN": "DHCP 接口 #{n}"
   }
 }

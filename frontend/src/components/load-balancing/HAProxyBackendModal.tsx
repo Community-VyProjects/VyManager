@@ -1,400 +1,339 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter,
-  DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
+import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
+import { SelectField } from "@/components/network/ValueFieldControls";
 import { Button } from "@/components/ui/button";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
+import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
+import { Plus, Trash2 } from "lucide-react";
+import { usePickLists } from "@/hooks/usePickLists";
+import { lbService, type LBBackend, type LBCapabilities, type LBReverseProxy } from "@/lib/api/load-balancing";
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  Collapsible, CollapsibleContent, CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { AlertCircle, ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { lbService, LBBackend, LBCapabilities } from "@/lib/api/load-balancing";
+  emptyServerDraft, HAPROXY_BACKEND_TIMEOUTS, HTTP_CHECK, haproxyBackendDraft, haproxyBackendIssue, healthCheckNames, isHttpMode, shownHealthCheck,
+  type HaproxyBackendDraft, type HaproxyBackendSsl, type HaproxyExpect, type HaproxyProxyVersion, type HaproxyServerDraft,
+} from "@/lib/api/load-balancing-save-ops";
+import { replaceAt } from "@/lib/replace-at";
+import { HeadersEditor, LoggingEditor, TimeoutField, useHaproxyIssueText } from "./HAProxyFields";
+import { FoldedSection } from "./FoldedSection";
 
-interface ServerForm {
-  name: string;
-  address: string;
-  port: string;
-  backup: boolean;
-  check: boolean;
-  check_port: string;
-  send_proxy: boolean;
+const PICKS = ["pki"] as const;
+const PROXY_VERSIONS: HaproxyProxyVersion[] = ["v1", "v2"];
+const EXPECT_KINDS: HaproxyExpect[] = ["status", "string"];
+const SSL_KINDS: HaproxyBackendSsl[] = ["no-verify", "ca-certificate"];
+
+interface Props extends FormDialogHandlers {
+  /** Null adds one. */
+  backend: LBBackend | null;
+  proxy: LBReverseProxy;
+  capabilities: LBCapabilities;
 }
 
-interface FormState {
-  name: string;
-  description: string;
-  mode: string;
-  balance: string;
-  health_check: string;
-  http_check_method: string;
-  http_check_uri: string;
-  http_check_expect_status: string;
-  http_check_expect_string: string;
-  ssl_ca_certificate: string;
-  ssl_no_verify: boolean;
-  servers: ServerForm[];
-}
-
-const emptyServer = (): ServerForm => ({
-  name: "", address: "", port: "", backup: false, check: false,
-  check_port: "", send_proxy: false,
-});
-
-const emptyForm = (): FormState => ({
-  name: "", description: "", mode: "http", balance: "round-robin",
-  health_check: "", http_check_method: "", http_check_uri: "",
-  http_check_expect_status: "", http_check_expect_string: "",
-  ssl_ca_certificate: "", ssl_no_verify: false,
-  servers: [emptyServer()],
-});
-
-function backendToForm(b: LBBackend): FormState {
-  return {
-    name: b.name,
-    description: b.description ?? "",
-    mode: b.mode ?? "http",
-    balance: b.balance ?? "round-robin",
-    health_check: b.health_check ?? "",
-    http_check_method: b.http_check?.method ?? "",
-    http_check_uri: b.http_check?.uri ?? "",
-    http_check_expect_status: b.http_check?.expect?.status ?? "",
-    http_check_expect_string: b.http_check?.expect?.string ?? "",
-    ssl_ca_certificate: b.ssl?.ca_certificate ?? "",
-    ssl_no_verify: b.ssl?.no_verify ?? false,
-    servers: b.servers.length > 0
-      ? b.servers.map((s) => ({
-          name: s.name, address: s.address ?? "", port: s.port ?? "",
-          backup: s.backup, check: s.check, check_port: s.check_port ?? "",
-          send_proxy: s.send_proxy,
-        }))
-      : [emptyServer()],
-  };
-}
-
-function formToBackend(f: FormState, existingRules: LBBackend["rules"]): LBBackend {
-  const hasHttpCheck = !!(f.http_check_method || f.http_check_uri);
-  const hasSsl = !!(f.ssl_ca_certificate || f.ssl_no_verify);
-  return {
-    name: f.name.trim(),
-    description: f.description || null,
-    mode: f.mode || null,
-    balance: f.balance || null,
-    health_check: f.health_check || null,
-    http_check: hasHttpCheck ? {
-      method: f.http_check_method || null,
-      uri: f.http_check_uri || null,
-      expect: {
-        status: f.http_check_expect_status || null,
-        string: f.http_check_expect_string || null,
-      },
-    } : null,
-    ssl: hasSsl ? { ca_certificate: f.ssl_ca_certificate || null, no_verify: f.ssl_no_verify } : null,
-    timeout: { check: null, connect: null, server: null },
-    servers: f.servers
-      .filter((s) => s.name.trim())
-      .map((s) => ({
-        name: s.name.trim(),
-        address: s.address || null,
-        port: s.port || null,
-        backup: s.backup,
-        check: s.check,
-        check_port: s.check_port || null,
-        send_proxy: s.send_proxy,
-        send_proxy_v2: false,
-      })),
-    rules: existingRules,
-  };
-}
-
-interface Props {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  backend?: LBBackend | null;
-  capabilities: LBCapabilities | null;
-  onSuccess: () => void;
-}
-
-export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities, onSuccess }: Props) {
+export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }: Props) {
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
-  const isEdit = !!backend;
-  const isV15 = capabilities?.features.server_check_port.supported ?? false;
-
-  const [form, setForm] = useState<FormState>(emptyForm);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const isEdit = backend !== null;
+  const { defaults, features, ranges, values } = capabilities;
+  const [form, setForm] = useState<HaproxyBackendDraft>(() => haproxyBackendDraft(backend));
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const { saving, error, save } = useFormSave(dialog, useHaproxyIssueText());
+  const { lists, error: picksError } = usePickLists(PICKS);
 
-  useEffect(() => {
-    if (open) {
-      setForm(backend ? backendToForm(backend) : emptyForm());
-      setError(null);
-      setAdvancedOpen(false);
-    }
-  }, [open, backend]);
+  const set = <K extends keyof HaproxyBackendDraft>(key: K, value: HaproxyBackendDraft[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
 
-  const set = <K extends keyof FormState>(key: K, val: FormState[K]) =>
-    setForm((f) => ({ ...f, [key]: val }));
+  const setServer = (index: number, change: Partial<HaproxyServerDraft>) =>
+    setForm((prev) => ({ ...prev, servers: replaceAt(prev.servers, index, change) }));
 
-  const setServer = <K extends keyof ServerForm>(idx: number, key: K, val: ServerForm[K]) =>
-    setForm((f) => {
-      const servers = [...f.servers];
-      servers[idx] = { ...servers[idx], [key]: val };
-      return { ...f, servers };
-    });
+  const http = isHttpMode(form.mode, capabilities);
+  const healthCheck = shownHealthCheck(backend, form, capabilities);
 
-  const addServer = () => setForm((f) => ({ ...f, servers: [...f.servers, emptyServer()] }));
-  const removeServer = (idx: number) =>
-    setForm((f) => ({ ...f, servers: f.servers.filter((_, i) => i !== idx) }));
-
-  const handleSubmit = async () => {
-    if (!form.name.trim()) { setError(t("backendModal.nameRequired")); return; }
-
-    setLoading(true);
-    setError(null);
-    try {
-      const data = formToBackend(form, backend?.rules ?? []);
-      if (isEdit && backend) {
-        await lbService.updateBackend(backend, data);
-      } else {
-        await lbService.createBackend(data);
-      }
-      onSuccess();
-      onOpenChange(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
-    } finally {
-      setLoading(false);
-    }
+  const handleSave = () => {
+    const issue = haproxyBackendIssue(backend, form, proxy, capabilities);
+    // The value at fault may be in the folded part.
+    if (issue) setAdvancedOpen(true);
+    return save(issue, () => lbService.saveBackend(backend, form, capabilities));
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{isEdit ? t("backendModal.editTitle") : t("backendModal.addTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("backendModal.description")}
-            {isEdit && t("backendModal.descriptionEdit")}
-          </DialogDescription>
-        </DialogHeader>
+    <FormDialog
+      className="sm:max-w-2xl"
+      onOpenChange={dialog.onOpenChange}
+      title={isEdit ? t("backendModal.editTitle") : t("content.addBackend")}
+      description={t("backendModal.description")}
+      submitLabel={isEdit ? tc("saveChanges") : t("backendModal.create")}
+      saving={saving}
+      error={error}
+      loadError={picksError}
+      onSubmit={handleSave}
+    >
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="haproxy-backend-name">{tc("name")} <span className="text-destructive">*</span></Label>
+          <Input
+            id="haproxy-backend-name"
+            value={form.name}
+            onChange={(e) => set("name", e.target.value)}
+            placeholder="web-backends"
+            disabled={isEdit || saving}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="haproxy-backend-description">{tc("description")}</Label>
+          <Input
+            id="haproxy-backend-description"
+            value={form.description}
+            onChange={(e) => set("description", e.target.value)}
+            placeholder={tc("optionalDescription")}
+          />
+        </div>
+        <SelectField
+          id="haproxy-backend-mode"
+          label={t("mode")}
+          value={form.mode}
+          names={values.proxy_modes}
+          onChange={(mode) => set("mode", mode)}
+          noneLabel={tc("defaultPlaceholder", { value: defaults.rp_mode })}
+          disabled={saving}
+        />
+        <SelectField
+          id="haproxy-backend-balance"
+          label={t("balanceAlgorithm")}
+          value={form.balance}
+          names={values.balance_algorithms}
+          onChange={(balance) => set("balance", balance)}
+          noneLabel={tc("defaultPlaceholder", { value: defaults.rp_balance })}
+          disabled={saving}
+        />
+      </div>
 
-        <div className="space-y-5 py-2">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>{tc("name")} <span className="text-destructive">*</span></Label>
-              <Input
-                value={form.name}
-                onChange={(e) => set("name", e.target.value)}
-                placeholder="web-backends"
-                disabled={isEdit}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>{tc("description")}</Label>
-              <Input
-                value={form.description}
-                onChange={(e) => set("description", e.target.value)}
-                placeholder={tc("optionalDescription")}
-              />
-            </div>
-          </div>
+      <Separator />
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>{t("mode")}</Label>
-              <Select value={form.mode} onValueChange={(v) => set("mode", v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="http">HTTP</SelectItem>
-                  <SelectItem value="tcp">TCP</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>{t("balanceAlgorithm")}</Label>
-              <Select value={form.balance} onValueChange={(v) => set("balance", v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="round-robin">{t("balanceRoundRobin")}</SelectItem>
-                  <SelectItem value="least-conn">{t("balanceLeastConn")}</SelectItem>
-                  <SelectItem value="source-hash">{t("balanceSourceHash")}</SelectItem>
-                  <SelectItem value="uri">URI</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+      <div className="space-y-3" role="group" aria-labelledby="haproxy-backend-servers">
+        <div className="flex items-center justify-between">
+          <p id="haproxy-backend-servers" className="text-sm font-semibold">{t("servers")}</p>
+          <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => set("servers", [...form.servers, emptyServerDraft()])}>
+            <Plus className="h-3.5 w-3.5 mr-1" /> {tc("addServer")}
+          </Button>
+        </div>
 
-          <div className="space-y-1.5">
-            <Label>{t("healthCheck")}</Label>
-            <Select
-              value={form.health_check || "_none"}
-              onValueChange={(v) => set("health_check", v === "_none" ? "" : v)}
-            >
-              <SelectTrigger><SelectValue placeholder={tc("none")} /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="_none">{tc("none")}</SelectItem>
-                <SelectItem value="tcp">TCP</SelectItem>
-                <SelectItem value="http">HTTP</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Separator />
-
-          <div className="space-y-3">
+        {form.servers.map((server, index) => (
+          <div key={index} className="rounded-lg border border-border bg-muted/30 p-3 space-y-3">
             <div className="flex items-center justify-between">
-              <Label className="text-sm font-semibold">{t("servers")}</Label>
-              <Button type="button" variant="outline" size="sm" onClick={addServer}>
-                <Plus className="h-3.5 w-3.5 mr-1" /> {t("addServer")}
+              <span className="text-xs font-medium text-muted-foreground">{t("rows.server", { n: index + 1 })}</span>
+              <Button
+                type="button" variant="ghost" size="sm"
+                className="h-6 w-6 p-0 text-destructive hover:text-destructive"
+                disabled={saving}
+                onClick={() => set("servers", form.servers.filter((_, i) => i !== index))}
+                aria-label={tc("removeValue", { value: server.name || t("rows.server", { n: index + 1 }) })}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
               </Button>
             </div>
 
-            {form.servers.map((srv, idx) => (
-              <div key={idx} className="rounded-lg border border-border bg-muted/30 p-3 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">{t("serverN", { n: idx + 1 })}</span>
-                  {form.servers.length > 1 && (
-                    <Button
-                      type="button" variant="ghost" size="sm"
-                      className="h-6 w-6 p-0 text-destructive hover:text-destructive"
-                      onClick={() => removeServer(idx)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs">{tc("name")}</Label>
-                    <Input className="h-8 text-sm" value={srv.name}
-                      onChange={(e) => setServer(idx, "name", e.target.value)} placeholder="web1" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">{t("address")}</Label>
-                    <Input className="h-8 text-sm" value={srv.address}
-                      onChange={(e) => setServer(idx, "address", e.target.value)} placeholder="10.0.0.10" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">{t("port")}</Label>
-                    <Input className="h-8 text-sm" value={srv.port}
-                      onChange={(e) => setServer(idx, "port", e.target.value)} placeholder="8080" />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-4">
-                  <label className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox checked={srv.check} onCheckedChange={(c) => setServer(idx, "check", !!c)} />
-                    {t("serverHealthCheck")}
-                  </label>
-                  {isV15 && srv.check && (
-                    <div className="flex items-center gap-2">
-                      <Label className="text-xs whitespace-nowrap">{t("checkPort")}</Label>
-                      <Input className="h-7 w-20 text-xs" value={srv.check_port}
-                        onChange={(e) => setServer(idx, "check_port", e.target.value)} placeholder="80" />
-                    </div>
-                  )}
-                  <label className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox checked={srv.backup} onCheckedChange={(c) => setServer(idx, "backup", !!c)} />
-                    {t("backup")}
-                  </label>
-                  <label className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox checked={srv.send_proxy} onCheckedChange={(c) => setServer(idx, "send_proxy", !!c)} />
-                    {t("sendProxy")}
-                  </label>
-                </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-2">
+                <Label htmlFor={`haproxy-server-name-${index}`}>{tc("name")} <span className="text-destructive">*</span></Label>
+                <Input
+                  id={`haproxy-server-name-${index}`}
+                  value={server.name}
+                  onChange={(e) => setServer(index, { name: e.target.value })}
+                  placeholder="web1"
+                  disabled={server.stored || saving}
+                />
               </div>
-            ))}
+              <div className="space-y-2">
+                <Label htmlFor={`haproxy-server-address-${index}`}>{t("address")} <span className="text-destructive">*</span></Label>
+                <Input
+                  id={`haproxy-server-address-${index}`}
+                  value={server.address}
+                  onChange={(e) => setServer(index, { address: e.target.value })}
+                  placeholder="10.0.0.10"
+                />
+              </div>
+              <NumberField
+                id={`haproxy-server-port-${index}`}
+                label={tc("port")}
+                required
+                value={server.port}
+                onChange={(port) => setServer(index, { port })}
+                range={ranges.rp_server_port}
+              />
+              <SelectField
+                id={`haproxy-server-proxy-${index}`}
+                label={t("sendProxy")}
+                value={server.proxy}
+                names={PROXY_VERSIONS}
+                onChange={(proxy) => setServer(index, { proxy: proxy as HaproxyProxyVersion })}
+                noneLabel={tc("none")}
+                disabled={saving}
+              />
+              {features.server_check_port.supported && server.check && (
+                <NumberField
+                  id={`haproxy-server-check-port-${index}`}
+                  label={t("checkPort")}
+                  value={server.check_port}
+                  onChange={(check_port) => setServer(index, { check_port })}
+                  range={ranges.rp_server_check_port}
+                />
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-4">
+              <CheckField
+                id={`haproxy-server-check-${index}`}
+                label={t("healthCheck")}
+                checked={server.check}
+                onChange={(check) => setServer(index, { check })}
+                disabled={saving}
+              />
+              <CheckField
+                id={`haproxy-server-backup-${index}`}
+                label={t("backup")}
+                checked={server.backup}
+                onChange={(backup) => setServer(index, { backup })}
+                disabled={saving}
+              />
+            </div>
           </div>
+        ))}
+      </div>
 
-          <Separator />
+      <Separator />
 
-          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-            <CollapsibleTrigger className="flex w-full items-center justify-between py-1 text-sm font-semibold hover:text-foreground text-muted-foreground transition-colors">
-              {t("advancedOptions")}
-              <ChevronDown className={cn("h-4 w-4 transition-transform", advancedOpen && "rotate-180")} />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="space-y-4 pt-3">
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">{t("backendModal.httpHealthCheck")}</p>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("backendModal.method")}</Label>
-                  <Select value={form.http_check_method || "_none"}
-                    onValueChange={(v) => set("http_check_method", v === "_none" ? "" : v)}>
-                    <SelectTrigger><SelectValue placeholder={tc("none")} /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_none">{tc("none")}</SelectItem>
-                      <SelectItem value="GET">GET</SelectItem>
-                      <SelectItem value="HEAD">HEAD</SelectItem>
-                      <SelectItem value="OPTIONS">OPTIONS</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-sm">URI</Label>
-                  <Input value={form.http_check_uri}
-                    onChange={(e) => set("http_check_uri", e.target.value)} placeholder="/health" />
-                </div>
+      <div className="grid grid-cols-2 gap-4">
+        <SelectField
+          id="haproxy-backend-health-check"
+          label={t("backendModal.healthCheckType")}
+          value={healthCheck}
+          names={healthCheckNames(form.mode, capabilities)}
+          labels={{ [HTTP_CHECK]: t("httpCheck") }}
+          onChange={(check) => set("health_check", check)}
+          noneLabel={tc("none")}
+          disabled={saving}
+        />
+        {healthCheck === HTTP_CHECK && (
+          <>
+            <SelectField
+              id="haproxy-backend-check-method"
+              label={t("backendModal.method")}
+              value={form.check_method}
+              names={values.http_check_methods}
+              onChange={(method) => set("check_method", method)}
+              noneLabel={tc("default")}
+              disabled={saving}
+            />
+            <div className="space-y-2">
+              <Label htmlFor="haproxy-backend-check-uri">URI</Label>
+              <Input
+                id="haproxy-backend-check-uri"
+                value={form.check_uri}
+                onChange={(e) => set("check_uri", e.target.value)}
+                placeholder="/health"
+              />
+            </div>
+            <SelectField
+              id="haproxy-backend-expect"
+              label={t("backendModal.expect")}
+              value={form.expect}
+              names={EXPECT_KINDS}
+              labels={{ status: t("backendModal.expectStatus"), string: t("backendModal.expectString") }}
+              onChange={(expect) => set("expect", expect as HaproxyExpect)}
+              noneLabel={tc("default")}
+              disabled={saving}
+            />
+            {form.expect === "status" && (
+              <NumberField
+                id="haproxy-backend-expect-status"
+                label={t("backendModal.expectStatus")}
+                required
+                value={form.expect_status}
+                onChange={(status) => set("expect_status", status)}
+                range={ranges.rp_expect_status}
+              />
+            )}
+            {form.expect === "string" && (
+              <div className="space-y-2">
+                <Label htmlFor="haproxy-backend-expect-string">{t("backendModal.expectString")} <span className="text-destructive">*</span></Label>
+                <Input
+                  id="haproxy-backend-expect-string"
+                  value={form.expect_string}
+                  onChange={(e) => set("expect_string", e.target.value)}
+                />
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("backendModal.expectStatus")}</Label>
-                  <Input value={form.http_check_expect_status}
-                    onChange={(e) => set("http_check_expect_status", e.target.value)} placeholder="200" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("backendModal.expectString")}</Label>
-                  <Input value={form.http_check_expect_string}
-                    onChange={(e) => set("http_check_expect_string", e.target.value)}
-                    // eslint-disable-next-line vymanager/no-untranslated-text -- response text the health check matches
-                    placeholder="OK" />
-                </div>
-              </div>
-
-              <Separator />
-
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">{t("backendModal.sslTlsBackend")}</p>
-              <div className="space-y-1.5">
-                <Label className="text-sm">{t("backendModal.caCertificate")}</Label>
-                <Input value={form.ssl_ca_certificate}
-                  onChange={(e) => set("ssl_ca_certificate", e.target.value)} placeholder={t("backendModal.caCertPlaceholder")} />
-              </div>
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <Checkbox checked={form.ssl_no_verify}
-                  onCheckedChange={(c) => set("ssl_no_verify", !!c)} />
-                {t("backendModal.disableSslVerify")}
-              </label>
-            </CollapsibleContent>
-          </Collapsible>
-        </div>
-
-        {error && (
-          <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
+            )}
+          </>
         )}
+      </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {isEdit ? tc("saveChanges") : t("backendModal.create")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <div className="grid grid-cols-2 gap-4">
+        <SelectField
+          id="haproxy-backend-ssl"
+          label={t("backendModal.sslTlsBackend")}
+          value={form.ssl}
+          names={SSL_KINDS}
+          labels={{ "no-verify": t("backendModal.sslNoVerify"), "ca-certificate": t("backendModal.sslVerifyCa") }}
+          onChange={(ssl) => set("ssl", ssl as HaproxyBackendSsl)}
+          noneLabel={tc("none")}
+          disabled={saving}
+        />
+        {form.ssl === "ca-certificate" && (
+          <SelectField
+            id="haproxy-backend-ca"
+            label={t("caCertificate")}
+            required
+            value={form.ca_certificate}
+            names={lists.pki.cas}
+            onChange={(ca) => set("ca_certificate", ca)}
+            noneLabel={tc("notSet")}
+            disabled={saving}
+          />
+        )}
+      </div>
+
+      <Separator />
+
+      <FoldedSection title={t("advancedOptions")} open={advancedOpen} onOpenChange={setAdvancedOpen}>
+        <div className="grid grid-cols-2 gap-4">
+          {HAPROXY_BACKEND_TIMEOUTS
+            .filter((timeout) => timeout !== "tunnel" || features.backend_tunnel_timeout.supported)
+            .map((timeout) => (
+              <TimeoutField
+                key={timeout}
+                id={`haproxy-backend-timeout-${timeout}`}
+                timeout={timeout}
+                value={form[`timeout_${timeout}`]}
+                onChange={(value) => set(`timeout_${timeout}`, value)}
+                capabilities={capabilities}
+                inherited={proxy.timeout}
+              />
+            ))}
+        </div>
+        {http && features.http_server_close.supported && (
+          <CheckField
+            id="haproxy-backend-server-close"
+            label={t("backendModal.serverClose")}
+            checked={form.http_server_close}
+            onChange={(on) => set("http_server_close", on)}
+            disabled={saving}
+          />
+        )}
+        {http && (
+          <HeadersEditor id="haproxy-backend-headers" value={form.headers} onChange={(headers) => set("headers", headers)} disabled={saving} />
+        )}
+        <LoggingEditor
+          id="haproxy-backend-logging"
+          value={form.logging}
+          onChange={(logging) => set("logging", logging)}
+          capabilities={capabilities}
+          disabled={saving}
+        />
+      </FoldedSection>
+    </FormDialog>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Network, Plus, X } from "lucide-react";
 import {
@@ -21,14 +21,17 @@ import {
   type DHCPSharedNetwork,
 } from "@/lib/api/dhcp-server";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
-import { catalogDraftFrom, catalogOps, type CatalogDraft } from "./dhcp-catalog";
+import { catalogDraftFrom, catalogOps, catalogProblem, type CatalogDraft } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import {
   networkSettingsDraft,
   networkSettingsOps,
+  networkSettingsProblem,
   type NetworkSettingsDraft,
 } from "./dhcp-network-settings";
-import { failedSaveMessage } from "./dhcp-save";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { descriptionIssue } from "@/lib/validators/description";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 const NO_LEAVES: never[] = [];
 
@@ -49,21 +52,14 @@ export function DHCPNetworkOptionsModal({
 }: DHCPNetworkOptionsModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const leaves = capabilities?.catalog?.shared_network ?? NO_LEAVES;
+  // The page remounts this dialog on every open, so the drafts start from the stored network.
   const [draft, setDraft] = useState<NetworkSettingsDraft>(() => networkSettingsDraft(network));
-  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
-  const [catalogOriginal, setCatalogOriginal] = useState<CatalogDraft>({});
+  const [catalogOriginal] = useState<CatalogDraft>(() => catalogDraftFrom(leaves, network.catalog));
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(catalogOriginal);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setDraft(networkSettingsDraft(network));
-    const loaded = catalogDraftFrom(leaves, network.catalog);
-    setCatalogDraft(loaded);
-    setCatalogOriginal(loaded);
-    setError(null);
-  }, [open, network, leaves]);
 
   const patch = (fields: Partial<NetworkSettingsDraft>) =>
     setDraft((current) => ({ ...current, ...fields }));
@@ -78,6 +74,16 @@ export function DHCPNetworkOptionsModal({
   const domainSearch = listField("domainSearch");
 
   const handleSubmit = async () => {
+    const described = descriptionIssue(draft.description.trim());
+    if (described) {
+      setError(tc(described.problem, described.params));
+      return;
+    }
+    const badOption = networkSettingsProblem(draft) ?? catalogProblem(leaves, catalogDraft);
+    if (badOption) {
+      setError(problemText(badOption));
+      return;
+    }
     const operations = [
       ...networkSettingsOps(network, draft),
       ...catalogOps(
@@ -95,19 +101,14 @@ export function DHCPNetworkOptionsModal({
     setLoading(true);
     setError(null);
     try {
-      const result = await dhcpServerService.batchConfigure({
+      await dhcpServerService.batchConfigure({
         network_name: network.name,
         operations,
       });
-      const saveError = failedSaveMessage(result, t("networkOptions.saveFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("networkOptions.saveFailed"));
+      setError(caughtMessage(err, t("networkOptions.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -130,7 +131,7 @@ export function DHCPNetworkOptionsModal({
             {t("networkOptions.description")}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 py-2">
+        <fieldset disabled={loading} className="space-y-4 py-2 min-w-0">
           <div className="space-y-2">
             <Label htmlFor="net-description">{tc("description")}</Label>
             <Input
@@ -164,13 +165,14 @@ export function DHCPNetworkOptionsModal({
           </div>
 
           <div>
-            <Label>{t("subnetForm.nameServers")}</Label>
-            <div className="space-y-2 mt-2">
+            <Label id="net-nameServers-label">{t("subnetForm.nameServers")}</Label>
+            <div role="group" aria-labelledby="net-nameServers-label" className="space-y-2 mt-2">
               {draft.nameServers.map((ns, index) => (
                 <div key={index} className="flex gap-2">
                   <Input
                     value={ns}
                     onChange={(e) => nameServers.update(index, e.target.value)}
+                    aria-label={t("subnetForm.nameServers")}
                     placeholder={t("examplePlaceholder", { example: "192.0.2.53" })}
                   />
                   <Button
@@ -178,6 +180,8 @@ export function DHCPNetworkOptionsModal({
                     variant="outline"
                     size="icon"
                     onClick={() => nameServers.remove(index)}
+                    aria-label={tc("removeValue", { value: ns || t("subnetForm.nameServers") })}
+                    disabled={loading}
                   >
                     <X className="h-4 w-4" />
                   </Button>
@@ -191,7 +195,7 @@ export function DHCPNetworkOptionsModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="net-domain-name">{t("subnetForm.domainName")}</Label>
+            <Label htmlFor="net-domain-name">{t("catalog.labels.domain-name")}</Label>
             <Input
               id="net-domain-name"
               value={draft.domainName}
@@ -201,13 +205,14 @@ export function DHCPNetworkOptionsModal({
           </div>
 
           <div>
-            <Label>{t("subnetForm.domainSearchList")}</Label>
-            <div className="space-y-2 mt-2">
+            <Label id="net-domainSearchList-label">{t("subnetForm.domainSearchList")}</Label>
+            <div role="group" aria-labelledby="net-domainSearchList-label" className="space-y-2 mt-2">
               {draft.domainSearch.map((ds, index) => (
                 <div key={index} className="flex gap-2">
                   <Input
                     value={ds}
                     onChange={(e) => domainSearch.update(index, e.target.value)}
+                    aria-label={t("subnetForm.domainSearchList")}
                     placeholder={t("examplePlaceholder", { example: "example.com" })}
                   />
                   <Button
@@ -215,6 +220,8 @@ export function DHCPNetworkOptionsModal({
                     variant="outline"
                     size="icon"
                     onClick={() => domainSearch.remove(index)}
+                    aria-label={tc("removeValue", { value: ds || t("subnetForm.domainSearchList") })}
+                    disabled={loading}
                   >
                     <X className="h-4 w-4" />
                   </Button>
@@ -235,10 +242,11 @@ export function DHCPNetworkOptionsModal({
                 setCatalogDraft((current) => ({ ...current, [token]: value }))
               }
               idPrefix="net-dhcp"
+              disabled={loading}
             />
           )}
-          {error && <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>}
-        </div>
+          <FormErrorLine message={error} />
+        </fieldset>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             {tc("cancel")}

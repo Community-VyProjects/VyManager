@@ -1,8 +1,8 @@
 """VRF instance ops build the lab paths from the VRF mapper.
 
-`vrf name <vrf> {description,table,vni}` are value leaves and
-`ip|ipv6 protocol <p> route-map` takes one value, so each delete drops the
-value. Every instance op on the builder has a row here.
+`vrf name <vrf> {description,table,vni}` are value leaves:
+each delete drops the value. `ip|ipv6 protocol <p>` holds only its route-map
+and cannot commit without one, so that delete removes the tag. Every instance op on the builder has a row here.
 """
 
 import inspect
@@ -32,19 +32,19 @@ CASES = [
     ("set_vrf_ip_nht_no_resolve_via_default", ("T-V",), "set", VRF + ["ip", "nht", "no-resolve-via-default"]),
     ("delete_vrf_ip_nht_no_resolve_via_default", ("T-V",), "delete",
      VRF + ["ip", "nht", "no-resolve-via-default"]),
-    ("set_vrf_ip_protocol_route_map", ("T-V", "bgp,T-RM"), "set",
+    ("set_vrf_ip_protocol_route_map", ("T-V", "bgp", "T-RM"), "set",
      VRF + ["ip", "protocol", "bgp", "route-map", "T-RM"]),
-    ("delete_vrf_ip_protocol_route_map", ("T-V", "bgp"), "delete", VRF + ["ip", "protocol", "bgp", "route-map"]),
+    ("delete_vrf_ip_protocol_route_map", ("T-V", "bgp"), "delete", VRF + ["ip", "protocol", "bgp"]),
     ("set_vrf_ipv6_disable_forwarding", ("T-V",), "set", VRF + ["ipv6", "disable-forwarding"]),
     ("delete_vrf_ipv6_disable_forwarding", ("T-V",), "delete", VRF + ["ipv6", "disable-forwarding"]),
     ("set_vrf_ipv6_nht_no_resolve_via_default", ("T-V",), "set",
      VRF + ["ipv6", "nht", "no-resolve-via-default"]),
     ("delete_vrf_ipv6_nht_no_resolve_via_default", ("T-V",), "delete",
      VRF + ["ipv6", "nht", "no-resolve-via-default"]),
-    ("set_vrf_ipv6_protocol_route_map", ("T-V", "ospfv3,T-RM"), "set",
+    ("set_vrf_ipv6_protocol_route_map", ("T-V", "ospfv3", "T-RM"), "set",
      VRF + ["ipv6", "protocol", "ospfv3", "route-map", "T-RM"]),
     ("delete_vrf_ipv6_protocol_route_map", ("T-V", "ospfv3"), "delete",
-     VRF + ["ipv6", "protocol", "ospfv3", "route-map"]),
+     VRF + ["ipv6", "protocol", "ospfv3"]),
 ]
 
 

@@ -89,7 +89,7 @@ def test_config_returns_the_mapper_parse(client):
     data = resp.json()
     assert data["total_ipv4"] == 1 and data["total_ipv6"] == 1
     rules = data["ipv4_lists"][0]["rules"]
-    assert rules[0] == {"rule_number": 10, "action": "permit", "description": "a", "prefix": "10.0.0.0/8", "ge": 16, "le": 24}
+    assert rules[0] == {"rule_number": "10", "action": "permit", "description": "a", "prefix": "10.0.0.0/8", "ge": 16, "le": 24}
     assert data["ipv6_lists"][0]["list_type"] == "ipv6"
 
 
@@ -191,8 +191,9 @@ def test_bad_operation_is_400_and_nothing_runs(client, operation, detail):
         ({"op": "set_rule_prefix", "value": "10.0.0.0/8"}, "ipv6", "prefix must be an IPv6 prefix with no host bits set"),
         ({"op": "set_rule_ge", "value": "33"}, "ipv4", "ge must be a number from 0 to 32"),
         ({"op": "set_rule_le", "value": "129"}, "ipv6", "le must be a number from 0 to 128"),
-        ({"op": "set_rule_action", "value": "accept"}, "ipv4", "action must be permit or deny"),
-        ({"op": "set_rule_description", "value": "x" * 256}, "ipv4", "description must be one line of at most 255 characters"),
+        ({"op": "set_rule_action", "value": "accept"}, "ipv4", "action must be one of: permit, deny"),
+        ({"op": "set_rule_description", "value": "x" * 256}, "ipv4", "description must be one line of at most 255 bytes"),
+        ({"op": "set_rule_description", "value": "Bob's peers"}, "ipv4", "description must not contain a quote character"),
     ],
 )
 def test_bad_value_is_400(client, operation, list_type, detail):
@@ -216,8 +217,8 @@ def test_bad_name_is_400(client):
     [
         {"list_type": "ipv5", "name": "PL", "operations": []},
         {"list_type": "ipv4", "name": " ", "operations": []},
-        {"list_type": "ipv4", "name": "PL", "rule_number": 0, "operations": []},
-        {"list_type": "ipv4", "name": "PL", "rule_number": 65536, "operations": []},
+        {"list_type": "ipv4", "name": "PL", "rule_number": "0", "operations": []},
+        {"list_type": "ipv4", "name": "PL", "rule_number": "65536", "operations": []},
     ],
 )
 def test_bad_request_model_is_422(client, body):
@@ -271,6 +272,32 @@ def test_reorder_moves_every_leaf_in_one_commit(client):
     ]]
 
 
+def test_reorder_leaves_a_rule_that_keeps_its_number_alone(monkeypatch, commit):
+    rules = {
+        "5": {"action": "permit", "prefix": "10.5.0.0/16"},
+        "10": {"action": "permit", "prefix": "10.10.0.0/16"},
+        "20": {"action": "deny", "prefix": "10.20.0.0/16"},
+    }
+    tree = {"policy": {"prefix-list": {"PL": {"rule": rules}}}}
+    test_client, executed = prefix_list_client(monkeypatch, commit, full_config=tree)
+
+    resp = _reorder(test_client, [5, 20, 10])
+
+    assert resp.status_code == 200, resp.text
+    r10 = BASE + ["rule", "10"]
+    r20 = BASE + ["rule", "20"]
+    assert executed == [[
+        ("delete", r20),
+        ("delete", r10),
+        ("set", r10),
+        ("set", r10 + ["action", "deny"]),
+        ("set", r10 + ["prefix", "10.20.0.0/16"]),
+        ("set", r20),
+        ("set", r20 + ["action", "permit"]),
+        ("set", r20 + ["prefix", "10.10.0.0/16"]),
+    ]]
+
+
 def test_reorder_same_order_commits_nothing(client):
     test_client, executed = client
     resp = _reorder(test_client, [10, 20])
@@ -284,7 +311,7 @@ def test_reorder_rejects_a_partial_list(client, numbers):
     test_client, executed = client
     resp = _reorder(test_client, numbers)
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "rule_numbers must list every rule of the list"
+    assert resp.json()["detail"] == "The new order must list every configured rule number exactly once"
     assert executed == []
 
 
@@ -309,15 +336,6 @@ def test_reorder_failed_commit_reports_the_error(client, commit):
     commit.update(status=400, error="Commit failed")
     resp = _reorder(test_client, [20, 10])
     assert resp.json() == {"success": False, "data": None, "error": "Commit failed"}
-
-
-def test_not_in_the_generic_operations_vocabulary():
-    # Its ops take list_type, name and rule from the body, so the introspected
-    # signature would misreport them (same as route).
-    from routers.operations.operations import _BUILDER_REGISTRY
-
-    assert "prefix-list" not in _BUILDER_REGISTRY
-    assert "route" not in _BUILDER_REGISTRY
 
 
 # ---------------------------------------------------------------- passthrough

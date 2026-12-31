@@ -1,43 +1,55 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { VrfContent } from "@/components/vrf/VrfContent";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   Network,
   ChevronRight,
   Plus,
-  AlertCircle,
   ToggleLeft,
   ToggleRight,
-  Loader2,
 } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { vrfService, VrfConfig, VrfCapabilities } from "@/lib/api/vrf";
 import { CreateVrfModal } from "@/components/vrf/CreateVrfModal";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { useScreenBusy } from "@/components/ui/section-editor";
+import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
-export default function VRFPage() {
+function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("vrf");
   const tc = useTranslations("common");
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
 
   const [config, setConfig] = useState<VrfConfig | null>(null);
   const [capabilities, setCapabilities] = useState<VrfCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  // One busy state for the screen: nothing else starts while a tab commits or the page re-reads the device.
+  const screen = useScreenBusy(loading);
   const [error, setError] = useState<string | null>(null);
   const [selectedVrf, setSelectedVrf] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [bindingToAll, setBindingToAll] = useState(false);
+  // Remounts the create dialog on every open, so its form starts empty.
+  const [createModalKey, setCreateModalKey] = useState(0);
+  // Page confirm: whether it was opened to bind stays set after close so the text does not flip.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmBind, setConfirmBind] = useState<boolean | null>(null);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       setLoading(true);
       setError(null);
@@ -45,46 +57,45 @@ export default function VRFPage() {
         vrfService.getConfig(refresh),
         vrfService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capData);
-      // Auto-select first VRF if none selected or current selection no longer exists
-      if (configData.instances.length > 0) {
-        if (!selectedVrf || !configData.instances.find((v) => v.name === selectedVrf)) {
-          setSelectedVrf(configData.instances[0].name);
-        }
-      } else {
-        setSelectedVrf(null);
-      }
+      // Keep the selection as it is when the read lands; the first VRF when it names none.
+      setSelectedVrf((current) =>
+        configData.instances.some((v) => v.name === current) ? current : (configData.instances[0]?.name ?? null),
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.loadFailed"));
+      if (!overtaken()) setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [selectedVrf, t]);
+  }, [t, loads]);
 
   useEffect(() => {
-    if (!permissionsLoading && canRead(FeatureGroup.VRF)) {
-      loadData();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once permissions settle; canRead is recreated each render in usePermissions
-  }, [permissionsLoading]);
+    loadData();
+  }, [loadData]);
 
-  const handleToggleBindToAll = async () => {
-    if (!config || bindingToAll) return;
-    setBindingToAll(true);
-    try {
-      await vrfService.setBindToAll(!config.bind_to_all);
-      await loadData(true);
-    } catch {
-      // Error handled by loadData
-    } finally {
-      setBindingToAll(false);
-    }
+  const openBindConfirm = () => {
+    if (!hasWrite || !config) return;
+    setConfirmBind(!config.bind_to_all);
+    setConfirmOpen(true);
   };
+  // A reload that already shows the asked state closes the confirm.
+  if (confirmOpen && config?.bind_to_all === confirmBind) setConfirmOpen(false);
+  /** The confirm for the bind-to-all toggle; a refused commit keeps it open with the device error. */
+  const bindConfirm = (bind: boolean): PageConfirmAction => ({
+    title: t(bind ? "bind.enableTitle" : "bind.disableTitle"),
+    description: t(bind ? "bind.enableDescription" : "bind.disableDescription"),
+    confirmLabel: tc("apply"),
+    failedMessage: tc("operationFailed"),
+    run: answeredRun(() => vrfService.setBindToAll(bind), tc("operationFailed")),
+    onSuccess: () => void loadData(true),
+  });
 
-  const handleVrfCreated = async () => {
-    setCreateModalOpen(false);
-    await loadData(true);
+  const openCreate = () => {
+    if (!hasWrite || !capabilities) return;
+    setCreateModalKey((k) => k + 1);
+    setCreateModalOpen(true);
   };
 
   const handleVrfDeleted = async () => {
@@ -92,39 +103,10 @@ export default function VRFPage() {
     await loadData(true);
   };
 
-  // Permission check
-  if (permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
-      </AppLayout>
-    );
-  }
-
-  if (!canRead(FeatureGroup.VRF)) {
-    return (
-      <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.accessDenied")}</h2>
-            <p className="text-muted-foreground">
-              {t("page.noPermission")}
-            </p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
-
   if (loading && !config) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -132,14 +114,7 @@ export default function VRFPage() {
   if (error && !config) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.errorLoading")}</h2>
-            <p className="text-muted-foreground mb-4">{error}</p>
-            <Button onClick={() => loadData(true)}>{tc("retry")}</Button>
-          </div>
-        </div>
+        <PageLoadFailed message={error} onRetry={() => loadData(true)} />
       </AppLayout>
     );
   }
@@ -148,9 +123,9 @@ export default function VRFPage() {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - VRF Instance Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <Network className="h-6 w-6 text-primary" />
@@ -166,7 +141,7 @@ export default function VRFPage() {
           <Separator />
 
           {/* VRF Instance List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
               {config && config.instances.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
@@ -184,8 +159,10 @@ export default function VRFPage() {
                     <button
                       key={vrf.name}
                       onClick={() => setSelectedVrf(vrf.name)}
+                      // Leaving a VRF mid-commit would lose a refused commit's error.
+                      disabled={screen.busy && !loading}
                       className={cn(
-                        "w-full text-left rounded-lg px-3 py-3 transition-all",
+                        "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                         active
                           ? "bg-accent text-accent-foreground shadow-sm"
                           : "hover:bg-accent/50"
@@ -250,33 +227,28 @@ export default function VRFPage() {
           <div className="p-3 space-y-2">
             {/* Bind to All toggle */}
             <button
-              onClick={handleToggleBindToAll}
-              disabled={!canWrite(FeatureGroup.VRF) || bindingToAll}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm hover:bg-accent/50 transition-all disabled:opacity-50"
+              onClick={openBindConfirm}
+              disabled={!hasWrite || screen.busy}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm hover:bg-accent/50 transition-all disabled:pointer-events-none disabled:opacity-50"
             >
-              {bindingToAll ? (
-                <Loader2 className="h-4 w-4 text-primary animate-spin" />
-              ) : config?.bind_to_all ? (
+              {config?.bind_to_all ? (
                 <ToggleRight className="h-4 w-4 text-primary" />
               ) : (
                 <ToggleLeft className="h-4 w-4 text-muted-foreground" />
               )}
               <span className="text-muted-foreground">{t("page.bindToAll")}</span>
-              {bindingToAll ? (
-                <Badge variant="secondary" className="ml-auto text-[10px]">
-                  {t("page.applying")}
-                </Badge>
-              ) : config?.bind_to_all ? (
+              {config?.bind_to_all && (
                 <Badge variant="secondary" className="ml-auto text-[10px]">
                   {t("on")}
                 </Badge>
-              ) : null}
+              )}
             </button>
 
             {/* Create VRF button */}
-            {canWrite(FeatureGroup.VRF) && (
+            {hasWrite && (
               <Button
-                onClick={() => setCreateModalOpen(true)}
+                onClick={openCreate}
+                disabled={screen.busy || !capabilities}
                 className="w-full"
                 size="sm"
               >
@@ -285,15 +257,25 @@ export default function VRFPage() {
               </Button>
             )}
           </div>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1 overflow-hidden">
+        <SplitPageContent className="overflow-hidden flex flex-col">
+          {/* A re-read that failed after a save: the tabs below still show the earlier read. */}
+          {error && (
+            <div className="m-6 mb-0">
+              <FormErrorLine message={error} />
+            </div>
+          )}
+          <div className="flex-1 min-h-0">
           {selectedInstance && capabilities ? (
             <VrfContent
               vrf={selectedInstance}
+              instances={config?.instances ?? []}
               capabilities={capabilities}
-              canWrite={canWrite(FeatureGroup.VRF)}
+              canWrite={hasWrite}
+              screen={screen}
+              reloading={loading}
               onRefresh={() => loadData(true)}
               onVrfDeleted={handleVrfDeleted}
             />
@@ -314,16 +296,36 @@ export default function VRFPage() {
               </div>
             </div>
           )}
-        </div>
-      </div>
+          </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {/* Create VRF Modal */}
-      <CreateVrfModal
-        open={createModalOpen}
-        onOpenChange={setCreateModalOpen}
-        onCreated={handleVrfCreated}
-        existingNames={config?.instances.map((v) => v.name) ?? []}
+      {hasWrite && capabilities && (
+        <CreateVrfModal
+          key={createModalKey}
+          open={createModalOpen}
+          onOpenChange={setCreateModalOpen}
+          onCreated={() => void loadData(true)}
+          instances={config?.instances ?? []}
+          capabilities={capabilities}
+        />
+      )}
+
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmBind === null ? null : bindConfirm(confirmBind)}
       />
     </AppLayout>
+  );
+}
+
+export default function VRFPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.VRF} page={navTitle("VRF")}>
+      {({ hasWrite }) => <VRFScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

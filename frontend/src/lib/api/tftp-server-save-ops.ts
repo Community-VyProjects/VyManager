@@ -1,0 +1,146 @@
+import type {
+  BatchOperation,
+  TFTPServerConfig,
+  TFTPServerListenAddress,
+} from "./tftp-server";
+import { canonicalAddress, isIPAddress } from "../validators/ip-address";
+import { wholeOrNull, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { flag, leaf, requiredLeaf, text, textOrNull, wholeLeaf } from "../save-ops";
+
+/** The settings modal's raw field values. */
+export interface TFTPServerGeneralDraft {
+  directory: string;
+  port: string;
+  allowUpload: boolean;
+}
+
+/** The listen-address modal's raw field values (`vrf` "" = no VRF). */
+export interface TFTPServerListenDraft {
+  address: string;
+  vrf: string;
+}
+
+export interface TFTPServerGeneral {
+  directory: string | null;
+  port: string | null;
+  allowUpload: boolean;
+}
+
+export function generalDraftFromConfig(config: TFTPServerConfig): TFTPServerGeneralDraft {
+  return {
+    directory: config.directory ?? "",
+    port: config.port ?? "",
+    allowUpload: config.allow_upload,
+  };
+}
+
+export function listenDraftFrom(listen: TFTPServerListenAddress | null): TFTPServerListenDraft {
+  return { address: listen?.address ?? "", vrf: listen?.vrf ?? "" };
+}
+
+/** The one normalizer the save check and the emit both read for the settings; the port is read as `wholeText`. */
+export function normalizeGeneralDraft(draft: TFTPServerGeneralDraft): TFTPServerGeneral {
+  return {
+    directory: textOrNull(draft.directory),
+    port: wholeOrNull(draft.port),
+    allowUpload: draft.allowUpload,
+  };
+}
+
+/** The one normalizer the save check and the emit both read for a listen address. */
+export function normalizeListenDraft(draft: TFTPServerListenDraft): TFTPServerListenAddress {
+  return { address: text(draft.address), vrf: textOrNull(draft.vrf) };
+}
+
+export type TFTPServerGeneralProblem = SaveIssue<"directoryRequired" | "portRange">;
+
+/** Lab verify (both versions) requires `directory`; `port` is 1-65535 by its validator. */
+export function generalProblem(
+  draft: TFTPServerGeneralDraft,
+  range: NumberRange,
+): TFTPServerGeneralProblem | null {
+  const general = normalizeGeneralDraft(draft);
+  if (!general.directory) return saveIssue("directoryRequired");
+  return rangeIssue("portRange", general.port, range);
+}
+
+export type TFTPServerListenProblem = SaveIssue<"addressRequired" | "addressInvalid" | "addressExists">;
+
+/**
+ * The lab `listen-address` validator takes an IPv4 or an IPv6 address.
+ * `existingAddresses` are the configured listen addresses; pass them only on
+ * create. Another spelling of a stored IPv6 address counts as that address.
+ */
+export function listenProblem(
+  draft: TFTPServerListenDraft,
+  existingAddresses: readonly string[] = [],
+): TFTPServerListenProblem | null {
+  const listen = normalizeListenDraft(draft);
+  if (!listen.address) return saveIssue("addressRequired");
+  if (!isIPAddress(listen.address)) return saveIssue("addressInvalid");
+  const canonical = canonicalAddress(listen.address);
+  const stored = existingAddresses.find((address) => canonicalAddress(address) === canonical);
+  if (stored !== undefined) return saveIssue("addressExists", { address: stored });
+  return null;
+}
+
+function listenCreateOps(listen: TFTPServerListenAddress): BatchOperation[] {
+  const ops: BatchOperation[] = [{ op: "set_listen_address", value: listen.address }];
+  if (listen.vrf) ops.push({ op: "set_listen_address_vrf", value: `${listen.address},${listen.vrf}` });
+  return ops;
+}
+
+/**
+ * The first commit of the service. Lab verify (both versions) rejects a
+ * `service tftp-server` without `directory` or without a `listen-address`, so
+ * both go in the same batch.
+ */
+export function tftpSetupOps(general: TFTPServerGeneral, listen: TFTPServerListenAddress): BatchOperation[] {
+  const ops: BatchOperation[] = [];
+  if (general.directory) ops.push({ op: "set_directory", value: general.directory });
+  if (general.port) ops.push({ op: "set_port", value: general.port });
+  if (general.allowUpload) ops.push({ op: "set_allow_upload" });
+  return [...ops, ...listenCreateOps(listen)];
+}
+
+/**
+ * The settings ops that turn `original` into `updated`. A set replaces a single
+ * value; `directory` is required by verify, so it is only ever set (the service
+ * delete removes it) and only the optional `port` is ever deleted.
+ */
+export function tftpGeneralOps(original: TFTPServerConfig, updated: TFTPServerGeneral): BatchOperation[] {
+  const ops: BatchOperation[] = [];
+  requiredLeaf(ops, "set_directory", original.directory, updated.directory);
+  wholeLeaf(ops, "set_port", "delete_port", original.port, updated.port);
+  flag(ops, "set_allow_upload", "delete_allow_upload", original.allow_upload, updated.allowUpload);
+  return ops;
+}
+
+/** A new listen address (`original` null) or a VRF change on a stored one. */
+export function tftpListenOps(
+  original: TFTPServerListenAddress | null,
+  updated: TFTPServerListenAddress,
+): BatchOperation[] {
+  if (original === null) return listenCreateOps(updated);
+  const ops: BatchOperation[] = [];
+  leaf(ops, "set_listen_address_vrf", "delete_listen_address_vrf", original.vrf, updated.vrf, original.address);
+  return ops;
+}
+
+/**
+ * Lab verify (both versions) needs at least one listen address, so the last one
+ * cannot be deleted on its own; the service delete removes it.
+ */
+export function tftpCanDeleteListen(config: Pick<TFTPServerConfig, "listen_addresses">): boolean {
+  return config.listen_addresses.length > 1;
+}
+
+export function tftpDeleteListenOps(address: string): BatchOperation[] {
+  return [{ op: "delete_listen_address", value: address }];
+}
+
+/** `delete service tftp-server`. */
+export function tftpDeleteOps(): BatchOperation[] {
+  return [{ op: "delete_tftp_server" }];
+}

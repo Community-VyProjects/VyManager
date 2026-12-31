@@ -1,10 +1,18 @@
 import type { RpkiBatchOperation, RpkiCacheServer, RpkiCapabilities, RpkiConfig } from "./rpki";
-import { isIpv4, isIpv6Prefix } from "./ospfv3-save-ops";
-import { inRange } from "./rip-ranges";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { wholeText, type NumberRange } from "../validators/number-range";
+import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import { leaf, requiredLeaf, text, wholeLeaf } from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
+
+/** Lab `ssh username`: `[[:ascii:]]{1,128}`. */
+const SSH_USERNAME_MAX = 128;
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
-// rpkiText, so a padded value is checked and sent the same way.
+// `text` (a number through wholeText, which drops leading zeros), so a padded
+// value is checked and sent the same way.
 // ============================================================================
 
 export type RpkiRangeKey = "expire_interval" | "polling_period" | "retry_interval" | "port" | "preference";
@@ -27,52 +35,48 @@ export type RpkiTimerFields = Record<RpkiTimerKey, string>;
 type Caps = Pick<RpkiCapabilities, "ranges" | "features"> | null | undefined;
 
 export type RpkiProblem =
-  | { key: "addressRequired" }
-  | { key: "addressInvalid" }
-  | { key: "addressExists"; name: string }
-  | { key: "portRequired" }
-  | { key: "preferenceRequired" }
-  | { key: "preferenceTaken"; name: string }
-  | { key: "sourceAddressInvalid" }
-  | { key: "sshIncomplete" }
-  | { key: "usernameInvalid" }
-  | { key: "numberInvalid"; field: RpkiRangeKey }
-  | { key: "range"; field: RpkiRangeKey; min: number; max: number };
-
-/** A value as the check and the emit read it: trimmed, "" when unset. */
-export function rpkiText(value: string | number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value).trim();
-}
+  | SaveIssue<
+      | "addressRequired"
+      | "addressInvalid"
+      | "addressExists"
+      | "portRequired"
+      | "preferenceRequired"
+      | "preferenceTaken"
+      | "sourceAddressInvalid"
+      | "sshIncomplete"
+      | "usernameInvalid"
+    >
+  | (SaveIssue<"numberInvalid" | "range"> & { field: RpkiRangeKey });
 
 export function rpkiCacheFields(server: RpkiCacheServer | null | undefined): RpkiCacheFields {
   return {
-    address: rpkiText(server?.address),
-    port: rpkiText(server?.port),
-    preference: rpkiText(server?.preference),
-    sourceAddress: rpkiText(server?.source_address),
+    address: text(server?.address),
+    port: text(server?.port),
+    preference: text(server?.preference),
+    sourceAddress: text(server?.source_address),
     sshEnabled: server?.ssh != null,
-    sshKey: rpkiText(server?.ssh?.key),
-    sshUsername: rpkiText(server?.ssh?.username),
+    sshKey: text(server?.ssh?.key),
+    sshUsername: text(server?.ssh?.username),
   };
 }
 
 function normalizeCache(fields: RpkiCacheFields): RpkiCacheFields {
   return {
-    address: rpkiText(fields.address),
-    port: rpkiText(fields.port),
-    preference: rpkiText(fields.preference),
-    sourceAddress: rpkiText(fields.sourceAddress),
+    address: text(fields.address),
+    port: wholeText(fields.port),
+    preference: wholeText(fields.preference),
+    sourceAddress: text(fields.sourceAddress),
     sshEnabled: fields.sshEnabled,
-    sshKey: rpkiText(fields.sshKey),
-    sshUsername: rpkiText(fields.sshUsername),
+    sshKey: text(fields.sshKey),
+    sshUsername: text(fields.sshUsername),
   };
 }
 
 export function rpkiTimerFields(config: RpkiConfig | null | undefined): RpkiTimerFields {
   return {
-    expire_interval: rpkiText(config?.expire_interval),
-    polling_period: rpkiText(config?.polling_period),
-    retry_interval: rpkiText(config?.retry_interval),
+    expire_interval: text(config?.expire_interval),
+    polling_period: text(config?.polling_period),
+    retry_interval: text(config?.retry_interval),
   };
 }
 
@@ -80,31 +84,25 @@ export function rpkiTimerFields(config: RpkiConfig | null | undefined): RpkiTime
 // Save checks: what the lab commit would reject (proven on 1.4 and 1.5)
 // ============================================================================
 
-export function rpkiRange(caps: Caps, key: RpkiRangeKey): { min: number; max: number } | null {
+export function rpkiRange(caps: Caps, key: RpkiRangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
 function rangeProblem(caps: Caps, field: RpkiRangeKey, value: string): RpkiProblem | null {
   if (!value) return null;
-  if (!/^\d{1,10}$/.test(value)) return { key: "numberInvalid", field };
+  if (!/^\d{1,10}$/.test(value)) return { ...saveIssue("numberInvalid"), field };
   const range = rpkiRange(caps, field);
-  return !range || inRange(value, range) ? null : { key: "range", field, min: range.min, max: range.max };
-}
-
-/** Cache tag as the lab takes it: an IP address (no zone index, no dotted IPv6 tail) or the fqdn regex. */
-export function isRpkiCacheAddress(value: string): boolean {
-  if (value.includes(":")) {
-    return !value.includes("%") && !value.includes(".") && !value.includes("/") && isIpv6Prefix(`${value}/128`);
-  }
-  return /^[A-Za-z0-9][-.A-Za-z0-9]*$/.test(value);
+  const issue = rangeIssue("range", value, range);
+  return issue && { ...issue, field };
 }
 
 /**
- * A cache save the lab would reject: port and preference are required on
- * every cache, no two caches share a preference, SSH needs both a key and a
- * username, and source-address is an IPv4 address. A comma would split the
- * address from its value in the batch, which the address check rules out.
+ * A cache save the lab would reject: the address is an `ip-address` or `fqdn` (no zone index, no
+ * dotted IPv6 tail) not used by another cache, port and preference are required on every cache,
+ * no two caches share a preference, SSH needs both a key and a username, and source-address is an
+ * IPv4 address. A comma would split the address from its value in the batch, which the address
+ * check rules out.
  */
 export function rpkiCacheProblem(
   fields: RpkiCacheFields,
@@ -113,33 +111,35 @@ export function rpkiCacheProblem(
   caps: Caps,
 ): RpkiProblem | null {
   const cache = normalizeCache(fields);
-  if (!cache.address) return { key: "addressRequired" };
-  if (!isRpkiCacheAddress(cache.address)) return { key: "addressInvalid" };
-  if (!original && servers.some((s) => s.address === cache.address)) {
-    return { key: "addressExists", name: cache.address };
+  if (!cache.address) return saveIssue("addressRequired");
+  if (!isIPAddressOrFqdn(cache.address)) return saveIssue("addressInvalid");
+  if (!original) {
+    const key = canonicalAddress(cache.address);
+    const taken = servers.find((s) => canonicalAddress(s.address) === key);
+    if (taken) return saveIssue("addressExists", { name: taken.address });
   }
-  if (!cache.port) return { key: "portRequired" };
+  if (!cache.port) return saveIssue("portRequired");
   const port = rangeProblem(caps, "port", cache.port);
   if (port) return port;
-  if (!cache.preference) return { key: "preferenceRequired" };
+  if (!cache.preference) return saveIssue("preferenceRequired");
   const preference = rangeProblem(caps, "preference", cache.preference);
   if (preference) return preference;
   const self = original?.address ?? cache.address;
-  const taken = servers.find((s) => s.address !== self && s.preference != null && Number(s.preference) === Number(cache.preference));
-  if (taken) return { key: "preferenceTaken", name: taken.address };
-  if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIpv4(cache.sourceAddress)) {
-    return { key: "sourceAddressInvalid" };
+  const taken = servers.find((s) => s.address !== self && s.preference != null && wholeText(s.preference) === cache.preference);
+  if (taken) return saveIssue("preferenceTaken", { name: taken.address });
+  if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIPv4Address(cache.sourceAddress)) {
+    return saveIssue("sourceAddressInvalid");
   }
   if (cache.sshEnabled) {
-    if (!cache.sshKey || !cache.sshUsername) return { key: "sshIncomplete" };
-    if (!/^[\x00-\x7f]{1,128}$/.test(cache.sshUsername)) return { key: "usernameInvalid" };
+    if (!cache.sshKey || !cache.sshUsername) return saveIssue("sshIncomplete");
+    if (!isAsciiText(cache.sshUsername, SSH_USERNAME_MAX)) return saveIssue("usernameInvalid");
   }
   return null;
 }
 
 export function rpkiTimerProblem(fields: RpkiTimerFields, caps: Caps): RpkiProblem | null {
   for (const key of RPKI_TIMER_KEYS) {
-    const problem = rangeProblem(caps, key, rpkiText(fields[key]));
+    const problem = rangeProblem(caps, key, wholeText(fields[key]));
     if (problem) return problem;
   }
   return null;
@@ -148,24 +148,6 @@ export function rpkiTimerProblem(fields: RpkiTimerFields, caps: Caps): RpkiProbl
 // ============================================================================
 // Emit
 // ============================================================================
-
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(
-  ops: RpkiBatchOperation[],
-  op: string,
-  name: string | null,
-  before: string,
-  after: string,
-): void {
-  if (after === before) return;
-  if (after) ops.push({ op: `set_${op}`, value: name === null ? after : `${name},${after}` });
-  else ops.push(name === null ? { op: `delete_${op}` } : { op: `delete_${op}`, value: name });
-}
-
-/** Leaf the lab requires on its parent: only replaced by a set; it goes with the parent delete. */
-function requiredLeaf(ops: RpkiBatchOperation[], op: string, name: string, before: string, after: string): void {
-  if (after && after !== before) ops.push({ op: `set_${op}`, value: `${name},${after}` });
-}
 
 /**
  * Ops that turn the loaded cache (null on create) into the edited one, in
@@ -182,16 +164,17 @@ export function rpkiCacheOps(
   const name = original ? before.address : cache.address;
   const ops: RpkiBatchOperation[] = [];
   if (!original) ops.push({ op: "set_cache", value: name });
-  requiredLeaf(ops, "cache_port", name, before.port, cache.port);
-  requiredLeaf(ops, "cache_preference", name, before.preference, cache.preference);
+  requiredLeaf(ops, "set_cache_port", before.port, cache.port, name);
+  requiredLeaf(ops, "set_cache_preference", before.preference, cache.preference, name);
   if (caps?.features.cache_source_address.supported) {
-    leaf(ops, "cache_source_address", name, before.sourceAddress, cache.sourceAddress);
+    leaf(ops, "set_cache_source_address", "delete_cache_source_address",
+      before.sourceAddress, cache.sourceAddress, name);
   }
   if (!cache.sshEnabled) {
     if (before.sshEnabled) ops.push({ op: "delete_cache_ssh", value: name });
   } else {
-    requiredLeaf(ops, "cache_ssh_key", name, before.sshKey, cache.sshKey);
-    requiredLeaf(ops, "cache_ssh_username", name, before.sshUsername, cache.sshUsername);
+    requiredLeaf(ops, "set_cache_ssh_key", before.sshKey, cache.sshKey, name);
+    requiredLeaf(ops, "set_cache_ssh_username", before.sshUsername, cache.sshUsername, name);
   }
   return ops;
 }
@@ -200,7 +183,7 @@ export function rpkiTimerOps(config: RpkiConfig, fields: RpkiTimerFields): RpkiB
   const before = rpkiTimerFields(config);
   const ops: RpkiBatchOperation[] = [];
   for (const key of RPKI_TIMER_KEYS) {
-    leaf(ops, key, null, before[key], rpkiText(fields[key]));
+    wholeLeaf(ops, `set_${key}`, `delete_${key}`, before[key], fields[key]);
   }
   return ops;
 }
@@ -209,3 +192,24 @@ export const rpkiDeleteOps = {
   cache: (address: string): RpkiBatchOperation[] => [{ op: "delete_cache", value: address }],
   all: (): RpkiBatchOperation[] => [{ op: "delete_rpki" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** One cache server, or the whole `protocols rpki` tree. */
+export type RpkiDeleteKind = "cache" | "all";
+
+/** What a page delete removes; `name` is the cache address, empty for the whole-tree delete. */
+export interface RpkiDeleteSubject {
+  kind: RpkiDeleteKind;
+  name: string;
+}
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function rpkiDeleteSubjectPresent(config: RpkiConfig, subject: RpkiDeleteSubject): boolean {
+  switch (subject.kind) {
+    case "cache": return config.cache_servers.some((server) => server.address === subject.name);
+    case "all": return config.configured;
+  }
+}

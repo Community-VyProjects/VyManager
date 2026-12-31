@@ -1,19 +1,36 @@
+import { throwIfFailed } from "../api-error";
 import { apiClient } from "./client";
 
 // ============================================================================
 // TypeScript Interfaces
 // ============================================================================
 
+/** A node that is only in one of the two configs, with all that is in it. */
+export interface ConfigNode {
+  /** The names down to it, each one whole (an address or a host name holds dots). Secrets come masked. */
+  path: string[];
+  value: unknown;
+}
+
+/** A node that is in both configs with another value: a leaf, or a block that a backup file holds twice (a list). */
+export interface ConfigModification {
+  path: string[];
+  old: unknown;
+  new: unknown;
+}
+
 export interface ConfigDiff {
   has_changes: boolean;
-  added: Record<string, unknown>;
-  removed: Record<string, unknown>;
-  modified: Record<string, unknown>;
+  added: ConfigNode[];
+  removed: ConfigNode[];
+  modified: ConfigModification[];
   summary: {
     added: number;
     removed: number;
     modified: number;
   };
+  /** Of the unsaved changes: some are left alone by a discard, those VyManager reaches the router through. */
+  discard_keeps?: boolean;
 }
 
 export interface SaveConfigResponse {
@@ -38,6 +55,11 @@ export interface CommitConfirmStatus {
   started_by_known?: boolean;
   /** Unsaved changes were already live when the timer was armed. */
   unsaved_before?: boolean;
+  /**
+   * Whether this user may confirm the pending one (its starter, or an administrator). Only
+   * the status route says: the banner stream sends one status to everyone and leaves it out.
+   */
+  can_confirm?: boolean | null;
 }
 
 // ============================================================================
@@ -53,24 +75,18 @@ class ConfigService {
   }
 
   /**
-   * Save the current configuration to disk
+   * Save the current configuration to disk. A refused save throws its error as an ApiError.
    */
   async saveConfig(): Promise<SaveConfigResponse> {
-    return apiClient.post<SaveConfigResponse>("/vyos/config/save");
+    return throwIfFailed(await apiClient.post<SaveConfigResponse>("/vyos/config/save"));
   }
 
   /**
-   * Discard all unsaved configuration changes by reverting to the last saved state
+   * Discard all unsaved configuration changes by reverting to the last saved state.
+   * A refused discard throws its error as an ApiError.
    */
   async discardConfig(): Promise<SaveConfigResponse> {
-    return apiClient.post<SaveConfigResponse>("/vyos/config/discard");
-  }
-
-  /**
-   * Force refresh the configuration cache
-   */
-  async refreshConfig(): Promise<{ success: boolean; message: string }> {
-    return apiClient.post("/vyos/config/refresh");
+    return throwIfFailed(await apiClient.post<SaveConfigResponse>("/vyos/config/discard"));
   }
 
   /**
@@ -82,9 +98,10 @@ class ConfigService {
 
   /**
    * Confirm an active commit-confirm, stopping the rollback timer. Does not save to disk.
+   * A refused confirm throws its error as an ApiError.
    */
   async confirmCommit(): Promise<SaveConfigResponse> {
-    return apiClient.post<SaveConfigResponse>("/vyos/config/commit-confirm/confirm");
+    return throwIfFailed(await apiClient.post<SaveConfigResponse>("/vyos/config/commit-confirm/confirm"));
   }
 }
 

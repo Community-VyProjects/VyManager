@@ -9,17 +9,52 @@ redistribute ipv4 nhrp exist only on VyOS 1.5; the subclass in
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from ..base import BaseFeatureMapper
+from vyos_builders.value_checks import bfd_profile_name, choice, interface_name, route_map_name, supported
+
+from ..base import VersionedNodeMapper
 
 BASE = ["protocols", "isis"]
+# The address families of ``redistribute`` and ``default-information originate`` (1.4 and 1.5).
+ADDRESS_FAMILIES: Tuple[str, ...] = ("ipv4", "ipv6")
+
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "hello_interval": {"min": 1, "max": 600},
+    "hello_multiplier": {"min": 2, "max": 100},
+    "interface_metric": {"min": 0, "max": 16777215},
+    "priority": {"min": 0, "max": 127},
+    "psnp_interval": {"min": 0, "max": 127},
+    # Router-level and interface ldp-sync.
+    "ldp_sync_holddown": {"min": 0, "max": 10000},
+    "lsp_gen_interval": {"min": 1, "max": 120},
+    "lsp_mtu": {"min": 128, "max": 4352},
+    # The 1.4 validator takes 1, but the generation interval must be lower and is at least 1.
+    "lsp_refresh_interval": {"min": 2, "max": 65235},
+    # The validator takes 1-65535, but both labs refuse a commit below 350.
+    "max_lsp_lifetime": {"min": 350, "max": 65535},
+    "spf_interval": {"min": 1, "max": 120},
+    # Milliseconds, every spf-delay-ietf timer.
+    "spf_delay": {"min": 0, "max": 60000},
+    # Global and local block labels.
+    "sr_label": {"min": 16, "max": 1048575},
+    "sr_max_label_depth": {"min": 1, "max": 16},
+    "sr_prefix_index": {"min": 0, "max": 65535},
+    "sr_prefix_absolute": {"min": 16, "max": 1048575},
+    # redistribute and default-information metric
+    "route_metric": {"min": 0, "max": 16777215},
+    "tiebreaker_index": {"min": 1, "max": 255},
+}
 
 
-class IsisMapper(BaseFeatureMapper):
+class IsisMapper(VersionedNodeMapper):
     """Mapper for the IS-IS paths both VyOS 1.4 and 1.5 have."""
 
     # ``redistribute <af> <protocol>`` both labs have.
     _REDIST_IPV4 = frozenset({"babel", "bgp", "connected", "kernel", "ospf", "rip", "static"})
     _REDIST_IPV6 = frozenset({"babel", "bgp", "connected", "kernel", "ospf6", "ripng", "static"})
+    # Level children of redistribute, default-information originate and the
+    # fast-reroute priority-limit, tiebreaker index and remote prefix-list nodes.
+    _ROUTE_LEVELS = ["level-1", "level-2"]
 
     # Version-only nodes, each with the path methods below it. The methods
     # live on the version subclass; the builder calls ``require_node`` before
@@ -62,23 +97,6 @@ class IsisMapper(BaseFeatureMapper):
     # Core
     # -----------------------------------------------------------------------
 
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only nodes this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
-
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_isis_config
 
@@ -91,16 +109,11 @@ class IsisMapper(BaseFeatureMapper):
         return self._REDIST_IPV6
 
     def _redistribute_protocols(self, af: str) -> FrozenSet[str]:
-        if af == "ipv4":
-            return self.redistribute_ipv4_protocols()
-        if af == "ipv6":
-            return self.redistribute_ipv6_protocols()
-        raise ValueError(f"unknown IS-IS redistribute address family {af}")
+        choice("redistribute address family", af, ADDRESS_FAMILIES)
+        return self.redistribute_ipv4_protocols() if af == "ipv4" else self.redistribute_ipv6_protocols()
 
     def _require_redistribute(self, af: str, protocol: str) -> None:
-        if protocol not in self._redistribute_protocols(af):
-            raise ValueError(
-                f"redistribute {protocol} is not supported on this device")
+        supported("redistribute", protocol, self._redistribute_protocols(af))
 
     def lfa_priority_limit_values(self) -> List[str]:
         """``fast-reroute lfa local priority-limit`` children."""
@@ -110,9 +123,24 @@ class IsisMapper(BaseFeatureMapper):
         """``fast-reroute lfa local tiebreaker`` children."""
         return ["downstream", "lowest-backup-metric", "node-protecting"]
 
-    def lsp_refresh_interval_range(self) -> Tuple[int, int]:
-        """``lsp-refresh-interval`` val_help bounds."""
-        return (1, 65235)
+    def level_values(self) -> List[str]:
+        """``level`` allowed values (both labs)."""
+        return ["level-1", "level-1-2", "level-2"]
+
+    def circuit_type_values(self) -> List[str]:
+        """``interface <if> circuit-type`` allowed values (both labs)."""
+        return ["level-1", "level-1-2", "level-2-only"]
+
+    def metric_style_values(self) -> List[str]:
+        """``metric-style`` allowed values (both labs)."""
+        return ["narrow", "transition", "wide"]
+
+    def topology_values(self) -> List[str]:
+        """``topology`` allowed values (both labs)."""
+        return ["ipv4-multicast", "ipv4-mgmt", "ipv6-unicast", "ipv6-multicast", "ipv6-mgmt", "ipv6-dstsrc"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def area_password_modes(self) -> List[str]:
         """``area-password`` children this device commits (one at a time)."""
@@ -128,30 +156,31 @@ class IsisMapper(BaseFeatureMapper):
         return ["plaintext-password"]
 
     def _require_domain_password_mode(self, mode: str) -> None:
-        if mode not in self.domain_password_modes():
-            raise ValueError(f"domain-password {mode} is not supported on this device")
+        supported("domain-password", mode, self.domain_password_modes())
+
+    def attached_bit_commits(self) -> bool:
+        """Whether this device commits ``set-attached-bit``; neither lab does.
+
+        Both templates have the leaf, but VyOS writes it to FRR as
+        ``set-attached-bit``, which FRR no longer has, so the commit fails.
+        """
+        return False
 
     def srv6_node_msd_types(self) -> List[str]:
         """``segment-routing srv6 node-msd`` children; none on 1.4."""
         return []
 
     def lsp_timer_defaults(self) -> Dict[str, int]:
-        """FRR defaults for the LSP timers (the same on both labs)."""
+        """FRR defaults for the LSP timers (the same on both labs).
+
+        Both labs refuse a commit with ``lsp-gen-interval >= lsp-refresh-interval``
+        or ``max-lsp-lifetime < lsp-refresh-interval + 300``, and count an unset
+        timer as its default.
+        """
         return {"lsp_gen_interval": 30, "lsp_refresh_interval": 900, "max_lsp_lifetime": 1200}
 
-    def lsp_timer_checks(self) -> bool:
-        """Whether verify cross-checks the LSP timers.
-
-        1.5 verify rejects ``lsp-gen-interval >= lsp-refresh-interval`` and
-        ``max-lsp-lifetime < lsp-refresh-interval + 300``, filling unset
-        timers with ``lsp_timer_defaults``. 1.4 verify has neither check.
-        """
-        return False
-
-    @staticmethod
-    def _require_choice(kind: str, value: str, allowed: List[str]) -> None:
-        if value not in allowed:
-            raise ValueError(f"{kind} {value} is not supported on this device")
+    def _route_level(self, level: str) -> str:
+        return choice("level", level, tuple(self._ROUTE_LEVELS))
 
     # -----------------------------------------------------------------------
     # Delete the entire IS-IS process
@@ -175,12 +204,14 @@ class IsisMapper(BaseFeatureMapper):
     # -----------------------------------------------------------------------
 
     def get_level_path(self, level: str) -> List[str]:
+        choice("level", level, tuple(self.level_values()))
         return BASE + ["level", level]
 
     def get_level_delete_path(self) -> List[str]:
         return BASE + ["level"]
 
     def get_metric_style_path(self, style: str) -> List[str]:
+        choice("metric-style", style, tuple(self.metric_style_values()))
         return BASE + ["metric-style", style]
 
     def get_metric_style_delete_path(self) -> List[str]:
@@ -208,6 +239,7 @@ class IsisMapper(BaseFeatureMapper):
         return BASE + ["log-adjacency-changes"]
 
     def get_topology_path(self, topology: str) -> List[str]:
+        choice("topology", topology, tuple(self.topology_values()))
         return BASE + ["topology", topology]
 
     def get_topology_delete_path(self) -> List[str]:
@@ -333,40 +365,41 @@ class IsisMapper(BaseFeatureMapper):
 
     def get_frr_lfa_priority_limit_name_path(self, priority: str) -> List[str]:
         """``priority-limit <priority>``; deleting its last level leaves this bare node."""
-        self._require_choice("priority-limit", priority, self.lfa_priority_limit_values())
+        choice("priority-limit", priority, tuple(self.lfa_priority_limit_values()))
         return BASE + ["fast-reroute", "lfa", "local", "priority-limit", priority]
 
     def get_frr_lfa_priority_limit_path(self, priority: str, level: str) -> List[str]:
-        return self.get_frr_lfa_priority_limit_name_path(priority) + [level]
+        return self.get_frr_lfa_priority_limit_name_path(priority) + [self._route_level(level)]
 
     def get_frr_lfa_tiebreaker_index_name_path(self, tb_type: str, index: str) -> List[str]:
         """``tiebreaker <type> index <n>``; a bare one still holds index n in verify."""
-        self._require_choice("tiebreaker", tb_type, self.lfa_tiebreaker_values())
+        choice("tiebreaker", tb_type, tuple(self.lfa_tiebreaker_values()))
         return BASE + ["fast-reroute", "lfa", "local", "tiebreaker", tb_type, "index", index]
 
     def get_frr_lfa_tiebreaker_index_path(
         self, tb_type: str, index: str, level: str
     ) -> List[str]:
-        return self.get_frr_lfa_tiebreaker_index_name_path(tb_type, index) + [level]
+        return self.get_frr_lfa_tiebreaker_index_name_path(tb_type, index) + [self._route_level(level)]
 
     def get_frr_lfa_remote_prefix_list_name_path(self, prefix_list: str) -> List[str]:
         """Bare ``remote prefix-list <name>``: FRR applies it on every level."""
         return BASE + ["fast-reroute", "lfa", "remote", "prefix-list", prefix_list]
 
     def get_frr_lfa_remote_prefix_list_path(self, prefix_list: str, level: str) -> List[str]:
-        return self.get_frr_lfa_remote_prefix_list_name_path(prefix_list) + [level]
+        return self.get_frr_lfa_remote_prefix_list_name_path(prefix_list) + [self._route_level(level)]
 
     # -----------------------------------------------------------------------
     # Interface
     # -----------------------------------------------------------------------
 
     def _interface(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface]
+        return BASE + ["interface", interface_name("interface", iface)]
 
     def get_interface_path(self, iface: str) -> List[str]:
         return self._interface(iface)
 
     def get_interface_circuit_type_path(self, iface: str, circuit_type: str) -> List[str]:
+        choice("circuit-type", circuit_type, tuple(self.circuit_type_values()))
         return self._interface(iface) + ["circuit-type", circuit_type]
 
     def get_interface_circuit_type_delete_path(self, iface: str) -> List[str]:
@@ -435,7 +468,7 @@ class IsisMapper(BaseFeatureMapper):
         return self._interface(iface) + ["bfd"]
 
     def get_interface_bfd_profile_path(self, iface: str, profile: str) -> List[str]:
-        return self._interface(iface) + ["bfd", "profile", profile]
+        return self._interface(iface) + ["bfd", "profile", bfd_profile_name("bfd profile", profile)]
 
     def get_interface_bfd_profile_delete_path(self, iface: str) -> List[str]:
         return self._interface(iface) + ["bfd", "profile"]
@@ -455,19 +488,17 @@ class IsisMapper(BaseFeatureMapper):
 
     # -----------------------------------------------------------------------
     # Redistribute IPv4 / IPv6
-    # Sets check the protocol allowlist. Deletes check only the address
-    # family, so a protocol this device no longer lists stays deletable.
+    # Sets and deletes check the protocol allowlist of the address family.
     # -----------------------------------------------------------------------
 
     def _redistribute_protocol(self, af: str, protocol: str) -> List[str]:
-        self._redistribute_protocols(af)
+        self._require_redistribute(af, protocol)
         return BASE + ["redistribute", af, protocol]
 
     def _redistribute(self, af: str, protocol: str, level: str) -> List[str]:
-        return self._redistribute_protocol(af, protocol) + [level]
+        return self._redistribute_protocol(af, protocol) + [self._route_level(level)]
 
     def get_redistribute_path(self, af: str, protocol: str, level: str) -> List[str]:
-        self._require_redistribute(af, protocol)
         return self._redistribute(af, protocol, level)
 
     def get_redistribute_delete_path(self, af: str, protocol: str, level: str) -> List[str]:
@@ -479,15 +510,13 @@ class IsisMapper(BaseFeatureMapper):
         return self._redistribute_protocol(af, protocol)
 
     def get_redistribute_metric_path(self, af: str, protocol: str, level: str, val: str) -> List[str]:
-        self._require_redistribute(af, protocol)
         return self._redistribute(af, protocol, level) + ["metric", val]
 
     def get_redistribute_metric_delete_path(self, af: str, protocol: str, level: str) -> List[str]:
         return self._redistribute(af, protocol, level) + ["metric"]
 
     def get_redistribute_route_map_path(self, af: str, protocol: str, level: str, route_map: str) -> List[str]:
-        self._require_redistribute(af, protocol)
-        return self._redistribute(af, protocol, level) + ["route-map", route_map]
+        return self._redistribute(af, protocol, level) + ["route-map", route_map_name("route-map", route_map)]
 
     def get_redistribute_route_map_delete_path(self, af: str, protocol: str, level: str) -> List[str]:
         return self._redistribute(af, protocol, level) + ["route-map"]
@@ -497,12 +526,11 @@ class IsisMapper(BaseFeatureMapper):
     # -----------------------------------------------------------------------
 
     def get_default_info_family_path(self, af: str) -> List[str]:
-        if af not in ("ipv4", "ipv6"):
-            raise ValueError(f"unknown IS-IS default-information address family {af}")
+        choice("default-information originate", af, ADDRESS_FAMILIES)
         return BASE + ["default-information", "originate", af]
 
     def get_default_info_path(self, af: str, level: str) -> List[str]:
-        return self.get_default_info_family_path(af) + [level]
+        return self.get_default_info_family_path(af) + [self._route_level(level)]
 
     def get_default_info_always_path(self, af: str, level: str) -> List[str]:
         return self.get_default_info_path(af, level) + ["always"]
@@ -514,7 +542,7 @@ class IsisMapper(BaseFeatureMapper):
         return self.get_default_info_path(af, level) + ["metric"]
 
     def get_default_info_route_map_path(self, af: str, level: str, route_map: str) -> List[str]:
-        return self.get_default_info_path(af, level) + ["route-map", route_map]
+        return self.get_default_info_path(af, level) + ["route-map", route_map_name("route-map", route_map)]
 
     def get_default_info_route_map_delete_path(self, af: str, level: str) -> List[str]:
         return self.get_default_info_path(af, level) + ["route-map"]

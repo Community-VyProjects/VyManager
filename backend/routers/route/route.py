@@ -15,17 +15,22 @@ from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import call_item_batch_op
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
+from rule_number_field import rule_number_field, rule_order_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.route import RouteBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.route.route import RouteMapper
+from vyos_mappers.route.route import RANGES, RouteMapper
+from vyos_mappers.rule_tree import reorder_moves
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/route", tags=["route"])
 
 PolicyType = Literal["route", "route6"]
+RuleNumberField = rule_number_field("rule number", RANGES["rule"])
+RuleOrderField = rule_order_field("rule number", RANGES["rule"])
 
 
 # ============================================================================
@@ -106,7 +111,7 @@ class SetActions(BaseModel):
 
 
 class PolicyRouteRule(BaseModel):
-    rule_number: int
+    rule_number: str
     description: Optional[str] = None
     disable: bool = False
     log: bool = False
@@ -140,7 +145,7 @@ class RouteBatchRequest(BaseModel):
     """One commit on one policy. Rule ops need rule_number; policy ops take none."""
     policy_type: PolicyType
     name: str = Field(..., min_length=1)
-    rule_number: Optional[int] = Field(None, ge=1, le=999999)
+    rule_number: Optional[RuleNumberField] = None
     operations: List[RouteBatchOperation]
 
     @field_validator("name")
@@ -155,14 +160,7 @@ class ReorderRequest(BaseModel):
     """New order of a policy's rules; each listed number takes the next sorted slot."""
     policy_type: PolicyType
     policy_name: str = Field(..., min_length=1)
-    rule_numbers: List[int] = Field(..., min_length=1)
-
-    @field_validator("rule_numbers")
-    @classmethod
-    def no_duplicates(cls, value: List[int]) -> List[int]:
-        if len(set(value)) != len(value):
-            raise ValueError("rule_numbers must not repeat")
-        return value
+    rule_numbers: RuleOrderField = Field(..., min_length=1)
 
 
 class VyOSResponse(BaseModel):
@@ -190,9 +188,7 @@ async def get_route_capabilities(request: Request):
         builder = RouteBatchBuilder(version=service.get_version())
         capabilities = builder.get_capabilities()
 
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
         return capabilities
     except HTTPException:
         raise
@@ -231,7 +227,6 @@ async def route_batch_configure(http_request: Request, body: RouteBatchRequest):
     try:
         service = get_session_vyos_service(http_request)
         builder = RouteBatchBuilder(version=service.get_version())
-        rule = str(body.rule_number) if body.rule_number else None
 
         try:
             for operation in body.operations:
@@ -240,10 +235,12 @@ async def route_batch_configure(http_request: Request, body: RouteBatchRequest):
                     operation.op,
                     body.policy_type,
                     operation.value,
-                    bound={"name": body.name, "rule": rule},
+                    bound={"name": body.name, "rule": body.rule_number},
                 )
         except ValueError as exc:
-            # The mapper raises ValueError for a node or value this VyOS version lacks.
+            # The mapper raises ValueError for a node or value this VyOS version lacks
+            # and for a value that is not an interface name, the builder for a
+            # description the lab does not take.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
@@ -278,18 +275,18 @@ async def reorder_rules(http_request: Request, body: ReorderRequest):
         trees = mapper.rule_trees(full_config or {}, body.policy_type, body.policy_name)
         if trees is None:
             raise HTTPException(status_code=404, detail=f"Policy {body.policy_name} not found")
-        if set(trees) != set(body.rule_numbers):
-            raise HTTPException(status_code=400, detail="rule_numbers must list every rule of the policy")
 
-        targets = sorted(body.rule_numbers)
-        moves = [(old, new) for old, new in zip(body.rule_numbers, targets) if old != new]
-        if not moves:
-            return VyOSResponse(success=True, data={"message": "Rules reordered"})
-
+        try:
+            moves = reorder_moves(trees, body.rule_numbers)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
         for old, _ in moves:
-            builder.delete_rule(body.policy_type, body.policy_name, str(old))
+            builder.delete_rule(body.policy_type, body.policy_name, old)
         for old, new in moves:
-            builder.restore_rule(body.policy_type, body.policy_name, str(new), trees[old])
+            builder.restore_rule(body.policy_type, body.policy_name, new, trees[old])
+
+        if builder.is_empty():
+            return VyOSResponse(success=True, data={"message": "Rules reordered"})
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

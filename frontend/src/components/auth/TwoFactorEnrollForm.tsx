@@ -3,12 +3,15 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { QRCodeSVG } from "qrcode.react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { totpSecretFromUri } from "@/lib/two-factor";
+import { answeredMessage } from "@/lib/api-error";
 
 export function TwoFactorEnrollForm({
   password: initialPassword,
@@ -18,6 +21,7 @@ export function TwoFactorEnrollForm({
   onDone: () => void | Promise<void>;
 }) {
   const t = useTranslations("twoFactor");
+  const tc = useTranslations("common");
   const [password, setPassword] = useState(initialPassword ?? "");
   const [code, setCode] = useState("");
   const [totpURI, setTotpURI] = useState("");
@@ -43,7 +47,7 @@ export function TwoFactorEnrollForm({
       setBackupCodes(result.data.backupCodes);
       setCode("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("enroll.startFailed"));
+      setError(answeredMessage(err, t("enroll.startFailed")));
     } finally {
       setBusy(false);
     }
@@ -61,7 +65,7 @@ export function TwoFactorEnrollForm({
       }
       await onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("enroll.invalidCode"));
+      setError(answeredMessage(err, t("challenge.verificationFailed")));
     } finally {
       setBusy(false);
     }
@@ -69,12 +73,12 @@ export function TwoFactorEnrollForm({
 
   return (
     <div className="space-y-4">
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <FormErrorLine message={error} />
       {!totpURI ? (
         <form onSubmit={start} className="space-y-2">
           {!initialPassword && (
             <>
-              <Label htmlFor="enroll-password">{t("enroll.password")}</Label>
+              <Label htmlFor="enroll-password">{tc("password")}</Label>
               <Input
                 id="enroll-password"
                 type="password"
@@ -106,15 +110,14 @@ export function TwoFactorEnrollForm({
             </ul>
           )}
           <form onSubmit={confirm} className="space-y-2">
-            <Label htmlFor="forced-enroll-code">{t("enroll.authenticatorCode")}</Label>
-            <Input
+            <NumberField
               id="forced-enroll-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
+              label={t("enroll.authenticatorCode")}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
-              required
+              onChange={setCode}
+              range={null}
               disabled={busy}
+              autoComplete="one-time-code"
             />
             <Button type="submit" className="w-full" disabled={busy || !code.trim()}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t("enroll.confirmContinue")}

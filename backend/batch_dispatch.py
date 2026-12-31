@@ -6,9 +6,11 @@ lived in each file and drifted; one helper is the only allowed dispatch.
 
 import inspect
 import re
-from typing import Any, Callable, Collection, FrozenSet, List, Mapping, Optional, Union
+from typing import Any, Callable, Collection, FrozenSet, List, Mapping, Optional, Sequence, Union
 
 from fastapi import HTTPException
+
+from vyos_builders.batch_values import extra_part_note
 
 # Plumbing every batch builder exposes. Underscore-prefixed names are also
 # rejected. If a builder defines _INTERNAL_BUILDER_METHODS, those names are
@@ -27,20 +29,41 @@ INTERNAL_BUILDER_METHODS: FrozenSet[str] = frozenset({
 })
 
 
+def internal_builder_methods(builder: Any) -> FrozenSet[str]:
+    """Names a builder (class or instance) exposes that are never batch ops."""
+    extra = getattr(builder, "_INTERNAL_BUILDER_METHODS", None)
+    return INTERNAL_BUILDER_METHODS | frozenset(extra) if extra else INTERNAL_BUILDER_METHODS
+
+
 def resolve_batch_method(builder: Any, op: str) -> Callable[..., Any]:
     """Return builder.op if it is a public callable, else HTTP 400."""
     if not isinstance(op, str) or not op or op.startswith("_"):
         raise HTTPException(status_code=400, detail=f"Invalid operation: {op}")
-    blocked = INTERNAL_BUILDER_METHODS
-    extra = getattr(builder, "_INTERNAL_BUILDER_METHODS", None)
-    if extra:
-        blocked = blocked | frozenset(extra)
-    if op in blocked:
+    if op in internal_builder_methods(builder):
         raise HTTPException(status_code=400, detail=f"Invalid operation: {op}")
     method = getattr(builder, op, None)
     if not callable(method):
         raise HTTPException(status_code=400, detail=f"Unknown operation: {op}")
     return method
+
+
+def call_with_parts(builder: Any, op: str, call: Callable[..., Any], parts: Sequence[str], separator: str) -> None:
+    """Run call with the parts split from a value; a refusal caused by an extra part says so.
+
+    The builder's text names the last value alone ("redistribute bgp,10 is not
+    supported"), so op and its value count go in front. A call with a defaulted
+    parameter counts its values itself (a packed VRF protocol op, a DHCP
+    catalog option), and its text stays as it is.
+    """
+    try:
+        call(*parts)
+    except ValueError as e:
+        if any(param.default is not inspect.Parameter.empty for param in inspect.signature(call).parameters.values()):
+            raise
+        note = extra_part_note(builder, call, parts, separator, e)
+        if note is None:
+            raise
+        raise ValueError(f"Operation {op} {note}: {e}") from e
 
 
 def call_comma_batch_op(
@@ -54,7 +77,8 @@ def call_comma_batch_op(
     """Resolve op and call it with value split on commas, else HTTP 400.
 
     The value is split into as many parts as the method has parameters, so a
-    comma inside the last argument is kept. A zero-arg op rejects a value:
+    comma inside the last argument is kept; when the builder then refuses the
+    value, the error names the op's value count. A zero-arg op rejects a value:
     calling it anyway drops the value and runs the wider op (delete_interfaces
     for a delete_interface that lost its name).
 
@@ -63,11 +87,18 @@ def call_comma_batch_op(
     environment variable). Every other part, and the whole value, must be set.
 
     name_pattern, when given, must match the whole first argument the method
-    receives (an object name), so a single-arg op cannot take "name,extra".
+    receives (an object name), so a single-arg op cannot take "name,extra". A
+    name it does not match is a ValueError, as a value the builder refuses.
+
+    Trailing parameters with a default (a packed VRF protocol op takes
+    ``(vrf_name, value=None)``) may be left out of the value; every parameter
+    without one must be given.
     """
     method = resolve_batch_method(builder, op)
-    params = list(inspect.signature(method).parameters)
+    parameters = inspect.signature(method).parameters
+    params = list(parameters)
     count = len(params)
+    required = sum(1 for param in parameters.values() if param.default is inspect.Parameter.empty)
     if count == 0:
         if value:
             raise HTTPException(status_code=400, detail=f"Operation {op} takes no value")
@@ -76,13 +107,20 @@ def call_comma_batch_op(
     if not value:
         raise HTTPException(status_code=400, detail=f"Operation {op} requires a value")
     parts = value.split(",", count - 1)
-    if len(parts) != count or not all(
+    if len(parts) < required or not all(
         part or name in may_be_empty for name, part in zip(params, parts)
     ):
-        raise HTTPException(status_code=400, detail=f"Operation {op} requires {count} values")
-    if name_pattern is not None and not name_pattern.fullmatch(parts[0]):
-        raise HTTPException(status_code=400, detail=f"Invalid name in operation '{op}'.")
-    method(*parts)
+        raise HTTPException(status_code=400, detail=f"Operation {op} requires {required} values")
+    if name_pattern is None:
+        call_with_parts(builder, op, method, parts, ",")
+        return
+
+    def named(*values: str) -> None:
+        if not name_pattern.fullmatch(values[0]):
+            raise ValueError(f"Invalid name in operation '{op}'.")
+        method(*values)
+
+    call_with_parts(builder, op, named, parts, ",")
 
 
 def call_item_batch_op(
@@ -99,7 +137,8 @@ def call_item_batch_op(
 
     The first parameter is the request's item_name (a name, or a rule number);
     the value fills the rest, split into as many parts as remain, so the
-    separator inside the last argument is kept. An item-only op rejects a
+    separator inside the last argument is kept; when the builder then refuses
+    the value, the error names the op's value count. An item-only op rejects a
     value: calling it anyway drops the value and runs the wider op
     (delete_interface for a delete that lost its leaf). A whitespace-only value
     or part counts as missing unless blank_is_missing is False, for a feature
@@ -134,5 +173,9 @@ def call_item_batch_op(
         parts = value.split(separator, count - 1)
         if len(parts) != count or not all(present(part) for part in parts):
             raise HTTPException(status_code=400, detail=f"Operation {op} requires {count} values")
-    values = iter(parts)
-    method(item_name, *(bound[name] if name in bound else next(values) for name in params[1:]))
+
+    def with_item(*texts: str) -> None:
+        values = iter(texts)
+        method(item_name, *(bound[name] if name in bound else next(values) for name in params[1:]))
+
+    call_with_parts(builder, op, with_item, parts, separator)

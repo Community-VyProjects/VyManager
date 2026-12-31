@@ -2,12 +2,15 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import { PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Table,
   TableBody,
@@ -16,8 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Plus, RefreshCw, Pencil, Trash2, Save, Loader2, Search, X, AlertCircle, Network, MapPin, Users } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Plus, RefreshCw, Pencil, Trash2, Save, Loader2, Search, X, Network, MapPin, Users } from "lucide-react";
 import {
   pim6Service,
   type Pim6Config,
@@ -26,22 +28,33 @@ import {
   type Pim6RangeKey,
   type Pim6RpAddress,
 } from "@/lib/api/pim6";
-import { pimProblemArgs, pimRange, pimText } from "@/lib/api/pim-save-ops";
+import { pimRange } from "@/lib/api/pim-save-ops";
 import {
   pim6GlobalDraft,
   pim6GlobalProblem,
   pim6RpTimerProblem,
   type Pim6GlobalDraft,
   type Pim6InterfaceDraft,
-  type Pim6Problem,
 } from "@/lib/api/pim6-save-ops";
-import { prefixListService } from "@/lib/api/prefix-list";
-import type { ApiError } from "@/lib/types/api";
 import { Pim6InterfaceModal } from "./Pim6InterfaceModal";
 import { Pim6RpAddressModal } from "./Pim6RpAddressModal";
-import { DeletePim6ItemModal, type Pim6DeleteKind } from "./DeletePim6ItemModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { text } from "@/lib/save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
+import { Loads } from "@/lib/overlapping-reads";
+import { usePim6ProblemText } from "./usePim6ProblemText";
+
+type Pim6DeleteKind = "interface" | "rpAddress" | "pim6";
+
+/** What a page delete was opened for; `clearsRpTimer` is the last RP address with a keep-alive timer. */
+interface Pim6DeleteTarget {
+  kind: Pim6DeleteKind;
+  name: string;
+  clearsRpTimer: boolean;
+}
 
 const DELETE_ACTIONS: Record<Pim6DeleteKind, (name: string, config: Pim6Config) => Promise<unknown>> = {
   interface: (name) => pim6Service.deleteInterface(name),
@@ -53,9 +66,13 @@ const DELETE_ACTIONS: Record<Pim6DeleteKind, (name: string, config: Pim6Config) 
 // Main Component
 // ============================================================================
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["prefixLists"] as const;
+
 export function Pim6Content() {
   const t = useTranslations("pim6");
   const tc = useTranslations("common");
+  const problemText = usePim6ProblemText();
   const { canWrite } = usePermissions();
   const hasWritePermission = canWrite(FeatureGroup.PIM6);
 
@@ -65,11 +82,11 @@ export function Pim6Content() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("general");
-
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
 
   // Interface search
   const [ifaceSearch, setIfaceSearch] = useState("");
@@ -82,7 +99,7 @@ export function Pim6Content() {
   const [rpModalOpen, setRpModalOpen] = useState(false);
   const [editingRp, setEditingRp] = useState<Pim6RpAddress | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: Pim6DeleteKind; name: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Pim6DeleteTarget | null>(null);
 
   // General tab inline edit
   const [generalEditing, setGeneralEditing] = useState(false);
@@ -100,52 +117,44 @@ export function Pim6Content() {
   // Load data
   // -------------------------------------------------------------------------
 
+  const [loads] = useState(() => new Loads());
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capsData] = await Promise.all([
-      pim6Service.getConfig(refresh),
-      pim6Service.getCapabilities(),
-    ]);
-    // Picker names come from a feature with its own permission. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const prefixLists = await prefixListService.getConfig()
-      .then((c) => c.ipv6_lists.map((pl) => pl.name))
-      .catch((err: unknown) => {
-        if ((err as ApiError).status !== 403) failed.push(t("errors.loadPrefixListsFailed"));
-        return [] as string[];
-      });
-    setConfig(configData);
-    setCapabilities(capsData);
-    setPrefixListNames(prefixLists);
-    setListErrors(failed);
-    setError(null);
-  }, [t]);
+    const overtaken = loads.begin();
+    try {
+      const [configData, capsData] = await Promise.all([
+        pim6Service.getConfig(refresh),
+        pim6Service.getCapabilities(),
+      ]);
+      const picks = await readPickLists(PICKS, pickListText);
+      if (overtaken()) return;
+      setConfig(configData);
+      setCapabilities(capsData);
+      setLists(picks.lists);
+      setListErrors(picks.errors);
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [pickListText, t, loads]);
 
   useEffect(() => {
-    fetchData(false)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
-      .finally(() => setLoading(false));
-  }, [fetchData, t]);
+    void fetchData(false);
+  }, [fetchData]);
 
   const retry = () => {
     setLoading(true);
-    fetchData(true)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
-      .finally(() => setLoading(false));
+    void fetchData(true);
   };
 
-  const reload = async () => {
+  const reload = () => {
     setRefreshing(true);
-    try {
-      await fetchData(true);
-    } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
-    } finally {
-      setRefreshing(false);
-    }
+    return fetchData(true);
   };
-
-  const problemText = (problem: Pim6Problem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 
   // -------------------------------------------------------------------------
   // General tab edit handlers
@@ -179,7 +188,7 @@ export function Pim6Content() {
       await reload();
       setGeneralEditing(false);
     } catch (err) {
-      setGeneralError((err as ApiError).message || t("content.saveFailed"));
+      setGeneralError(caughtMessage(err, t("content.saveFailed")));
     } finally {
       setGeneralSaving(false);
     }
@@ -191,7 +200,7 @@ export function Pim6Content() {
 
   const startEditRpTimer = () => {
     if (!config) return;
-    setRpKeepAliveTimer(pimText(config.rp?.keep_alive_timer));
+    setRpKeepAliveTimer(text(config.rp?.keep_alive_timer));
     setRpTimerEditing(true);
     setRpTimerError(null);
   };
@@ -210,7 +219,7 @@ export function Pim6Content() {
       await reload();
       setRpTimerEditing(false);
     } catch (err) {
-      setRpTimerError((err as ApiError).message || t("content.saveRpTimerFailed"));
+      setRpTimerError(caughtMessage(err, t("content.saveRpTimerFailed")));
     } finally {
       setRpTimerSaving(false);
     }
@@ -245,18 +254,34 @@ export function Pim6Content() {
   };
 
   const openDelete = (kind: Pim6DeleteKind, name: string) => {
-    setDeleteTarget({ kind, name });
-    setModalKey((k) => k + 1);
+    // The last RP address deletes the whole `rp` node, keep-alive timer included.
+    const clearsRpTimer = kind === "rpAddress" && config?.rp?.addresses.length === 1 && config.rp.keep_alive_timer != null;
+    setDeleteTarget({ kind, name, clearsRpTimer });
     setDeleteOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (!deleteTarget || !config) return;
-    await DELETE_ACTIONS[deleteTarget.kind](deleteTarget.name, config);
-    // The commit runs before the close, so a failed commit leaves the dialog open.
-    setDeleteOpen(false);
-    void reload();
-  };
+  const deleteAction = (target: Pim6DeleteTarget): PageConfirmAction => ({
+    title: t(`deleteModal.${target.kind}.title`),
+    description: (
+      <>
+        {target.clearsRpTimer ? t("deleteModal.rpAddress.descriptionLast") : t(`deleteModal.${target.kind}.description`)}
+        {target.kind !== "pim6" && (
+          <>
+            <br />
+            <span className="font-mono font-semibold">{target.name}</span>
+          </>
+        )}
+      </>
+    ),
+    confirmLabel: t(`deleteModal.${target.kind}.title`),
+    failedMessage: t(`deleteModal.${target.kind}.failed`),
+    destructive: true,
+    run: async () => {
+      if (!config) return;
+      await DELETE_ACTIONS[target.kind](target.name, config);
+    },
+    onSuccess: () => void reload(),
+  });
 
   // -------------------------------------------------------------------------
   // Derived data
@@ -272,52 +297,31 @@ export function Pim6Content() {
 
   const ifaceCount = config?.interfaces.length ?? 0;
   const mldJoinCount = (config?.interfaces ?? []).reduce((sum, i) => sum + (i.mld?.joins.length ?? 0), 0);
-  // The last RP address deletes the whole `rp` node, keep-alive timer included.
-  const lastRpWithTimer = (config?.rp?.addresses.length ?? 0) === 1 && config?.rp?.keep_alive_timer != null;
   const rpCount = config?.rp?.addresses.length ?? 0;
   const shown = generalEditing && draft ? draft : config ? pim6GlobalDraft(config) : null;
   const generalDisabled = !generalEditing || generalSaving;
-
-  const rangeText = (key: Pim6RangeKey) => {
-    const range = pimRange(capabilities, key);
-    return range ? `${range.min}-${range.max}` : tc("default");
-  };
 
   // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
 
   if (loading && !config) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PaneLoading />;
   }
 
   if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={retry}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PaneLoadFailed message={error} onRetry={retry} />;
   }
 
   const numberField = (id: string, label: string, field: keyof Pim6GlobalDraft, key: Pim6RangeKey) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        inputMode="numeric"
-        value={pimText(shown?.[field])}
-        onChange={(e) => patchDraft({ [field]: e.target.value } as Partial<Pim6GlobalDraft>)}
-        disabled={generalDisabled}
-        placeholder={rangeText(key)}
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={text(shown?.[field])}
+      onChange={(value) => patchDraft({ [field]: value } as Partial<Pim6GlobalDraft>)}
+      range={pimRange(capabilities, key)}
+      disabled={generalDisabled}
+    />
   );
 
   return (
@@ -327,14 +331,14 @@ export function Pim6Content() {
         {/* Header                                                           */}
         {/* ================================================================ */}
         <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
               <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
               <p className="text-sm text-muted-foreground mt-1">
                 {t("content.subtitle")}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
@@ -357,18 +361,10 @@ export function Pim6Content() {
             </div>
           </div>
 
-          {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              {error}
-            </div>
-          )}
-
-          {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {listErrors.map((message) => (
-                <p key={message}>{message}</p>
-              ))}
+          {(error || listErrors.length > 0) && (
+            <div className="mb-4 space-y-2">
+              <FormErrorLine message={error} />
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -457,12 +453,7 @@ export function Pim6Content() {
                   </div>
                 )}
 
-                {generalError && (
-                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-                    <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                    <span className="whitespace-pre-wrap">{generalError}</span>
-                  </div>
-                )}
+                <FormErrorLine message={generalError} />
 
                 {/* Timers */}
                 <Card>
@@ -489,6 +480,7 @@ export function Pim6Content() {
                       value={ifaceSearch}
                       onChange={(e) => setIfaceSearch(e.target.value)}
                       placeholder={t("content.searchInterfaces")}
+                      aria-label={t("content.searchInterfaces")}
                       className="pl-9"
                     />
                     {ifaceSearch && (
@@ -617,23 +609,24 @@ export function Pim6Content() {
                 <Card>
                   <CardContent className="p-5">
                     <div className="flex items-center justify-between">
-                      <div className="space-y-2 flex-1 max-w-xs">
-                        <Label htmlFor="pim6-rp-keep-alive">{t("content.rpKeepAliveTimer")}</Label>
-                        {rpTimerEditing ? (
-                          <Input
-                            id="pim6-rp-keep-alive"
-                            inputMode="numeric"
-                            value={rpKeepAliveTimer}
-                            onChange={(e) => setRpKeepAliveTimer(e.target.value)}
-                            disabled={rpTimerSaving}
-                            placeholder={rangeText("timer")}
-                          />
-                        ) : (
+                      {rpTimerEditing ? (
+                        <NumberField
+                          id="pim6-rp-keep-alive"
+                          label={t("content.rpKeepAliveTimer")}
+                          value={rpKeepAliveTimer}
+                          onChange={setRpKeepAliveTimer}
+                          range={pimRange(capabilities, "timer")}
+                          disabled={rpTimerSaving}
+                          className="space-y-2 flex-1 max-w-xs"
+                        />
+                      ) : (
+                        <div className="space-y-2 flex-1 max-w-xs">
+                          <p className="text-sm font-medium leading-none">{t("content.rpKeepAliveTimer")}</p>
                           <p className="text-sm font-mono">
                             {config?.rp?.keep_alive_timer != null ? t("content.seconds", { value: String(config.rp.keep_alive_timer) }) : tc("default")}
                           </p>
-                        )}
-                      </div>
+                        </div>
+                      )}
                       {hasWritePermission && (
                         <div className="flex items-center gap-2">
                           {rpTimerEditing ? (
@@ -656,9 +649,8 @@ export function Pim6Content() {
                       )}
                     </div>
                     {rpTimerError && (
-                      <div className="mt-3 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-                        <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                        <span className="whitespace-pre-wrap">{rpTimerError}</span>
+                      <div className="mt-3">
+                        <FormErrorLine message={rpTimerError} />
                       </div>
                     )}
                   </CardContent>
@@ -778,17 +770,13 @@ export function Pim6Content() {
         onSubmit={submitRp}
         existingRp={editingRp}
         configuredRps={config?.rp?.addresses ?? []}
-        prefixListNames={prefixListNames}
+        prefixListNames={lists.prefixLists.ipv6}
       />
 
-      <DeletePim6ItemModal
-        key={`delete-${modalKey}`}
+      <PageConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        itemType={deleteTarget?.kind ?? "interface"}
-        itemName={deleteTarget?.name ?? ""}
-        clearsRpTimer={deleteTarget?.kind === "rpAddress" && lastRpWithTimer}
-        onConfirm={confirmDelete}
+        action={deleteTarget && deleteAction(deleteTarget)}
       />
     </>
   );

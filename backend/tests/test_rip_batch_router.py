@@ -1,4 +1,4 @@
-"""RIP batch route: comma-split args, HTTP 400 on a missing value or a value on a zero-arg op.
+"""RIP batch route: comma-split args, HTTP 400 on a bad op or value.
 
 execute_batch runs through run_in_threadpool (locked in
 test_batch_off_event_loop.py). These tests drive the handler end to end with a
@@ -10,6 +10,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+
+from tests.kept_separator_detail import kept_separator_detail
 
 ROUTER = "routers.rip.rip"
 BASE = ["protocols", "rip"]
@@ -118,9 +120,20 @@ def test_batch_short_value_is_400(client, op, value, count):
     assert executed == []
 
 
+def test_batch_extra_part_names_the_value_count(client):
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "delete_redistribute_metric", "value": "bgp,10"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == kept_separator_detail(
+        "delete_redistribute_metric", 1, "redistribute bgp,10 is not supported on this device"
+    )
+    assert executed == []
+
+
 @pytest.mark.parametrize("op, detail", [
     ("no_such_op", "Unknown operation: no_such_op"),
-    ("_mapper", "Invalid operation: _mapper"),
+    ("m", "Unknown operation: m"),
+    ("_private", "Invalid operation: _private"),
     ("get_capabilities", "Invalid operation: get_capabilities"),
 ])
 def test_batch_unknown_op_is_400(client, op, detail):
@@ -140,6 +153,39 @@ def test_batch_redistribute_nhrp_on_1_4_is_400(client):
     ])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "redistribute nhrp is not supported on this device"
+    assert executed == []
+
+
+@pytest.mark.parametrize("op, value, detail", [
+    ("set_default_distance", "256", "distance must be a number from 1 to 255"),
+    ("set_default_metric", "17", "metric must be a number from 1 to 16"),
+    ("set_redistribute_metric", "bgp,0", "metric must be a number from 1 to 16"),
+    ("set_timers_update", "4", "timer must be a number from 5 to 2147483647"),
+    ("set_timers_timeout", "2147483648", "timer must be a number from 5 to 2147483647"),
+    ("set_timers_garbage_collection", "1e3", "timer must be a number from 5 to 2147483647"),
+    ("set_version", "3", "version must be one of: 1, 2"),
+    ("set_interface_send_version", "eth0,3", "version must be one of: 1, 2"),
+    ("set_interface_receive_version", "eth0,0", "version must be one of: 1, 2"),
+    ("set_network_distance_value", "10.2.0.0/16,0", "distance must be a number from 1 to 255"),
+    ("set_network_distance_value", "10.2.0.1/16,50", "prefix must be an IPv4 prefix with no host bits set"),
+    ("set_network_distance_access_list", "10.2.0.0/16,ACL", "access-list must be a number from 0 to 4294967295"),
+    ("set_network", "10.0.0.1/8", "prefix must be an IPv4 prefix with no host bits set"),
+    ("delete_route", "2001:db8::/32", "prefix must be an IPv4 prefix with no host bits set"),
+    ("set_neighbor", "192.0.2.0/24", "neighbor must be an IPv4 address"),
+    ("set_route_map", ".bad", "route_map name must start with a letter, digit, hyphen or underscore and contain only "
+     "letters, digits, hyphen, underscore, dot and plus"),
+    ("set_distribute_list_access_list_in", "ACL", "access-list must be a number from 0 to 4294967295"),
+    ("set_distribute_list_interface_prefix_list_out", "eth0,PL.1",
+     "prefix-list name may only contain letters, digits, hyphen and underscore"),
+    ("set_interface_authentication_md5_key", "eth0,256,K1", "md5_key_id must be a number from 1 to 255"),
+    ("delete_interface_authentication_md5", "eth0,0", "md5_key_id must be a number from 1 to 255"),
+    ("set_interface_authentication_plaintext", "eth0,12345678901234567", "password must be at most 16 bytes"),
+])
+def test_batch_value_the_lab_refuses_is_400(client, op, value, detail):
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "set_network", "value": "10.0.0.0/8"}, {"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
     assert executed == []
 
 
@@ -215,3 +261,16 @@ def test_routes_check_the_rip_permission(monkeypatch, method, path, kind):
     resp = getattr(TestClient(app), method)(path, **kwargs)
     assert resp.status_code == 403, resp.text
     assert seen == [(kind, FeatureGroup.RIP)]
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_interface", "value": "eth 0"},
+    {"op": "delete_interface", "value": "eth'0"},
+])
+def test_bad_interface_name_is_400(client, operation):
+    """The mapper refuses a name that cannot be one CLI word; nothing commits."""
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "set_network", "value": "10.0.0.0/8"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert executed == []

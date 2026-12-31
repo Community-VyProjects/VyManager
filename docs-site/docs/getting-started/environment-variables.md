@@ -22,7 +22,7 @@ In the Docker Compose deployment, both the backend and frontend containers read 
 |---|---|---|---|
 | `FRONTEND_URL` | yes | `http://localhost:3000` | CORS allowed origin. Exactly one URL. |
 | `FRONTEND_INTERNAL_URL` | no | `http://frontend:3000` | URL the backend uses to call the frontend's internal API (user creation via Better Auth). Only change it when backend and frontend run outside Docker on separate hosts. |
-| `SSH_ENCRYPTION_KEY` | yes | none | AES-256-GCM key that encrypts stored SSH private keys and configuration backups at rest. Must be exactly 64 hex characters (32 bytes). Operations that touch SSH keys or encrypted backups fail if it is missing or the wrong length. |
+| `SSH_ENCRYPTION_KEY` | yes | none | AES-256-GCM key that encrypts stored SSH private keys and staged config changes at rest. Must be exactly 64 hex characters (32 bytes). Operations that touch SSH keys or staged changes fail if it is missing or the wrong length. Staged changes sealed under another key cannot be read and can only be discarded. |
 | `SESSION_INACTIVITY_TIMEOUT` | no | `30` | Minutes of inactivity before a session is removed. Applies to both VyOS instance sessions and authentication sessions; hitting it logs the user out. |
 | `SESSION_CLEANUP_INTERVAL` | no | `5` | Minutes between runs of the background session cleanup task. |
 | `VYMANAGER_VERSION` | no | `dev` | Version string reported by the API and used by the update checker. Baked into the official images at build time; do not set it yourself. |
@@ -34,6 +34,7 @@ In the Docker Compose deployment, both the backend and frontend containers read 
 | `VYMANAGER_APPLIANCE_PORT` | no | `443` | VyOS API port. |
 | `VYMANAGER_APPLIANCE_PROTOCOL` | no | `https` | `http` or `https`. |
 | `VYMANAGER_APPLIANCE_VERIFY_SSL` | no | false | Verify the router TLS certificate. |
+| `VYMANAGER_APPLIANCE_SSH_KEY_FILE` | no | none | Appliance mode only. File with the SSH private key `install-vyos.sh` made for the `vymanager` login user. A start that finds the file stores the key encrypted on the seeded instance and deletes the file. The file stays only while the seeded instance cannot be read or written. |
 | `GITHUB_BUG_REPORT_CLIENT_ID` | no | `Ov23lignyrCHrXxi5tg7` | GitHub OAuth app (device flow) used by the in-app bug reporter. The default is the public VyManager OAuth app; only forks need to change it. |
 | `GITHUB_BUG_REPORT_REPO` | no | `Community-VyProjects/VyManager` | Repository (`owner/repo`) that in-app bug reports are filed against. |
 | `GITHUB_BUG_REPORT_SCOPE` | no | `public_repo` | OAuth scope requested for bug reports. Use `repo` only if the target repository is private. |
@@ -53,7 +54,3 @@ In the Docker Compose deployment, both the backend and frontend containers read 
 | `ALLOW_ONBOARDING_FAIL_OPEN` | no | `false` | When `true`, sign-up is allowed even if the frontend cannot reach the backend to check whether onboarding is complete. Leave it off: fail-open means anyone can register while the backend is down. |
 | `TRUSTED_PROXY_HOPS` | no | `0` | How many proxies append `X-Forwarded-For`, including the one that connects to the app. `0` uses the TCP peer and ignores forwarded headers. The host nginx and Caddy examples are `1`. A CDN in front of that proxy is `2`. Values above 8 are treated as unset. |
 | `TRUSTED_PROXY_IPS` | no | loopback only | Extra proxy peers, comma-separated. Each entry is an exact address or an IPv4 CIDR. Junk and `0.0.0.0/0` are ignored. Forwarded hops are used only when the TCP peer is loopback or listed here. Do not list the Docker gateway while port 3000 is published. |
-
-## Legacy
-
-`backend/config_loader.py` still contains a loader for `VYOS_NAME`, `VYOS_HOSTNAME`, `VYOS_APIKEY`, `VYOS_VERSION` and related `VYOS_*` variables from the old single-instance architecture. It is not imported anywhere; VyOS instances are managed in the database through the web UI. Do not set these variables.

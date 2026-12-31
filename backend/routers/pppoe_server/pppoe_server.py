@@ -14,7 +14,7 @@ from session_vyos_service import get_session_vyos_service
 from vyos_builders.pppoe_server import PPPoEServerBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.pppoe_server import PPPoEServerMapper
-from fastapi_permissions import require_read_permission, require_write_permission
+from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from org_scope import request_scoped_conn
 from starlette.concurrency import run_in_threadpool
@@ -272,13 +272,6 @@ DEFAULT_PPPoE_SESSION_LABELS: List[Dict[str, Any]] = [
 ]
 
 
-def _require_instance(request: Request) -> str:
-    instance = getattr(request.state, "instance", None)
-    if not instance:
-        raise HTTPException(status_code=404, detail="No active instance")
-    return instance["id"]
-
-
 def _row_to_label_response(row) -> PPPoESessionLabelDefinitionResponse:
     rules = row["rules"]
     if isinstance(rules, str):
@@ -345,7 +338,7 @@ async def get_pppoe_session_labels(request: Request):
     this instance is seeded with the shipped traffic-skew default once.
     """
     await require_read_permission(request, FeatureGroup.PPPOE)
-    instance_id = _require_instance(request)
+    instance_id = require_instance(request)["id"]
     try:
         async with request_scoped_conn(request) as conn:
             await _seed_default_labels(conn, instance_id)
@@ -425,7 +418,7 @@ async def save_pppoe_session_labels(request: Request, body: List[PPPoESessionLab
     an operator can delete the shipped traffic-skew entry.
     """
     await require_write_permission(request, FeatureGroup.PPPOE)
-    instance_id = _require_instance(request)
+    instance_id = require_instance(request)["id"]
     labels = _checked_labels(body)
     try:
 
@@ -499,7 +492,7 @@ async def get_pppoe_config(http_request: Request, refresh: bool = False):
 @router.get("/sessions", response_model=PPPoESessionsResponse)
 async def get_pppoe_sessions(
     http_request: Request,
-    limit: int = Query(default=500, ge=1, le=1000),
+    limit: Optional[int] = Query(default=None, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
     search: str = Query(default="", max_length=200),
     min_rx_bytes: Optional[int] = Query(default=None, ge=0),
@@ -526,7 +519,7 @@ async def get_pppoe_sessions(
     try:
         service = get_session_vyos_service(http_request)
         try:
-            sessions = await load_pppoe_sessions(service)
+            sessions = await load_pppoe_sessions(service, _mapper(service.get_version()))
         except PPPoESessionsUnavailable as exc:
             raise HTTPException(status_code=502, detail=exc.detail) from exc
 
@@ -562,7 +555,8 @@ async def get_pppoe_sessions(
             reverse=direction == "desc",
         )
         total = len(sessions)
-        page = sessions[offset:offset + limit]
+        # No limit returns every session from this one device read.
+        page = sessions[offset:] if limit is None else sessions[offset:offset + limit]
         return PPPoESessionsResponse(
             sessions=page,
             total=total,
@@ -578,25 +572,26 @@ async def get_pppoe_sessions(
 # Endpoint 4: Reset a user session
 # ========================================================================
 
-@router.post("/sessions/{username}/reset", response_model=VyOSResponse)
+@router.post("/sessions/{username:path}/reset", response_model=VyOSResponse)
 async def reset_pppoe_session(http_request: Request, username: str):
     """Terminate all active PPPoE sessions belonging to a username."""
     await require_write_permission(http_request, FeatureGroup.PPPOE)
-    username = username.strip()
-    if not username or username in {".", ".."} or any(char in username for char in "\r\n"):
-        raise HTTPException(status_code=400, detail="Invalid PPPoE username")
-
     try:
         service = get_session_vyos_service(http_request)
-        response = await run_in_threadpool(
-            service.device.reset,
-            path=_mapper(service.get_version()).session_reset_path(username),
-        )
+        try:
+            path = _mapper(service.get_version()).session_reset_path(username)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        response = await run_in_threadpool(service.device.reset, path=path)
         if response.status != 200:
             return VyOSResponse(
                 success=False,
-                error=response.error or f"Failed to reset PPPoE sessions for {username}",
+                error=response.error or None,
             )
+        # A reset that ran prints a blank line; anything else is why it did not.
+        output = str(response.result or "").strip()
+        if output:
+            return VyOSResponse(success=False, error=output)
         return VyOSResponse(
             success=True,
             data={"message": f"PPPoE sessions reset for {username}"},
@@ -604,7 +599,7 @@ async def reset_pppoe_session(http_request: Request, username: str):
     except HTTPException:
         raise
     except Exception:
-        logger.exception("Unhandled error resetting PPPoE sessions for %s", username)
+        logger.exception("Unhandled error resetting PPPoE sessions for %r", username)
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -626,7 +621,8 @@ async def pppoe_batch_configure(http_request: Request, body: PPPoEBatchRequest):
             for operation in body.operations:
                 call_item_batch_op(builder, operation.op, body.item_name, operation.value)
         except ValueError as exc:
-            # The mapper raises ValueError for a leaf this VyOS version lacks.
+            # The mapper raises ValueError for a leaf this VyOS version lacks
+            # and for a value that is not an interface name.
             raise HTTPException(status_code=400, detail=str(exc))
 
         if builder.is_empty():

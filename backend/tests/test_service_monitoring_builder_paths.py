@@ -217,7 +217,7 @@ V15_ONLY = [
 )
 def test_frr_collector_values_come_from_the_lab_list(op, value):
     """A collector or bgp option outside the lab's child nodes is a ValueError (400), not a path."""
-    with pytest.raises(ValueError, match="Unknown frr-exporter"):
+    with pytest.raises(ValueError, match="^frr-exporter (collector|bgp option|peer-description) must be one of: "):
         _run("1.5", op, (value,))
 
 
@@ -263,7 +263,7 @@ def test_factory_returns_the_shared_class_on_1_4_only():
 
 
 def test_v15_paths_are_not_on_the_shared_class():
-    for method in ServiceMonitoringMapper._VERSIONED_NODES.values():
+    for method in (m for methods in ServiceMonitoringMapper._VERSIONED_NODES.values() for m in methods):
         assert not hasattr(ServiceMonitoringMapper, method)
         assert callable(getattr(ServiceMonitoringMapperV1_5, method))
 
@@ -319,3 +319,40 @@ def test_shared_lists_match_the_lab():
     assert caps["zabbix_agent"]["log_debug_levels"] == [
         "basic", "critical", "error", "warning", "debug", "extended-debug",
     ]
+
+
+def test_ranges_match_the_lab_validators():
+    old = ServiceMonitoringBatchBuilder("1.4").m.ranges()
+    assert old == {
+        "telegraf_influxdb_port": {"min": 1, "max": 65535},
+        "telegraf_loki_port": {"min": 1, "max": 65535},
+        "telegraf_prometheus_client_port": {"min": 1, "max": 65535},
+        "zabbix_port": {"min": 1, "max": 65535},
+        "zabbix_server_active_port": {"min": 1, "max": 65535},
+        "zabbix_timeout": {"min": 1, "max": 30},
+        "zabbix_buffer_flush_interval": {"min": 1, "max": 3600},
+        "zabbix_buffer_size": {"min": 2, "max": 65535},
+        "zabbix_log_size": {"min": 0, "max": 1024},
+    }
+    # The 1.5-only leaves.
+    assert ServiceMonitoringBatchBuilder("1.5").m.ranges() == {
+        **old,
+        "node_exporter_port": {"min": 1, "max": 65535},
+        "frr_exporter_port": {"min": 1, "max": 65535},
+        "frr_exporter_ospf_instance": {"min": 1, "max": 65535},
+        "blackbox_exporter_port": {"min": 1, "max": 65535},
+        "blackbox_module_timeout": {"min": 1, "max": 60},
+        "network_event_queue_size": {"min": 1, "max": 2147483647},
+    }
+
+
+def test_capabilities_serve_the_mapper_ranges_once(monkeypatch):
+    for version in ("1.4", "1.5"):
+        builder = ServiceMonitoringBatchBuilder(version)
+        monkeypatch.setattr(type(builder.m), "ranges", lambda self: {"zabbix_port": {"min": 7, "max": 9}})
+        caps = builder.get_capabilities()
+        assert caps["ranges"] == {"zabbix_port": {"min": 7, "max": 9}}
+        zabbix = caps["features"]["zabbix_agent"]
+        assert zabbix["defaults"] == {"timeout": 3, "buffer_flush_interval": 5, "buffer_size": 100}
+        assert "limits" not in zabbix and "timeout" not in zabbix
+        assert "queue_size" not in caps["features"]["network_event"]

@@ -188,7 +188,7 @@ def test_value_on_zero_arg_op_is_400(client, operation):
     ({"op": "set_interface_mld_join_source", "value": "eth0,ff0e::1:3,192.0.2.1"}, "IPv6"),
     ({"op": "set_interface_mld_join", "value": "eth0,2001:db8::1"}, "multicast address"),
     ({"op": "set_rp_address_prefix_list6", "value": "2001:db8::50,PL.1"}, "prefix-list6 name"),
-    ({"op": "set_interface", "value": "foo0"}, "interface name is not valid"),
+    ({"op": "set_interface", "value": "eth 0"}, "interface must be an interface name"),
 ])
 def test_out_of_range_value_is_400(client, operation, needle):
     test_client, service = client
@@ -222,7 +222,7 @@ def test_failed_commit_returns_success_false(monkeypatch):
 
 
 def test_capabilities_route_serves_builder_ranges(client):
-    from vyos_builders.pim6.pim6_batch_builder import RANGES
+    from vyos_mappers.pim6.pim6 import RANGES
 
     test_client, _service = client
     resp = test_client.get("/vyos/pim6/capabilities")
@@ -285,3 +285,12 @@ def test_routes_check_the_pim6_permission(monkeypatch, method, path, kind):
     resp = getattr(TestClient(app), method)(path, **kwargs)
     assert resp.status_code == 403, resp.text
     assert seen == [(kind, FeatureGroup.PIM6)]
+
+
+@pytest.mark.parametrize("op", ["set_interface", "delete_interface"])
+def test_bad_interface_name_is_400_with_the_exact_detail(client, op):
+    test_client, service = client
+    resp = _post(test_client, [{"op": op, "value": "eth 0"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert service.executed == []

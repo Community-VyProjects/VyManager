@@ -1,0 +1,176 @@
+import type { BatchOperation, ConfigSyncConfig, ConfigSyncRanges } from "./config-sync";
+import { wholeText } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { leaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, wholeLeaf } from "../save-ops";
+
+/**
+ * The modal's raw field values. `key` "" keeps the stored key; the response
+ * never returns it. `sections` maps a section to the children that narrow it;
+ * an empty list syncs the whole section.
+ */
+export interface ConfigSyncDraft {
+  mode: string;
+  address: string;
+  key: string;
+  port: string;
+  timeout: string;
+  sections: Record<string, string[]>;
+}
+
+export function draftFromConfig(config: ConfigSyncConfig): ConfigSyncDraft {
+  return {
+    mode: config.mode ?? "",
+    address: config.secondary.address ?? "",
+    key: "",
+    port: text(config.secondary.port),
+    timeout: text(config.secondary.timeout),
+    sections: Object.fromEntries(
+      Object.entries(config.sections).map(([name, children]) => [name, [...children]]),
+    ),
+  };
+}
+
+/**
+ * The sections after ticking or unticking a whole section, or "all" of a
+ * section with children: on syncs every child.
+ */
+export function withWholeSection(
+  sections: Record<string, string[]>,
+  name: string,
+  on: boolean,
+): Record<string, string[]> {
+  const next = { ...sections };
+  if (on) next[name] = [];
+  else delete next[name];
+  return next;
+}
+
+/**
+ * The sections after ticking or unticking one child. A child narrows its
+ * section (ticking one while the section syncs all of it leaves only that
+ * child); unticking the last child stops syncing the section.
+ */
+export function withSectionChild(
+  sections: Record<string, string[]>,
+  name: string,
+  child: string,
+  on: boolean,
+): Record<string, string[]> {
+  const next = { ...sections };
+  const children = (next[name] ?? []).filter((c) => c !== child);
+  if (on) next[name] = [...children, child];
+  else if (children.length > 0) next[name] = children;
+  else delete next[name];
+  return next;
+}
+
+/** The one normalizer the save check and the emit both read. */
+export function normalizeDraft(draft: ConfigSyncDraft): ConfigSyncDraft {
+  return {
+    mode: text(draft.mode),
+    address: text(draft.address),
+    key: secretText(draft.key),
+    port: wholeText(draft.port),
+    timeout: wholeText(draft.timeout),
+    sections: Object.fromEntries(
+      Object.entries(draft.sections).map(([name, children]) => [name, [...new Set(children)].sort()]),
+    ),
+  };
+}
+
+export type ConfigSyncProblem = SaveIssue<
+  | "modeRequired"
+  | "addressRequired"
+  | "keyRequired"
+  | SecretMaskProblem
+  | "portRange"
+  | "timeoutRange"
+  | "sectionRequired"
+>;
+
+/**
+ * Blocks a save the lab would reject: mode, secondary address and key are
+ * mandatory, and a service with no section is refused when it is created.
+ * A typed key equal to the mask is refused because the emit skips the mask.
+ */
+export function configSyncProblem(
+  original: ConfigSyncConfig,
+  draft: ConfigSyncDraft,
+  ranges: ConfigSyncRanges,
+): ConfigSyncProblem | null {
+  const updated = normalizeDraft(draft);
+  if (!updated.mode) return saveIssue("modeRequired");
+  if (!updated.address) return saveIssue("addressRequired");
+  const mask = secretMaskProblem(null, updated.key);
+  if (mask) return saveIssue(mask);
+  if (!updated.key && original.secondary.key === null) return saveIssue("keyRequired");
+  const outside = rangeIssue("portRange", updated.port, ranges.port)
+    ?? rangeIssue("timeoutRange", updated.timeout, ranges.timeout);
+  if (outside) return outside;
+  if (Object.keys(updated.sections).length === 0) return saveIssue("sectionRequired");
+  return null;
+}
+
+/** `system login` is the 1.5-only node with its own ops; every other child goes through section_sub. */
+function childOp(action: "set" | "delete", section: string, child: string): BatchOperation {
+  if (section === "system" && child === "login") {
+    return { op: action === "set" ? "set_section_system_login" : "delete_section_system_login" };
+  }
+  return { op: action === "set" ? "set_section_sub" : "delete_section_sub", value: `${section},${child}` };
+}
+
+/**
+ * The ops that turn `original` into `draft`, in one batch. A typed key is set;
+ * a blank key or the mask keeps the stored one. A section the user removed is
+ * deleted with its children. Dropping every child of a kept section leaves the
+ * bare section node, which syncs all of it.
+ */
+export function configSyncOps(original: ConfigSyncConfig, draft: ConfigSyncDraft): BatchOperation[] {
+  const updated = normalizeDraft(draft);
+  const ops: BatchOperation[] = [];
+
+  leaf(ops, "set_mode", "delete_mode", original.mode, updated.mode);
+  leaf(ops, "set_secondary_address", "delete_secondary_address", original.secondary.address, updated.address);
+  requiredSecretLeaf(ops, "set_secondary_key", updated.key);
+  wholeLeaf(
+    ops,
+    "set_secondary_port",
+    "delete_secondary_port",
+    original.secondary.port,
+    updated.port,
+  );
+  wholeLeaf(
+    ops,
+    "set_secondary_timeout",
+    "delete_secondary_timeout",
+    original.secondary.timeout,
+    updated.timeout,
+  );
+
+  const names = [...new Set([...Object.keys(original.sections), ...Object.keys(updated.sections)])].sort();
+  for (const name of names) {
+    const stored = original.sections[name];
+    const wanted = updated.sections[name];
+    if (wanted === undefined) {
+      ops.push({ op: "delete_section", value: name });
+      continue;
+    }
+    if (stored === undefined) {
+      if (wanted.length === 0) ops.push({ op: "set_section", value: name });
+      for (const child of wanted) ops.push(childOp("set", name, child));
+      continue;
+    }
+    for (const child of stored) {
+      if (!wanted.includes(child)) ops.push(childOp("delete", name, child));
+    }
+    for (const child of wanted) {
+      if (!stored.includes(child)) ops.push(childOp("set", name, child));
+    }
+  }
+  return ops;
+}
+
+/** `delete service config-sync`. */
+export function configSyncDeleteOps(): BatchOperation[] {
+  return [{ op: "delete_config_sync" }];
+}

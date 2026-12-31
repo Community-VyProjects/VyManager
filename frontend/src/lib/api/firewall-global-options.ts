@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { globalOptionsSaveOps, type GlobalOptionsDraft } from "./firewall-global-options-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ==================== Type Definitions ====================
 
@@ -82,13 +83,16 @@ interface ValueFeature extends FeatureFlag {
   values: string[];
 }
 
-interface RangeFeature extends FeatureFlag {
-  min: number;
-  max: number;
-}
+export type FirewallGlobalOptionsRangeKey = "resolver_interval";
+
+/** The leaves only 1.5 has. */
+export type FirewallGlobalOptionsV15RangeKey = "timeout";
+
+export type FirewallGlobalOptionsRanges = Record<FirewallGlobalOptionsRangeKey, NumberRange> & Partial<Record<FirewallGlobalOptionsV15RangeKey, NumberRange>>;
 
 export interface FirewallGlobalOptionsCapabilities {
   version: string;
+  ranges: FirewallGlobalOptionsRanges;
   features: {
     all_ping: ValueFeature;
     broadcast_ping: ValueFeature;
@@ -104,12 +108,12 @@ export interface FirewallGlobalOptionsCapabilities {
     syn_cookies: ValueFeature;
     twa_hazards_protection: ValueFeature;
     resolver_cache: FeatureFlag;
-    resolver_interval: RangeFeature;
+    resolver_interval: FeatureFlag;
     state_policy: FeatureFlag & { actions: string[]; log_levels: string[] };
     state_policy_offload: FeatureFlag;
     bridged_traffic: FeatureFlag & { ethernet_types: string[] };
     geoip: FeatureFlag & { providers: string[] };
-    timeouts: RangeFeature;
+    timeouts: FeatureFlag;
   };
   instance_name?: string;
   instance_id?: string;
@@ -148,11 +152,7 @@ class FirewallGlobalOptionsService {
   async batchConfigure(operations: GlobalOptionsBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/firewall/global-options/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Save the edited options: only the leaves the draft changed are sent. */

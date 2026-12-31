@@ -10,15 +10,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ArrowDownToLine, Loader2 } from "lucide-react";
 import { inputService, type InputInterface, type InputCapabilities } from "@/lib/api/input";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { descriptionIssue } from "@/lib/validators/description";
+import { firstFreeName } from "@/lib/free-name";
 
 interface InputModalProps {
   open: boolean;
@@ -44,21 +46,11 @@ export function InputModal({
   const [redirect, setRedirect] = useState("");
   const [disabled, setDisabled] = useState(false);
 
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const getNextInterfaceName = (): string => {
-    let i = 0;
-    while (existingInterfaces.includes(`ifb${i}`)) {
-      i++;
-    }
-    return `ifb${i}`;
-  };
-
   const resetForm = () => {
-    setName(getNextInterfaceName());
+    setName(firstFreeName("ifb", existingInterfaces));
     setDescription("");
     setRedirect("");
     setDisabled(false);
@@ -75,7 +67,6 @@ export function InputModal({
 
   useEffect(() => {
     if (!open) return;
-    showService.getAllInterfaces().then((res) => setAvailableInterfaces(res.interfaces)).catch(() => {});
     if (existing) {
       populateForm(existing);
     } else {
@@ -88,31 +79,41 @@ export function InputModal({
     if (!name.trim()) return tc("interfaceNameRequired");
     if (!/^ifb\d+$/.test(name)) return t("modal.errors.namePattern");
     if (existingInterfaces.includes(name)) return t("modal.errors.nameExists", { name });
-    return null;
+    return descriptionProblem();
+  };
+
+  const descriptionProblem = (): string | null => {
+    const issue = descriptionIssue(description.trim());
+    return issue && tc(issue.problem, issue.params);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
   const submitUpdate = async () => {
     if (!existing) return;
+    const problem = descriptionProblem();
+    if (problem) {
+      setError(problem);
+      return;
+    }
 
     setLoading(true);
     setError(null);
 
     try {
-      const result = await inputService.updateInterface(existing.name, existing, {
+      await inputService.updateInterface(existing.name, existing, {
         description: description.trim() || null,
         redirect: redirect.trim() || null,
         disabled,
       });
 
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("modal.errors.updateFailed"));
-      }
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
+      setError(caughtMessage(err, t("modal.errors.updateFailed")));
     } finally {
       setLoading(false);
     }
@@ -142,24 +143,19 @@ export function InputModal({
       if (redirect.trim()) config.redirect = redirect.trim();
       if (disabled) config.disabled = true;
 
-      const result = await inputService.createInterface(config);
+      await inputService.createInterface(config);
 
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("modal.errors.createFailed"));
-      }
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
+      setError(caughtMessage(err, t("modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -184,7 +180,7 @@ export function InputModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 mt-2">
+        <fieldset disabled={loading} className="min-w-0 space-y-4 mt-2">
           <div className="space-y-2">
             <Label htmlFor="name">{t("modal.interfaceName")} {isEdit ? null : <span className="text-destructive">*</span>}</Label>
             <Input
@@ -194,11 +190,6 @@ export function InputModal({
               placeholder="ifb0"
               disabled={isEdit}
             />
-            <p className="text-xs text-muted-foreground">
-              {isEdit
-                ? t("modal.nameImmutable")
-                : t("modal.namePatternHint")}
-            </p>
           </div>
 
           <div className="space-y-2">
@@ -212,31 +203,27 @@ export function InputModal({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("modal.redirectTo")}</Label>
+            <Label htmlFor="input-redirect">{t("modal.redirectTo")}</Label>
             <InterfaceSelect
+              disabled={loading}
+              id="input-redirect"
               value={redirect || "none"}
               onValueChange={(v) => setRedirect(v === "none" ? "" : v)}
-              interfaces={availableInterfaces}
               noneOption={{ label: tc("none"), value: "none" }}
               placeholder={tc("none")}
             />
-            <p className="text-xs text-muted-foreground">{t("modal.redirectHint")}</p>
           </div>
 
           <div className="flex items-center gap-2">
             <Checkbox checked={disabled} onCheckedChange={(c) => setDisabled(c === true)} id="disabled" />
             <Label htmlFor="disabled" className="font-normal">{t("modal.disableInterface")}</Label>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-4">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={loading}>

@@ -17,6 +17,7 @@ from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.conntrack_sync.conntrack_sync import ConntrackSyncMapper
 from vyos_builders.conntrack_sync import ConntrackSyncBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -99,9 +100,7 @@ async def get_conntrack_sync_capabilities(request: Request):
         service = get_session_vyos_service(request)
         builder = ConntrackSyncBatchBuilder(version=service.get_version())
         caps = builder.get_capabilities()
-        if hasattr(request.state, "instance") and request.state.instance:
-            caps["instance_name"] = request.state.instance.get("name")
-            caps["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(caps, request)
         return caps
     except HTTPException:
         raise
@@ -149,7 +148,8 @@ async def conntrack_sync_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = ConntrackSyncBatchBuilder(version=service.get_version())
 
-        # The mapper raises ValueError for a leaf this version does not have.
+        # The mapper raises ValueError for a leaf this version does not have
+        # and for a value that is not an interface name.
         # Catch it only around this loop: execute_batch raises ValueError for
         # an empty batch, and that stays a 500.
         try:

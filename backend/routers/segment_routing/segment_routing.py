@@ -13,6 +13,7 @@ from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.segment_routing import SegmentRoutingMapper
 from vyos_builders.segment_routing import SegmentRoutingBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -89,9 +90,7 @@ async def get_segment_routing_capabilities(request: Request):
         builder = SegmentRoutingBatchBuilder(version=service.get_version())
         capabilities = builder.get_capabilities()
 
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
 
         return capabilities
     except HTTPException:
@@ -140,8 +139,12 @@ async def segment_routing_batch_configure(http_request: Request, body: SegmentRo
         service = get_session_vyos_service(http_request)
         builder = SegmentRoutingBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            call_comma_batch_op(builder, operation.op, operation.value)
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper raises ValueError for an interface name the lab refuses.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
 

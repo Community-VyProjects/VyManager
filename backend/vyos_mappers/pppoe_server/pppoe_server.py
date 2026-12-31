@@ -5,18 +5,63 @@ Shared ``service pppoe-server`` commands for VyOS 1.4 and 1.5. The 1.5-only
 ipv6-peer-interface-id-secret`` leaves live on the 1.5 subclass in
 ``pppoe_server_versions``.
 """
-from typing import Any, Dict, FrozenSet, List
+import re
+import shlex
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from gql_show import KEY_VARIABLE, op_field
+from vyos_builders.value_checks import interface_name, op_argument
+
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "pppoe-server"]
 
+# A username accel-ppp can end the sessions of: whitespace ends the name there, and
+# another character than printable ASCII is a syntax error. Same on 1.4 and 1.5.
+_RESETTABLE_USERNAME = re.compile(r"[\x21-\x7e]+")
 
-class PPPoEServerMapper(BaseFeatureMapper):
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, float]] = {
+    "mtu": {"min": 128, "max": 16384},
+    "max_concurrent_sessions": {"min": 0, "max": 65535},
+    # Besides the keywords.
+    "thread_count": {"min": 1, "max": 512},
+    # Milliseconds.
+    "pado_delay": {"min": 1, "max": 999999},
+    "pado_sessions": {"min": 1, "max": 999999},
+    "interface_cache": {"min": 1, "max": 256000},
+    "ppp_min_mtu": {"min": 68, "max": 65535},
+    "ppp_mru": {"min": 68, "max": 65535},
+    # lcp-echo-failure, -interval and -timeout: ``numeric --positive``, no upper bound on the
+    # lab; the bound here is ten digits, since the shared number check needs one.
+    "lcp_echo": {"min": 1, "max": 9999999999},
+    "shaper_fwmark": {"min": 1, "max": 2147483647},
+    # A VLAN id or each end of a range.
+    "vlan": {"min": 1, "max": 4094},
+    # client-ipv6-pool prefix mask and delegate delegation-prefix.
+    "ipv6_prefix_mask": {"min": 48, "max": 128},
+    "ipv6_delegation_prefix": {"min": 32, "max": 64},
+    "radius_timeout": {"min": 1, "max": 60},
+    "radius_max_try": {"min": 1, "max": 20},
+    "radius_acct_interim_interval": {"min": 1, "max": 3600},
+    "radius_acct_interim_jitter": {"min": 1, "max": 60},
+    "radius_acct_timeout": {"min": 0, "max": 60},
+    # A decimal (``--float``).
+    "radius_rate_limit_multiplier": {"min": 0.001, "max": 1000},
+    # RADIUS server port and acct-port, dynamic-author port.
+    "port": {"min": 1, "max": 65535},
+    "radius_fail_time": {"min": 0, "max": 600},
+    "radius_priority": {"min": 1, "max": 255},
+    # Local user rate-limit, download and upload each.
+    "rate_limit": {"min": 1, "max": 10000000},
+}
+
+
+class PPPoEServerMapper(VersionedNodeMapper):
     """Shared PPPoE server commands."""
 
     # node -> path methods that only the version subclass defines
-    _VERSIONED_NODES = {
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "any_login": ("get_auth_any_login",),
         "vlan_mon": ("get_interface_vlan_mon",),
         "ipv6_peer_interface_id_secret": (
@@ -24,27 +69,7 @@ class PPPoEServerMapper(BaseFeatureMapper):
             "get_ppp_ipv6_peer_interface_id_secret_delete",
         ),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"pppoe-server {node} is not supported on this device")
+    _NODE_LABEL = "pppoe-server {node}"
 
     # ========================================================================
     # Allowed values (lab ``allowed:`` / ``val_help`` lists)
@@ -80,6 +105,9 @@ class PPPoEServerMapper(BaseFeatureMapper):
     def thread_count_keywords(self) -> List[str]:
         """Keywords ``thread-count`` takes besides a number."""
         return ["all", "half"]
+
+    def ranges(self) -> Dict[str, Dict[str, float]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def log_levels(self) -> List[str]:
         return ["0", "1", "2", "3", "4", "5"]
@@ -612,38 +640,64 @@ class PPPoEServerMapper(BaseFeatureMapper):
     # Interfaces
     # ========================================================================
 
+    def _interface(self, iface: str) -> List[str]:
+        return BASE + ["interface", interface_name("interface", iface)]
+
     def get_interface(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_vlan(self, iface: str, vlan: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan", vlan]
+        return self._interface(iface) + ["vlan", vlan]
 
     def get_interface_vlan_delete(self, iface: str, vlan: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan", vlan]
+        return self._interface(iface) + ["vlan", vlan]
 
     def get_interface_vlan_all_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan"]
+        return self._interface(iface) + ["vlan"]
 
     def get_interface_combined(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "combined"]
+        return self._interface(iface) + ["combined"]
 
     # ========================================================================
     # Full delete
     # ========================================================================
 
     def get_pppoe_server_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Op mode
     # ========================================================================
 
     def session_reset_path(self, username: str) -> List[str]:
-        """``reset pppoe-server username <name>``: terminate a user's sessions."""
-        return ["pppoe-server", "username", username]
+        """``reset pppoe-server username <name>``: terminate a user's sessions.
+
+        The router's op script puts the name into a shell command as it is, so it is
+        quoted here: ``$(...)`` in a name would run, and ``CORP\\bob`` lose its backslash.
+        """
+        if not _RESETTABLE_USERNAME.fullmatch(username):
+            raise ValueError("username must be printable ASCII without spaces for the router to reset its sessions")
+        return ["pppoe-server", "username", shlex.quote(op_argument("username", username))]
+
+    def sessions_show_path(self) -> List[str]:
+        """``show pppoe-server sessions``: the text table read when GraphQL fails."""
+        return ["pppoe-server", "sessions"]
+
+    def sessions_query(self) -> str:
+        """GraphQL query: accel-ppp sessions plus kernel MTUs in one POST.
+
+        ``$key`` is the API key, sent as a variable.
+        """
+        sessions = op_field("ShowSessionsAccelppp", "ShowSessionsAccelppp", KEY_VARIABLE, {"protocol": "pppoe"})
+        interfaces = op_field("ShowInterfaces", "ShowInterfaces", KEY_VARIABLE)
+        return "query ($key: String) { " + sessions + " " + interfaces + " }"
+
+    def interfaces_mtu_query(self) -> str:
+        """GraphQL query for kernel MTUs only, used after the text-table read."""
+        return "query ($key: String) { " + op_field("ShowInterfaces", "ShowInterfaces", KEY_VARIABLE) + " }"
 
     # ========================================================================
     # Config parsing

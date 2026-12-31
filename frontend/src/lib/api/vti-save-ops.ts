@@ -1,0 +1,372 @@
+/**
+ * Batch ops and save checks for the VTI interface screen. The create and edit
+ * dialogs share one form; a create diffs it against nothing, an edit against
+ * the loaded interface. A changed leaf is set, a cleared leaf is deleted, an
+ * untouched leaf emits nothing. `multi:` leaves (address, ipv6 address eui64)
+ * are diffed by value. The save check and the emit read every value through
+ * the same normalizer.
+ *
+ * The router binds the interface from the request; every op takes at most one
+ * extra argument, sent as `value`.
+ */
+import type { VtiBatchOperation, VtiCapabilities, VtiInterface } from "./vti";
+import { firstFreeName } from "../free-name";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
+import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
+import { adjustMssProblem } from "@/lib/validators/adjust-mss";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
+import { withDraftValue } from "../multi-value-drafts";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import { addedValues, flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
+
+// ============================================================================
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
+// ============================================================================
+
+const INTERFACE_NAME_RE = /^vti[0-9]+$/;
+
+// ============================================================================
+// Capabilities
+// ============================================================================
+
+type Caps = VtiCapabilities | null | undefined;
+
+/** Whether `address` takes an IPv6 network address (all-zero host bits), which 1.4 refuses. */
+export type VtiVersionedFeature = "address_ipv6_network";
+
+export function vtiSupports(caps: Caps, flag: VtiVersionedFeature): boolean {
+  return caps?.features?.[flag]?.supported === true;
+}
+
+/** An enumerated leaf's values on this device (empty until capabilities load). */
+export function vtiValues(caps: Caps, leaf: keyof VtiCapabilities["values"]): string[] {
+  return caps?.values?.[leaf] || [];
+}
+
+/** The value the device uses while the leaf is unset (empty until capabilities load). */
+export function vtiDefault(caps: Caps, leaf: keyof VtiCapabilities["defaults"]): string {
+  return caps?.defaults?.[leaf] || "";
+}
+
+// ============================================================================
+// Form (what the dialog edits)
+// ============================================================================
+
+export interface VtiForm {
+  name: string;
+  description: string;
+  mtu: string;
+  vrf: string;
+  disable: boolean;
+  addresses: string[];
+  // IP
+  ip_adjust_mss: string;
+  ip_arp_cache_timeout: string;
+  ip_disable_arp_filter: boolean;
+  ip_disable_forwarding: boolean;
+  ip_enable_arp_accept: boolean;
+  ip_enable_arp_announce: boolean;
+  ip_enable_arp_ignore: boolean;
+  ip_enable_directed_broadcast: boolean;
+  ip_enable_proxy_arp: boolean;
+  ip_proxy_arp_pvlan: boolean;
+  ip_source_validation: string;
+  // IPv6
+  ipv6_accept_dad: string;
+  ipv6_adjust_mss: string;
+  ipv6_base_reachable_time: string;
+  ipv6_disable_forwarding: boolean;
+  ipv6_dup_addr_detect_transmits: string;
+  ipv6_source_validation: string;
+  ipv6_address_autoconf: boolean;
+  ipv6_address_eui64: string[];
+  ipv6_address_no_default_link_local: boolean;
+  // Mirror / redirect
+  mirror_ingress: string;
+  mirror_egress: string;
+  redirect: string;
+}
+
+/** The dialog's starting form: the loaded interface, or a new one. */
+export function vtiForm(existing: VtiInterface | null, existingNames: string[] = []): VtiForm {
+  return {
+    name: existing ? existing.name : firstFreeName("vti", existingNames),
+    description: rawText(existing?.description),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
+    disable: existing?.disable ?? false,
+    addresses: [...(existing?.addresses ?? [])],
+    ip_adjust_mss: rawText(existing?.ip_adjust_mss),
+    ip_arp_cache_timeout: rawText(existing?.ip_arp_cache_timeout),
+    ip_disable_arp_filter: existing?.ip_disable_arp_filter ?? false,
+    ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
+    ip_enable_arp_accept: existing?.ip_enable_arp_accept ?? false,
+    ip_enable_arp_announce: existing?.ip_enable_arp_announce ?? false,
+    ip_enable_arp_ignore: existing?.ip_enable_arp_ignore ?? false,
+    ip_enable_directed_broadcast: existing?.ip_enable_directed_broadcast ?? false,
+    ip_enable_proxy_arp: existing?.ip_enable_proxy_arp ?? false,
+    ip_proxy_arp_pvlan: existing?.ip_proxy_arp_pvlan ?? false,
+    ip_source_validation: rawText(existing?.ip_source_validation),
+    ipv6_accept_dad: rawText(existing?.ipv6_accept_dad),
+    ipv6_adjust_mss: rawText(existing?.ipv6_adjust_mss),
+    ipv6_base_reachable_time: rawText(existing?.ipv6_base_reachable_time),
+    ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
+    ipv6_dup_addr_detect_transmits: rawText(existing?.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: rawText(existing?.ipv6_source_validation),
+    ipv6_address_autoconf: existing?.ipv6_address_autoconf ?? false,
+    ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
+    ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
+  };
+}
+
+/** Text typed into a list's add box but never added; merged into the list on save. */
+export interface VtiDrafts {
+  addresses: string;
+  ipv6_address_eui64: string;
+}
+
+export const NO_DRAFTS: VtiDrafts = { addresses: "", ipv6_address_eui64: "" };
+
+/** The form with each add-box text merged into its list. */
+export function withDrafts(form: VtiForm, drafts: VtiDrafts): VtiForm {
+  return {
+    ...form,
+    addresses: withDraftValue(form.addresses, drafts.addresses, valueKey),
+    ipv6_address_eui64: withDraftValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64, valueKey),
+  };
+}
+
+// ============================================================================
+// Normalizer (read by both the save check and the emit)
+// ============================================================================
+
+/**
+ * Compare key of an address or prefix: IPv6 lowercased and expanded, so
+ * `2001:DB8::1/64` and `2001:db8:0::1/64` are one value. Ops carry the typed
+ * or the loaded text, so a delete names the node as the device stored it.
+ */
+export const valueKey = (value: string): string => canonicalPrefix(value);
+
+function normalize(f: VtiForm): VtiForm {
+  return {
+    ...f,
+    name: text(f.name),
+    description: text(f.description),
+    mtu: text(f.mtu),
+    vrf: text(f.vrf),
+    addresses: textList(f.addresses, valueKey),
+    ip_adjust_mss: text(f.ip_adjust_mss),
+    ip_arp_cache_timeout: text(f.ip_arp_cache_timeout),
+    ip_source_validation: text(f.ip_source_validation),
+    ipv6_accept_dad: text(f.ipv6_accept_dad),
+    ipv6_adjust_mss: text(f.ipv6_adjust_mss),
+    ipv6_base_reachable_time: text(f.ipv6_base_reachable_time),
+    ipv6_dup_addr_detect_transmits: text(f.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: text(f.ipv6_source_validation),
+    ipv6_address_eui64: textList(f.ipv6_address_eui64, valueKey),
+    mirror_ingress: text(f.mirror_ingress),
+    mirror_egress: text(f.mirror_egress),
+    redirect: text(f.redirect),
+  };
+}
+
+// ============================================================================
+// Emit helpers
+// ============================================================================
+
+function ipOps(ops: VtiBatchOperation[], b: VtiForm, a: VtiForm): void {
+  leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", b.ip_adjust_mss, a.ip_adjust_mss);
+  leaf(ops, "set_ip_arp_cache_timeout", "delete_ip_arp_cache_timeout", b.ip_arp_cache_timeout, a.ip_arp_cache_timeout);
+  flag(ops, "set_ip_disable_arp_filter", "delete_ip_disable_arp_filter", b.ip_disable_arp_filter, a.ip_disable_arp_filter);
+  flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", b.ip_disable_forwarding, a.ip_disable_forwarding);
+  flag(ops, "set_ip_enable_arp_accept", "delete_ip_enable_arp_accept", b.ip_enable_arp_accept, a.ip_enable_arp_accept);
+  flag(ops, "set_ip_enable_arp_announce", "delete_ip_enable_arp_announce",
+    b.ip_enable_arp_announce, a.ip_enable_arp_announce);
+  flag(ops, "set_ip_enable_arp_ignore", "delete_ip_enable_arp_ignore", b.ip_enable_arp_ignore, a.ip_enable_arp_ignore);
+  flag(ops, "set_ip_enable_directed_broadcast", "delete_ip_enable_directed_broadcast",
+    b.ip_enable_directed_broadcast, a.ip_enable_directed_broadcast);
+  flag(ops, "set_ip_enable_proxy_arp", "delete_ip_enable_proxy_arp", b.ip_enable_proxy_arp, a.ip_enable_proxy_arp);
+  flag(ops, "set_ip_proxy_arp_pvlan", "delete_ip_proxy_arp_pvlan", b.ip_proxy_arp_pvlan, a.ip_proxy_arp_pvlan);
+  leaf(ops, "set_ip_source_validation", "delete_ip_source_validation", b.ip_source_validation, a.ip_source_validation);
+}
+
+function ipv6Ops(ops: VtiBatchOperation[], b: VtiForm, a: VtiForm): void {
+  leaf(ops, "set_ipv6_accept_dad", "delete_ipv6_accept_dad", b.ipv6_accept_dad, a.ipv6_accept_dad);
+  leaf(ops, "set_ipv6_adjust_mss", "delete_ipv6_adjust_mss", b.ipv6_adjust_mss, a.ipv6_adjust_mss);
+  leaf(ops, "set_ipv6_base_reachable_time", "delete_ipv6_base_reachable_time",
+    b.ipv6_base_reachable_time, a.ipv6_base_reachable_time);
+  flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding",
+    b.ipv6_disable_forwarding, a.ipv6_disable_forwarding);
+  leaf(ops, "set_ipv6_dup_addr_detect_transmits", "delete_ipv6_dup_addr_detect_transmits",
+    b.ipv6_dup_addr_detect_transmits, a.ipv6_dup_addr_detect_transmits);
+  leaf(ops, "set_ipv6_source_validation", "delete_ipv6_source_validation",
+    b.ipv6_source_validation, a.ipv6_source_validation);
+  flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", b.ipv6_address_autoconf, a.ipv6_address_autoconf);
+  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64",
+    b.ipv6_address_eui64, a.ipv6_address_eui64, { clearOp: "delete_ipv6_address_eui64_all", key: valueKey });
+  flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
+    b.ipv6_address_no_default_link_local, a.ipv6_address_no_default_link_local);
+}
+
+function diffOps(before: VtiForm, after: VtiForm, mirrorNode: boolean): VtiBatchOperation[] {
+  const ops: VtiBatchOperation[] = [];
+  leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
+  multi(ops, "set_interface_address", "delete_interface_address",
+    before.addresses, after.addresses, { clearOp: "delete_interface_addresses", key: valueKey });
+  leaf(ops, "set_interface_mtu", "delete_interface_mtu", before.mtu, after.mtu);
+  leaf(ops, "set_interface_vrf", "delete_interface_vrf", before.vrf, after.vrf);
+  flag(ops, "set_interface_disable", "delete_interface_disable", before.disable, after.disable);
+  ipOps(ops, before, after);
+  ipv6Ops(ops, before, after);
+  mirrorOps(ops, before, after, mirrorNode);
+  leaf(ops, "set_redirect", "delete_redirect", before.redirect, after.redirect);
+  return ops;
+}
+
+/**
+ * Ops that create the interface from the form. A form with nothing but the
+ * name creates the bare interface. Run `vtiProblem` first.
+ */
+export function vtiCreateOps(form: VtiForm): VtiBatchOperation[] {
+  const ops = diffOps(normalize(vtiForm(null)), normalize(form), false);
+  return ops.length > 0 ? ops : [op("set_interface")];
+}
+
+/** Ops that turn the loaded interface into the form. Run `vtiProblem` first. */
+export function vtiUpdateOps(original: VtiInterface, form: VtiForm): VtiBatchOperation[] {
+  return diffOps(normalize(vtiForm(original)), normalize(form), original.mirror_configured);
+}
+
+export function vtiDeleteOps(): VtiBatchOperation[] {
+  return [op("delete_interface")];
+}
+
+// ============================================================================
+// Save checks
+// ============================================================================
+
+export type VtiProblemKey =
+  | "capabilitiesMissing"
+  | "nameRequired"
+  | "namePattern"
+  | "nameExists"
+  | DescriptionProblemKey
+  | "mtuRange"
+  | "addressInvalid"
+  | "eui64Invalid"
+  | "mtuNeedsIpv6Off"
+  | "ipAdjustMssInvalid"
+  | "arpCacheTimeoutRange"
+  | "ipv6AdjustMssInvalid"
+  | "baseReachableTimeRange"
+  | "dadTransmitsRange"
+  | MirrorProblemKey;
+
+export interface VtiProblem extends SaveIssue<VtiProblemKey> {
+  /** Allowed values the message lists. */
+  lists?: Record<string, readonly string[]>;
+}
+
+/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. */
+function ipv6NetworkRefused(value: string, caps: Caps): boolean {
+  return !vtiSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
+}
+
+/** Equal for the save check: lists compare as sets of compare keys. */
+function same(a: VtiForm[keyof VtiForm], b: VtiForm[keyof VtiForm]): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    const key = (values: string[]) => values.map(valueKey).sort().join("\n");
+    return key(a) === key(b);
+  }
+  return a === b;
+}
+
+/** The device state a save is checked against, beyond the interface itself. */
+export interface VtiSaveContext {
+  /** The other configured VTI interfaces (all of them on create). */
+  others?: VtiInterface[];
+}
+
+/**
+ * The first reason the lab would reject this save, or null. On an edit each
+ * rule runs only when the save changes a field it reads (and an address rule
+ * only for added values), so a stored state the device already holds does not
+ * block an unrelated edit.
+ */
+export function vtiProblem(
+  original: VtiInterface | null,
+  form: VtiForm,
+  caps: Caps,
+  ctx: VtiSaveContext = {},
+): VtiProblem | null {
+  if (!caps) return saveIssue("capabilitiesMissing");
+  const ranges = caps.ranges;
+  const mssKeywords = caps.values.adjust_mss_keywords;
+  const n = normalize(form);
+  const stored = original ? normalize(vtiForm(original)) : null;
+  const touched = (...fields: (keyof VtiForm)[]) => !stored || fields.some((f) => !same(stored[f], n[f]));
+  const added = (value: string, before: string[] | undefined) => addedValues(before, [value], valueKey).length > 0;
+  const ownName = original ? original.name : n.name;
+
+  // General
+  if (!original) {
+    if (!n.name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(n.name)) return saveIssue("namePattern");
+    if ((ctx.others ?? []).some((o) => o.name === n.name)) return saveIssue("nameExists", { name: n.name });
+  }
+  const described = touched("description") ? descriptionIssue(n.description) : null;
+  if (described) return described;
+  if (touched("mtu")) {
+    const mtu = rangeIssue("mtuRange", n.mtu, ranges.mtu);
+    if (mtu) return mtu;
+  }
+
+  // Addresses
+  for (const value of n.addresses) {
+    if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
+      return saveIssue("addressInvalid", { value });
+    }
+  }
+  for (const value of n.ipv6_address_eui64) {
+    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return saveIssue("eui64Invalid", { value });
+  }
+  // An MTU below the IPv6 minimum commits only with IPv6 off: no default
+  // link-local, and no IPv6 address, EUI-64 prefix or SLAAC.
+  if (
+    touched("mtu", "addresses", "ipv6_address_eui64", "ipv6_address_autoconf", "ipv6_address_no_default_link_local") &&
+    mtuBelowIpv6Minimum({
+      mtu: n.mtu,
+      addresses: n.addresses,
+      eui64: n.ipv6_address_eui64,
+      autoconf: n.ipv6_address_autoconf,
+      noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
+    })
+  ) {
+    return saveIssue("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU });
+  }
+
+  // IP / IPv6
+  const ip = first(
+    touched("ip_adjust_mss") ? adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
+    touched("ip_arp_cache_timeout")
+      ? rangeIssue("arpCacheTimeoutRange", n.ip_arp_cache_timeout, ranges.arp_cache_timeout)
+      : null,
+    touched("ipv6_adjust_mss") ? adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
+    touched("ipv6_base_reachable_time")
+      ? rangeIssue("baseReachableTimeRange", n.ipv6_base_reachable_time, ranges.base_reachable_time)
+      : null,
+    touched("ipv6_dup_addr_detect_transmits")
+      ? rangeIssue("dadTransmitsRange", n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits)
+      : null,
+  );
+  if (ip) return ip;
+
+  // Advanced: mirror / redirect
+  return touched("mirror_ingress", "mirror_egress", "redirect") ? mirrorIssue(n, ownName) : null;
+}

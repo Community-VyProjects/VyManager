@@ -8,8 +8,8 @@ Most cases are checked three ways, because a baseline that looks plausible can
 still break the banner:
 
 - the merged baseline itself
-- ``deep_diff(current, baseline)``, which is what the banner renders
-- ``_build_discard_operations`` on that diff, which is what Discard executes
+- ``deep_diff(current, baseline)``, the changes the banner renders
+- ``operations_between`` the two, which is what Discard executes
 
 and every baseline must stay JSON serializable, since ``/vyos/config/diff``
 serializes values taken straight out of it.
@@ -19,15 +19,17 @@ import json
 
 import pytest
 
+from config_candidate.restore import operations_between
 from config_state import (
     clear_managed_config,
     get_managed_config,
     get_saved_config,
     reconcile_baseline,
+    record_failed_commit,
     set_managed_config,
     set_saved_config,
 )
-from routers.config.config import _build_discard_operations, deep_diff
+from tests.config_diff import deep_diff
 
 
 @pytest.fixture
@@ -45,8 +47,7 @@ def reconcile(instance_id, saved, managed, current):
     set_managed_config(instance_id, managed)
     baseline = reconcile_baseline(instance_id, current)
     assert baseline is not None
-    added, removed, modified = deep_diff(current, baseline)
-    return baseline, (added, removed, modified), _build_discard_operations(added, removed, modified)
+    return baseline, deep_diff(current, baseline), operations_between(current, baseline)
 
 
 # ---------------------------------------------------------------------------
@@ -107,7 +108,7 @@ def test_vymanager_edit_survives_a_sibling_external_edit(instance):
     assert baseline == {"managed": 1, "external": 3}
     assert (added, removed) == ({}, {})
     assert modified == {"managed": {"old": 1, "new": 2}}
-    assert ops == [{"op": "set", "path": ["managed", "1"]}]
+    assert ops == [{"op": "delete", "path": ["managed", "2"]}, {"op": "set", "path": ["managed", "1"]}]
 
 
 def test_vymanager_added_leaf_still_live_is_reported_as_added(instance):
@@ -209,7 +210,10 @@ def test_same_leaf_conflict_keeps_the_saved_value_so_the_change_stays_visible(in
     assert baseline == {"system": {"host-name": "disk"}}
     assert (added, removed) == ({}, {})
     assert modified == {"system.host-name": {"old": "disk", "new": "cli"}}
-    assert ops == [{"op": "set", "path": ["system", "host-name", "disk"]}]
+    assert ops == [
+        {"op": "delete", "path": ["system", "host-name", "cli"]},
+        {"op": "set", "path": ["system", "host-name", "disk"]},
+    ]
 
 
 def test_vymanager_add_deleted_externally_leaves_no_sentinel_in_the_baseline(instance):
@@ -250,6 +254,49 @@ def test_baseline_is_always_json_serializable(instance, saved, managed, current)
     set_managed_config(instance, managed)
 
     json.dumps(reconcile_baseline(instance, current))
+
+
+# ---------------------------------------------------------------------------
+# A tag node (``dummy``, ``rule``): absent is the same as without a value (#2588)
+# ---------------------------------------------------------------------------
+
+def dummies(*names):
+    return {"interfaces": {"dummy": {name: {} for name in names}} if names else {}}
+
+
+def chain(**rules):
+    """A chain with these rules, each named by its action."""
+    return {"firewall": {"ipv4": {"name": {"FOO": {"rule": {n[1:]: {"action": a} for n, a in rules.items()}}}}}}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("saved,managed,current,expected", [
+    # dum0 deleted by hand, dum1 is VyManager's.
+    (dummies("dum0"), dummies("dum0", "dum1"), dummies("dum1"), {"interfaces": {}}),
+    # The chain the emptied tag node is in was saved, and stays.
+    (chain(r10="accept"), chain(r10="accept", r20="drop"), chain(r20="drop"),
+     {"firewall": {"ipv4": {"name": {"FOO": {}}}}}),
+    # dum5 added by hand, beside the first dummy interface VyManager added.
+    (dummies(), dummies("dum1"), dummies("dum1", "dum5"), dummies("dum5")),
+    # dum5 added by hand after VyManager deleted the last one.
+    (dummies("dum0"), dummies(), dummies("dum5"), dummies("dum0", "dum5")),
+    # All deleted by hand, VyManager's dum1 too.
+    (dummies("dum0"), dummies("dum0", "dum1"), dummies(), {"interfaces": {}}),
+    # An object VyManager added stays its own as a whole, whatever is changed in it by hand.
+    (dummies(), dummies("dum1"), {"interfaces": {"dummy": {"dum1": {"mtu": "1400"}}}}, {"interfaces": {}}),
+    # A plain node without anything in it is a state the router has.
+    ({"service": {"ssh": {"port": "22"}}}, {"service": {"ssh": {"port": "22", "loglevel": "info"}}},
+     {"service": {"ssh": {"loglevel": "info"}}}, {"service": {"ssh": {}}}),
+], ids=[
+    "last-saved-value-gone", "in-a-saved-object", "added-beside", "added-after", "all-gone", "changed-in-a-new-object",
+    "plain-node",
+])
+def test_a_tag_node_is_merged_value_by_value(instance, version, saved, managed, current, expected):
+    set_saved_config(instance, saved)
+    set_managed_config(instance, managed)
+
+    assert reconcile_baseline(instance, current, version=version) == expected
+    assert get_saved_config(instance) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +351,10 @@ def test_discard_reverts_only_the_vymanager_edit_not_the_external_one(instance):
 
     assert (added, removed) == ({}, {})
     assert modified == {"system.host-name": {"old": "disk", "new": "vym"}}
-    assert ops == [{"op": "set", "path": ["system", "host-name", "disk"]}]
+    assert ops == [
+        {"op": "delete", "path": ["system", "host-name", "vym"]},
+        {"op": "set", "path": ["system", "host-name", "disk"]},
+    ]
     assert not any(op["path"][:2] == ["service", "ssh"] for op in ops)
 
 
@@ -379,3 +429,13 @@ def test_saved_and_managed_snapshots_are_independent_copies(instance):
     saved["system"]["host-name"] = "mutated"
 
     assert get_managed_config(instance) == {"system": {"host-name": "a"}}
+
+
+def test_a_failed_commit_that_left_a_one_value_leaf_as_it_was_left_nothing(instance):
+    # No managed snapshot: the baseline is the reference, and holds the value as the boot file's text gives it.
+    set_saved_config(instance, {"system": {"name-server": "192.0.2.53"}})
+    clear_managed_config(instance)
+    path = ["system", "name-server"]
+
+    assert record_failed_commit(instance, {"system": {"name-server": ["192.0.2.53"]}}, [path]) is False
+    assert record_failed_commit(instance, {"system": {"name-server": ["192.0.2.54"]}}, [path]) is True

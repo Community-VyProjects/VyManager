@@ -1,0 +1,555 @@
+/**
+ * Every NHRP emit and save check. The screens build drafts, run the
+ * `*Problem` check and post the `*Ops` result through `nhrpService`.
+ *
+ * Lab rules:
+ *   both  The pass phrase is 1-8 UTF-8 bytes without ASCII whitespace and
+ *         loads as the mask.
+ *   1.4   The tunnel must exist as `interfaces tunnel <t>` (1.5 commits NHRP
+ *         without it; the Add picker offers existing `tun<N>` on both).
+ *         `map <ip>` needs `nbma-address` and `dynamic-map <net>` needs
+ *         `nbma-domain-name`: a create sends both in one batch, an edit
+ *         replaces the leaf with a set, and the leaf delete is never sent.
+ *         `multicast` holds one keyword: a set replaces it.
+ *   1.5   `map tunnel-ip <ip>` and `nhs tunnel-ip <ip>` commit bare; `multicast`
+ *         and the NHS `nbma` hold several values. Deleting the last map or
+ *         NHS entry leaves an empty `map` / `nhs` node, so the last one goes
+ *         with `delete_all_maps` / `delete_all_nhs`.
+ *   both  A value checks only when it would be sent: a stored value the
+ *         check would reject never blocks a save or its own delete.
+ *   both  Deleting the last tunnel sends `delete_nhrp`: the tunnel delete
+ *         fails on 1.5 and leaves a bare `protocols nhrp` on 1.4.
+ *
+ * Batch values are comma-separated and only the last one keeps its commas,
+ * so no id (tunnel IP, network, target) may hold one.
+ */
+import type {
+  NhrpBatchOperation,
+  NhrpCapabilities,
+  NhrpConfig,
+  NhrpDynamicMap,
+  NhrpMapEntry,
+  NhrpNhsEntry,
+  NhrpRangeKey,
+  NhrpShortcutTarget,
+  NhrpTunnel,
+} from "./nhrp";
+import { pimRange, rangeProblem } from "./pim-save-ops";
+import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { parseWhole, wholeText } from "../validators/number-range";
+import { isIPv4WithLength } from "../validators/ipv4-prefix";
+import { withDraftValue } from "../multi-value-drafts";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  MASKED_SECRET,
+  multi,
+  requiredLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+} from "../save-ops";
+
+type Op = NhrpBatchOperation;
+type Caps = NhrpCapabilities;
+
+/** Lab limit of the pass phrase, in UTF-8 bytes: "ääää" commits, "äääää" does not. */
+const PASS_PHRASE_MAX_BYTES = 8;
+
+// The lab's whitespace class is ASCII only; the builder uses the same six characters.
+const PASS_PHRASE_SPACE = /[ \t\n\r\f\v]/;
+
+/** The builder's rule: 1-8 UTF-8 bytes, none of them ASCII whitespace. */
+function isPassPhrase(value: string): boolean {
+  const bytes = new TextEncoder().encode(value).length;
+  return bytes >= 1 && bytes <= PASS_PHRASE_MAX_BYTES && !PASS_PHRASE_SPACE.test(value);
+}
+
+// ============================================================================
+// Drafts and the one normalizer the checks and the emits both read
+// ============================================================================
+
+/** The tunnel form's raw field values. `multicastDraft` is add-box text not added yet. */
+export interface NhrpTunnelDraft {
+  name: string;
+  authentication: string;
+  holdingTime: string;
+  mtu: string;
+  networkId: string;
+  multicast: string[];
+  multicastDraft: string;
+  redirect: boolean;
+  shortcut: boolean;
+  nonCaching: boolean;
+  shortcutDestination: boolean;
+  registrationNoUnique: boolean;
+}
+
+export interface NhrpMapDraft {
+  tunnelIp: string;
+  nbma: string;
+  cisco: boolean;
+  register: boolean;
+}
+
+/** `nbmaDraft` is add-box text not added yet. */
+export interface NhrpNhsDraft {
+  tunnelIp: string;
+  nbmaAddresses: string[];
+  nbmaDraft: string;
+}
+
+export interface NhrpDynamicMapDraft {
+  network: string;
+  nbmaDomainName: string;
+}
+
+export interface NhrpShortcutTargetDraft {
+  target: string;
+  holdingTime: string;
+}
+
+/**
+ * A secret is sent as typed: only ASCII whitespace (or nothing) is none, any
+ * other text stays untrimmed. A non-ASCII space is a character the builder
+ * takes, so it is not blank here either.
+ */
+function passPhraseText(value: string): string {
+  return /^[ \t\n\r\f\v]*$/.test(value) ? "" : value;
+}
+
+export function nhrpTunnelDraft(tunnel: NhrpTunnel | null): NhrpTunnelDraft {
+  return {
+    name: tunnel?.name ?? "",
+    authentication: tunnel?.authentication ? MASKED_SECRET : "",
+    holdingTime: tunnel?.holding_time ?? "",
+    mtu: tunnel?.mtu ?? "",
+    networkId: tunnel?.network_id ?? "",
+    multicast: [...(tunnel?.multicast ?? [])],
+    multicastDraft: "",
+    redirect: tunnel?.redirect ?? false,
+    shortcut: tunnel?.shortcut ?? false,
+    nonCaching: tunnel?.non_caching ?? false,
+    shortcutDestination: tunnel?.shortcut_destination ?? false,
+    registrationNoUnique: tunnel?.registration_no_unique ?? false,
+  };
+}
+
+export function nhrpMapDraft(map: NhrpMapEntry | null): NhrpMapDraft {
+  return {
+    tunnelIp: map?.tunnel_ip ?? "",
+    nbma: map?.nbma_address ?? "",
+    cisco: map?.cisco ?? false,
+    register: map?.register ?? false,
+  };
+}
+
+export function nhrpNhsDraft(nhs: NhrpNhsEntry | null): NhrpNhsDraft {
+  return { tunnelIp: nhs?.tunnel_ip ?? "", nbmaAddresses: [...(nhs?.nbma_addresses ?? [])], nbmaDraft: "" };
+}
+
+export function nhrpDynamicMapDraft(map: NhrpDynamicMap | null): NhrpDynamicMapDraft {
+  return { network: map?.network ?? "", nbmaDomainName: map?.nbma_domain_name ?? "" };
+}
+
+export function nhrpShortcutTargetDraft(target: NhrpShortcutTarget | null): NhrpShortcutTargetDraft {
+  return { target: target?.target ?? "", holdingTime: target?.holding_time ?? "" };
+}
+
+function normalizeTunnel(draft: NhrpTunnelDraft): NhrpTunnelDraft {
+  return {
+    name: text(draft.name),
+    authentication: passPhraseText(draft.authentication),
+    // Whole numbers: a padded one is its canonical text for the check, the compare and the emit.
+    holdingTime: wholeText(draft.holdingTime),
+    mtu: wholeText(draft.mtu),
+    networkId: wholeText(draft.networkId),
+    multicast: textList(withDraftValue(draft.multicast, draft.multicastDraft, canonicalPrefix)),
+    multicastDraft: "",
+    redirect: draft.redirect,
+    shortcut: draft.shortcut,
+    nonCaching: draft.nonCaching,
+    shortcutDestination: draft.shortcutDestination,
+    registrationNoUnique: draft.registrationNoUnique,
+  };
+}
+
+function normalizeMap(draft: NhrpMapDraft): NhrpMapDraft {
+  return { tunnelIp: text(draft.tunnelIp), nbma: text(draft.nbma), cisco: draft.cisco, register: draft.register };
+}
+
+function normalizeNhs(draft: NhrpNhsDraft): NhrpNhsDraft {
+  return {
+    tunnelIp: text(draft.tunnelIp),
+    nbmaAddresses: textList(withDraftValue(draft.nbmaAddresses, draft.nbmaDraft, canonicalPrefix)),
+    nbmaDraft: "",
+  };
+}
+
+function normalizeDynamicMap(draft: NhrpDynamicMapDraft): NhrpDynamicMapDraft {
+  return { network: text(draft.network), nbmaDomainName: text(draft.nbmaDomainName) };
+}
+
+function normalizeShortcutTarget(draft: NhrpShortcutTargetDraft): NhrpShortcutTargetDraft {
+  return { target: text(draft.target), holdingTime: wholeText(draft.holdingTime) };
+}
+
+// ============================================================================
+// Value shapes
+// ============================================================================
+
+/** Free text the device takes as one word. */
+function isWord(value: string): boolean {
+  return /^\S+$/.test(value);
+}
+
+// ============================================================================
+// Save checks
+// ============================================================================
+
+type NhrpProblemKey =
+  | "tunnelRequired"
+  | "passPhraseInvalid"
+  | "holdingTimeRange"
+  | "holdingTimeInvalid"
+  | "mtuRange"
+  | "networkIdRange"
+  | "multicastAddressInvalid"
+  | "tunnelIpRequired"
+  | "mapTunnelIpInvalid"
+  | "mapTunnelIpPrefixInvalid"
+  | "mapExists"
+  | "nbmaRequired"
+  | "nbmaInvalid"
+  | "nbmaWordInvalid"
+  | "nhsTunnelIpInvalid"
+  | "nhsExists"
+  | "nhsNbmaInvalid"
+  | "networkRequired"
+  | "networkInvalid"
+  | "dynamicMapExists"
+  | "domainRequired"
+  | "domainInvalid"
+  | "targetRequired"
+  | "targetInvalid"
+  | "targetExists";
+
+/**
+ * A keyed error; useNhrpProblemText has its text. A range key carries the served bounds,
+ * `value` the rejected entry and `keywords` the served keyword list.
+ */
+export interface NhrpProblem<K extends string = NhrpProblemKey> extends SaveIssue<K> {
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
+}
+
+/** The tunnel form also has the pass phrase, whose mask texts are the `common` ones. */
+type NhrpTunnelProblem = NhrpProblem<NhrpProblemKey | SecretMaskProblem>;
+
+/**
+ * Blank removes the pass phrase. The mask stands for the stored one, so it
+ * only means "keep" on a tunnel that has one; typed text equal to it would
+ * never be sent. On a tunnel with a stored one, text that contains the mask
+ * is the loaded mask with something typed or pasted around it (or cannot be
+ * told from that), so it is refused, never altered or sent.
+ */
+function passPhraseProblem(original: NhrpTunnel | null, value: string): NhrpTunnelProblem | null {
+  if (!value) return null;
+  const mask = secretMaskProblem(original?.authentication, value);
+  if (mask) return saveIssue(mask);
+  if (isSecretMask(value)) return null;
+  return isPassPhrase(value) ? null : saveIssue("passPhraseInvalid", { max: PASS_PHRASE_MAX_BYTES });
+}
+
+/** A holding time the lab does not range-check (1.4): blank, or digits of any length. */
+function holdingTimeInvalid(value: string): NhrpProblem | null {
+  return Number.isNaN(parseWhole(value)) ? saveIssue("holdingTimeInvalid") : null;
+}
+
+/** The served range when the lab has one; a whole number where it does not check (1.4). */
+function holdingTimeProblem(caps: Pick<Caps, "ranges">, value: string): NhrpProblem | null {
+  if (!pimRange<NhrpRangeKey>(caps, "holding_time")) return holdingTimeInvalid(value);
+  return rangeProblem<NhrpRangeKey, NhrpProblemKey>(caps, "holding_time", "holdingTimeRange", value);
+}
+
+/** A new value is a served keyword or an address; only a leaf that takes addresses has free entry. */
+function multicastProblem(values: string[], caps: Caps): NhrpProblem | null {
+  if (!caps.multicast_address) return null;
+  const keywords = caps.values.multicast;
+  const bad = values.find((value) => !keywords.includes(value) && !isIPAddress(value));
+  return bad === undefined ? null : { ...saveIssue("multicastAddressInvalid", { value: bad }), lists: { keywords } };
+}
+
+/**
+ * Blocks a tunnel save the device would reject. `original` null is an Add:
+ * the picker offers only `tun<N>` interfaces NHRP does not use yet. A leaf
+ * this device lacks is hidden, so it is neither checked nor sent.
+ */
+export function nhrpTunnelProblem(
+  original: NhrpTunnel | null,
+  draft: NhrpTunnelDraft,
+  caps: Caps,
+): NhrpTunnelProblem | null {
+  const d = normalizeTunnel(draft);
+  const before = normalizeTunnel(nhrpTunnelDraft(original));
+  if (!original && !d.name) return saveIssue("tunnelRequired");
+  const stored = keyed(before.multicast);
+  return first(
+    passPhraseProblem(original, d.authentication),
+    d.holdingTime === before.holdingTime ? null : holdingTimeProblem(caps, d.holdingTime),
+    caps.features.mtu.supported && d.mtu !== before.mtu
+      ? rangeProblem<NhrpRangeKey, NhrpProblemKey>(caps, "mtu", "mtuRange", d.mtu)
+      : null,
+    caps.features.network_id.supported && d.networkId !== before.networkId
+      ? rangeProblem<NhrpRangeKey, NhrpProblemKey>(caps, "network_id", "networkIdRange", d.networkId)
+      : null,
+    multicastProblem(d.multicast.filter((value) => !stored.has(canonicalPrefix(value))), caps),
+  );
+}
+
+/** `changed` false is the stored value of an edit, which is not sent. */
+function mapNbmaProblem(nbma: string, changed: boolean, caps: Caps): NhrpProblem | null {
+  const keywords = caps.values.map_nbma;
+  if (!nbma) return caps.map_nbma_required ? saveIssue("nbmaRequired") : null;
+  if (!changed) return null;
+  if (!caps.typed_addresses) return isWord(nbma) ? null : saveIssue("nbmaWordInvalid");
+  return keywords.includes(nbma) || isIPv4Address(nbma) ? null : { ...saveIssue("nbmaInvalid"), lists: { keywords } };
+}
+
+/** Blocks a map save the device would reject; an Add also rejects a tunnel IP the tunnel already maps. */
+export function nhrpMapProblem(
+  tunnel: Pick<NhrpTunnel, "maps">,
+  original: NhrpMapEntry | null,
+  draft: NhrpMapDraft,
+  caps: Caps,
+): NhrpProblem | null {
+  const d = normalizeMap(draft);
+  if (!original) {
+    if (!d.tunnelIp) return saveIssue("tunnelIpRequired");
+    if (caps.map_prefix_length) {
+      if (!isIPv4Address(d.tunnelIp) && !isIPv4WithLength(d.tunnelIp)) return saveIssue("mapTunnelIpPrefixInvalid");
+    } else if (!isIPv4Address(d.tunnelIp)) {
+      return saveIssue("mapTunnelIpInvalid");
+    }
+    if (tunnel.maps.some((map) => text(map.tunnel_ip) === d.tunnelIp)) return saveIssue("mapExists");
+  }
+  return mapNbmaProblem(d.nbma, d.nbma !== normalizeMap(nhrpMapDraft(original)).nbma, caps);
+}
+
+/** Blocks an NHS save the device would reject: the tunnel IP is a served keyword or IPv4, each NBMA an address. */
+export function nhrpNhsProblem(
+  tunnel: Pick<NhrpTunnel, "nhs_entries">,
+  original: NhrpNhsEntry | null,
+  draft: NhrpNhsDraft,
+  caps: Caps,
+): NhrpProblem | null {
+  const d = normalizeNhs(draft);
+  if (!original) {
+    const keywords = caps.values.nhs_tunnel_ip;
+    if (!d.tunnelIp) return saveIssue("tunnelIpRequired");
+    if (!keywords.includes(d.tunnelIp) && !isIPv4Address(d.tunnelIp)) return { ...saveIssue("nhsTunnelIpInvalid"), lists: { keywords } };
+    if (tunnel.nhs_entries.some((nhs) => text(nhs.tunnel_ip) === d.tunnelIp)) return saveIssue("nhsExists");
+  }
+  // A stored address is not sent again, so it is not checked.
+  const stored = keyed(original?.nbma_addresses ?? []);
+  const bad = d.nbmaAddresses.find((address) => !stored.has(canonicalPrefix(address)) && !isIPAddress(address));
+  return bad === undefined ? null : saveIssue("nhsNbmaInvalid", { value: bad });
+}
+
+/** Blocks a dynamic map save the device would reject: the domain name is required with the network. */
+export function nhrpDynamicMapProblem(
+  tunnel: Pick<NhrpTunnel, "dynamic_maps">,
+  original: NhrpDynamicMap | null,
+  draft: NhrpDynamicMapDraft,
+): NhrpProblem | null {
+  const d = normalizeDynamicMap(draft);
+  if (!original) {
+    if (!d.network) return saveIssue("networkRequired");
+    if (!isIPv4WithLength(d.network)) return saveIssue("networkInvalid");
+    if (tunnel.dynamic_maps.some((map) => text(map.network) === d.network)) return saveIssue("dynamicMapExists");
+  }
+  if (!d.nbmaDomainName) return saveIssue("domainRequired");
+  if (d.nbmaDomainName === normalizeDynamicMap(nhrpDynamicMapDraft(original)).nbmaDomainName) return null;
+  return isWord(d.nbmaDomainName) ? null : saveIssue("domainInvalid");
+}
+
+/** Blocks a shortcut target save the device would reject; the holding time is optional. */
+export function nhrpShortcutTargetProblem(
+  tunnel: Pick<NhrpTunnel, "shortcut_targets">,
+  original: NhrpShortcutTarget | null,
+  draft: NhrpShortcutTargetDraft,
+): NhrpProblem | null {
+  const d = normalizeShortcutTarget(draft);
+  if (!original) {
+    if (!d.target) return saveIssue("targetRequired");
+    if (!isIPv4WithLength(d.target)) return saveIssue("targetInvalid");
+    if (tunnel.shortcut_targets.some((target) => text(target.target) === d.target)) return saveIssue("targetExists");
+  }
+  // The node is 1.4-only, where the lab does not check the value; a stored one is not sent again.
+  if (d.holdingTime === normalizeShortcutTarget(nhrpShortcutTargetDraft(original)).holdingTime) return null;
+  return holdingTimeInvalid(d.holdingTime);
+}
+
+// ============================================================================
+// Emits
+// ============================================================================
+
+function multicastOps(ops: Op[], tunnel: string, before: string[], after: string[], caps: Caps): void {
+  if (caps.multicast_multi) {
+    multi(ops, "set_multicast", "delete_multicast",
+      before, after, { clearOp: "delete_all_multicast", key: canonicalPrefix, target: tunnel });
+    return;
+  }
+  // One value: a set replaces it, so a switch sends no delete.
+  const value = after[0] ?? "";
+  if (!value) {
+    if (before.length > 0) ops.push({ op: "delete_all_multicast", value: tunnel });
+  } else if (before.length !== 1 || canonicalPrefix(before[0]) !== canonicalPrefix(value)) {
+    ops.push({ op: "set_multicast", value: `${tunnel},${value}` });
+  }
+}
+
+/** The ops that turn `original` (null for an Add) into `draft`. */
+export function nhrpTunnelOps(original: NhrpTunnel | null, draft: NhrpTunnelDraft, caps: Caps): Op[] {
+  const d = normalizeTunnel(draft);
+  const before = normalizeTunnel(nhrpTunnelDraft(original));
+  const name = original?.name ?? d.name;
+  const features = caps.features;
+  const ops: Op[] = [];
+
+  if (!original) ops.push({ op: "set_tunnel", value: name });
+  secretLeaf(ops, "set_authentication", "delete_authentication", original?.authentication, d.authentication, name);
+  leaf(ops, "set_holding_time", "delete_holding_time", before.holdingTime, d.holdingTime, name);
+  if (features.mtu.supported) leaf(ops, "set_mtu", "delete_mtu", before.mtu, d.mtu, name);
+  if (features.network_id.supported) {
+    leaf(ops, "set_network_id", "delete_network_id", before.networkId, d.networkId, name);
+  }
+  multicastOps(ops, name, before.multicast, d.multicast, caps);
+  flag(ops, "set_redirect", "delete_redirect", before.redirect, d.redirect, name);
+  flag(ops, "set_shortcut", "delete_shortcut", before.shortcut, d.shortcut, name);
+  if (features.non_caching.supported) {
+    flag(ops, "set_non_caching", "delete_non_caching", before.nonCaching, d.nonCaching, name);
+  }
+  if (features.shortcut_destination.supported) {
+    flag(ops, "set_shortcut_destination", "delete_shortcut_destination",
+      before.shortcutDestination, d.shortcutDestination, name);
+  }
+  if (features.registration_no_unique.supported) {
+    flag(ops, "set_registration_no_unique", "delete_registration_no_unique",
+      before.registrationNoUnique, d.registrationNoUnique, name);
+  }
+  return ops;
+}
+
+/** The last tunnel goes with the protocol: its own delete fails on 1.5 and leaves a bare node on 1.4. */
+export function nhrpDeleteTunnelOps(config: Pick<NhrpConfig, "tunnels">, name: string): Op[] {
+  return config.tunnels.some((tunnel) => tunnel.name !== name)
+    ? [{ op: "delete_tunnel", value: name }]
+    : nhrpRemoveOps();
+}
+
+/** `delete protocols nhrp`: every tunnel, also a bare node. */
+export function nhrpRemoveOps(): Op[] {
+  return [{ op: "delete_nhrp" }];
+}
+
+/**
+ * The ops that turn `original` (null for an Add) into `draft` under `tunnel`.
+ * Where the NBMA leaf is required it is only ever set; the check blocks a
+ * blank one before the emit.
+ */
+export function nhrpMapOps(tunnel: string, original: NhrpMapEntry | null, draft: NhrpMapDraft, caps: Caps): Op[] {
+  const d = normalizeMap(draft);
+  const before = normalizeMap(nhrpMapDraft(original));
+  const target = `${tunnel},${original?.tunnel_ip ?? d.tunnelIp}`;
+  const ops: Op[] = [];
+
+  if (!original) ops.push({ op: "set_map", value: target });
+  if (caps.map_nbma_required) requiredLeaf(ops, "set_map_nbma", before.nbma, d.nbma, target);
+  else leaf(ops, "set_map_nbma", "delete_map_nbma", before.nbma, d.nbma, target);
+  if (caps.features.map_cisco.supported) {
+    flag(ops, "set_map_cisco", "delete_map_cisco", before.cisco, d.cisco, target);
+  }
+  if (caps.features.map_register.supported) {
+    flag(ops, "set_map_register", "delete_map_register", before.register, d.register, target);
+  }
+  return ops;
+}
+
+/** The last map of a tunnel goes with the `map` node, so no empty node stays behind. */
+export function nhrpDeleteMapOps(tunnel: Pick<NhrpTunnel, "name" | "maps">, tunnelIp: string): Op[] {
+  return tunnel.maps.some((map) => map.tunnel_ip !== tunnelIp)
+    ? [{ op: "delete_map", value: `${tunnel.name},${tunnelIp}` }]
+    : [{ op: "delete_all_maps", value: tunnel.name }];
+}
+
+/** The ops that turn `original` (null for an Add) into `draft`; nothing where the device has no `nhs`. */
+export function nhrpNhsOps(tunnel: string, original: NhrpNhsEntry | null, draft: NhrpNhsDraft, caps: Caps): Op[] {
+  if (!caps.features.nhs.supported) return [];
+  const d = normalizeNhs(draft);
+  const before = normalizeNhs(nhrpNhsDraft(original));
+  const target = `${tunnel},${original?.tunnel_ip ?? d.tunnelIp}`;
+  const ops: Op[] = [];
+
+  if (!original) ops.push({ op: "set_nhs", value: target });
+  multi(ops, "set_nhs_nbma", "delete_nhs_nbma",
+    before.nbmaAddresses, d.nbmaAddresses, { clearOp: "delete_nhs_all_nbma", key: canonicalPrefix, target });
+  return ops;
+}
+
+/** The last NHS of a tunnel goes with the `nhs` node, so no empty node stays behind. */
+export function nhrpDeleteNhsOps(tunnel: Pick<NhrpTunnel, "name" | "nhs_entries">, tunnelIp: string): Op[] {
+  return tunnel.nhs_entries.some((nhs) => nhs.tunnel_ip !== tunnelIp)
+    ? [{ op: "delete_nhs", value: `${tunnel.name},${tunnelIp}` }]
+    : [{ op: "delete_all_nhs", value: tunnel.name }];
+}
+
+/** The domain name is required, so it is only ever set; nothing where the device has no `dynamic-map`. */
+export function nhrpDynamicMapOps(
+  tunnel: string,
+  original: NhrpDynamicMap | null,
+  draft: NhrpDynamicMapDraft,
+  caps: Caps,
+): Op[] {
+  if (!caps.features.dynamic_map.supported) return [];
+  const d = normalizeDynamicMap(draft);
+  const before = normalizeDynamicMap(nhrpDynamicMapDraft(original));
+  const target = `${tunnel},${original?.network ?? d.network}`;
+  const ops: Op[] = [];
+
+  if (!original) ops.push({ op: "set_dynamic_map", value: target });
+  requiredLeaf(ops, "set_dynamic_map_nbma_domain", before.nbmaDomainName, d.nbmaDomainName, target);
+  return ops;
+}
+
+export function nhrpDeleteDynamicMapOps(tunnel: string, network: string): Op[] {
+  return [{ op: "delete_dynamic_map", value: `${tunnel},${network}` }];
+}
+
+/** The ops that turn `original` (null for an Add) into `draft`; nothing where the device has no `shortcut-target`. */
+export function nhrpShortcutTargetOps(
+  tunnel: string,
+  original: NhrpShortcutTarget | null,
+  draft: NhrpShortcutTargetDraft,
+  caps: Caps,
+): Op[] {
+  if (!caps.features.shortcut_target.supported) return [];
+  const d = normalizeShortcutTarget(draft);
+  const before = normalizeShortcutTarget(nhrpShortcutTargetDraft(original));
+  const target = `${tunnel},${original?.target ?? d.target}`;
+  const ops: Op[] = [];
+
+  if (!original) ops.push({ op: "set_shortcut_target", value: target });
+  leaf(ops, "set_shortcut_target_holding_time", "delete_shortcut_target_holding_time",
+    before.holdingTime, d.holdingTime, target);
+  return ops;
+}
+
+export function nhrpDeleteShortcutTargetOps(tunnel: string, target: string): Op[] {
+  return [{ op: "delete_shortcut_target", value: `${tunnel},${target}` }];
+}

@@ -1,0 +1,653 @@
+"""Version allowlists are tables of path methods, never a hand-written set.
+
+A mapper that gates version-only nodes extends ``VersionedNodeMapper`` and
+keeps ``_VERSIONED_NODES`` (node -> the path methods under it) on the shared
+class. The base's ``versioned_nodes()`` reports a node only when those methods
+are on the mapper, and the builder calls its ``require_node`` before it reads
+one. An allowlist written by hand on a subclass, or one that checks only the
+set getter, still reports a node whose delete getter is missing, and the op
+then fails with ``AttributeError`` (a 500) instead of the ``ValueError`` the
+routers turn into a 400.
+
+The ipv4/ipv6 firewall mapper has no table: ``rule_path`` and ``chain_path``
+take the node as an argument, so there is no path method per node to name.
+``WITHOUT_TABLE`` lists every mapper with a version subclass and no table.
+
+The checks walk every mapper in the project, so a new one cannot skip the
+structure.
+"""
+
+import ast
+import importlib
+import inspect
+import pkgutil
+import re
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterator, List, Set, Tuple
+
+import pytest
+
+from vyos_builders.firewall.bridge_batch_builder import BridgeFirewallBatchBuilder
+from vyos_builders.firewall.groups_batch_builder import FirewallGroupsBatchBuilder
+from vyos_builders.interfaces.dummy import DummyInterfaceBuilderMixin
+from vyos_builders.ipsec.ipsec_batch_builder import IPSecBatchBuilder
+from vyos_mappers.base import BaseFeatureMapper, VersionedNodeMapper
+from vyos_mappers.dhcp_server.dhcp_server import DDNS_SCALAR_FIELDS
+from vyos_mappers.firewall.bridge import BridgeFirewallMapper
+from vyos_mappers.firewall.bridge_versions.v1_5 import BridgeFirewallMapperV1_5
+from vyos_mappers.firewall.family import NAMED_CHAIN, FirewallFamilyMapper
+from vyos_mappers.firewall.family_versions.v1_4 import FirewallFamilyMapperV1_4
+from vyos_mappers.firewall.family_versions.v1_5 import FirewallFamilyMapperV1_5
+from vyos_mappers.firewall.groups import FirewallGroupsMapper
+from vyos_mappers.firewall.groups_versions.v1_5 import FirewallGroupsMapperV1_5
+from vyos_mappers.interfaces.dummy import DummyInterfaceMapper
+from vyos_mappers.interfaces.dummy_versions.v1_5 import DummyMapper_v1_5
+from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
+from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
+from vyos_mappers.interfaces.macsec import MacsecInterfaceMapper
+from vyos_mappers.interfaces.vxlan import VxlanInterfaceMapper
+from vyos_mappers.ipsec.ipsec import IPSecMapper
+from vyos_mappers.ipsec.ipsec_versions.v1_5 import IPSecMapperV1_5
+from vyos_mappers.vrf.vrf import VrfMapper
+from vyos_mappers.vrf.vrf_versions.v1_5 import VrfMapperV1_5
+
+BACKEND = Path(__file__).resolve().parent.parent
+MAPPERS = BACKEND / "vyos_mappers"
+BUILDERS = BACKEND / "vyos_builders"
+ROUTERS = BACKEND / "routers"
+
+ALLOWLIST = "versioned_nodes"
+GATE = "require_node"
+TABLE = "_VERSIONED_NODES"
+LABEL = "_NODE_LABEL"
+ALLOWLIST_NAMES = re.compile(r"_?versioned_\w*nodes")
+GATE_NAMES = re.compile(r"_?require_\w*node")
+# A second name for ``node in versioned_nodes()``.
+MEMBERSHIP_NAMES = re.compile(r"_?(supports|supported|has|is|allows)_\w*node")
+BUILDER_GATE = "_versioned_path"
+
+# Classes that define ``versioned_nodes`` without a path-method table. The
+# VRF nodes are whole feature trees run through the global builders, so VRF
+# has no path method under them; ``_VERSIONED_FEATURES`` names the trees and
+# the builder gates them with ``require_feature``.
+EXEMPT = {
+    ("vrf/vrf.py", "VrfMapper"),
+    ("vrf/vrf_versions/v1_5.py", "VrfMapperV1_5"),
+}
+
+# ----------------------------------------------------------------------------
+# Source scan: one set of names in every mapper, builder and router
+# ----------------------------------------------------------------------------
+
+
+def _python_files(*roots: Path) -> Iterator[Path]:
+    for root in roots:
+        yield from sorted(root.rglob("*.py"))
+
+
+def _class_members(cls: ast.ClassDef) -> Set[str]:
+    names: Set[str] = set()
+    for stmt in cls.body:
+        if isinstance(stmt, ast.FunctionDef):
+            names.add(stmt.name)
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
+            names.add(stmt.target.id)
+        elif isinstance(stmt, ast.Assign):
+            names.update(target.id for target in stmt.targets if isinstance(target, ast.Name))
+    return names
+
+
+def _mapper_classes() -> Iterator[Tuple[str, str, Set[str]]]:
+    for path in _python_files(MAPPERS):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ClassDef):
+                yield path.relative_to(MAPPERS).as_posix(), node.name, _class_members(node)
+
+
+def test_only_the_base_class_defines_the_allowlist_and_the_gate():
+    own = {(path, name) for path, name, members in _mapper_classes() if members & {ALLOWLIST, GATE}}
+    assert own == {("base.py", "VersionedNodeMapper")} | EXEMPT
+
+
+def test_the_allowlist_has_one_set_of_names():
+    """No ``versioned_interface_nodes``, ``require_cache_node``, ``supports_node``,
+    private gate or module-level table."""
+    other_names = []
+    for path in _python_files(MAPPERS, BUILDERS, ROUTERS):
+        tree = ast.parse(path.read_text())
+        where = path.relative_to(BACKEND).as_posix()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                name = node.name
+            elif isinstance(node, ast.Attribute):
+                name = node.attr
+            else:
+                continue
+            if (
+                (ALLOWLIST_NAMES.fullmatch(name) and name != ALLOWLIST)
+                or (GATE_NAMES.fullmatch(name) and name != GATE)
+                or MEMBERSHIP_NAMES.fullmatch(name)
+            ):
+                other_names.append((where, name))
+        for stmt in tree.body:
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
+            for target in targets:
+                if isinstance(target, ast.Name) and re.fullmatch(r"_VERSIONED_\w*NODES", target.id):
+                    other_names.append((where, target.id))
+    assert other_names == []
+
+
+def test_the_exempt_vrf_allowlist_has_no_path_methods():
+    assert VrfMapper("1.4").versioned_nodes() == frozenset()
+    assert VrfMapperV1_5("1.5").versioned_nodes() == frozenset(VrfMapper._VERSIONED_FEATURES.values())
+    only_1_5 = [
+        name for name, member in vars(VrfMapperV1_5).items() if inspect.isfunction(member) and not hasattr(VrfMapper, name)
+    ]
+    assert only_1_5 == []
+    assert not hasattr(VrfMapper, GATE)
+    with pytest.raises(ValueError, match="^vrf service dhcp-server is not supported on this device$"):
+        VrfMapper("1.4").require_feature("dhcp")
+    VrfMapperV1_5("1.5").require_feature("dhcp")
+
+
+# Shared classes with a version subclass and no table, and why they have none.
+SAME_NODES = "both versions have the same nodes"
+FEATURE_TREES = "the nodes are whole feature trees, see EXEMPT"
+NODE_ARGUMENT = "the path methods take the node as an argument and check it against the device's list"
+WITHOUT_TABLE = {
+    "BabelMapper": NODE_ARGUMENT,
+    "DNSDynamicMapper": SAME_NODES,
+    "FirewallFamilyMapper": NODE_ARGUMENT,
+    "LargeCommunityListMapper": SAME_NODES,
+    "LoopbackInterfaceMapper": SAME_NODES,
+    "PKIMapper": SAME_NODES,
+    "RipMapper": NODE_ARGUMENT,
+    "SegmentRoutingMapper": SAME_NODES,
+    "TunnelInterfaceMapper": SAME_NODES,
+    "VrfMapper": FEATURE_TREES,
+    "VtiInterfaceMapper": SAME_NODES,
+}
+
+
+def test_every_mapper_with_a_version_subclass_has_a_table_or_a_reason():
+    without = {
+        sub.__mro__[1].__name__
+        for shared in BaseFeatureMapper.__subclasses__()
+        if shared is not VersionedNodeMapper
+        for sub in _subclasses(shared)
+        if "_versions." in sub.__module__
+    }
+    assert without == set(WITHOUT_TABLE)
+
+
+def test_the_family_firewall_builds_every_path_from_a_node_argument():
+    """No path method per rule node, so none a table row could name or a version could lack.
+
+    A method for one node takes a rule number or returns a path, on the shared class or on a subclass;
+    one without a return annotation counts, since it may return a path.
+    """
+    returns_a_path = (List[str], List[List[str]], inspect.Signature.empty)
+    builds_paths = {"__init__", "_chain_base", "chain_path", "rule_path", "rule_tree_paths"}
+    for cls, expected in (
+        (FirewallFamilyMapper, builds_paths),
+        (FirewallFamilyMapperV1_4, set()),
+        (FirewallFamilyMapperV1_5, set()),
+    ):
+        signatures = {name: inspect.signature(member) for name, member in vars(cls).items() if inspect.isfunction(member)}
+        found = {
+            name
+            for name, signature in signatures.items()
+            if "rule_number" in signature.parameters or signature.return_annotation in returns_a_path
+        }
+        assert found == expected, cls.__name__
+
+
+@pytest.mark.parametrize("family", ["ipv4", "ipv6"])
+def test_the_family_firewall_refuses_every_node_the_chain_or_version_lacks(family):
+    mappers = [FirewallFamilyMapperV1_4("1.4", family), FirewallFamilyMapperV1_5("1.5", family)]
+    rule_nodes = {node for mapper in mappers for node in mapper.rule_nodes(NAMED_CHAIN)}
+    chain_nodes = {
+        node for mapper in mappers for chain in (*mapper.base_chains(), NAMED_CHAIN) for node in mapper.chain_nodes(chain)
+    }
+    for mapper in mappers:
+        for chain in (*mapper.base_chains(), NAMED_CHAIN):
+            custom = chain == NAMED_CHAIN
+            for nodes, served, path in (
+                (rule_nodes, mapper.rule_nodes(chain), lambda node: mapper.rule_path(chain, 10, custom, node)),
+                (chain_nodes, mapper.chain_nodes(chain), lambda node: mapper.chain_path(chain, custom, node)),
+            ):
+                assert served < nodes, chain
+                for node in nodes - served:
+                    with pytest.raises(ValueError, match=f" {node} is not supported on this device$"):
+                        path(node)
+                for node in served:
+                    words = node.split(" ")
+                    assert path(node)[-len(words):] == words
+
+
+# ----------------------------------------------------------------------------
+# Every mapper family: the allowlist follows the table
+# ----------------------------------------------------------------------------
+
+
+def _subclasses(cls: type) -> Iterator[type]:
+    for sub in cls.__subclasses__():
+        yield sub
+        yield from _subclasses(sub)
+
+
+def _families() -> List[Tuple[Any, List[Any]]]:
+    """Every mapper class that owns a table, with its version subclasses."""
+    for module in pkgutil.walk_packages([str(MAPPERS)], "vyos_mappers."):
+        importlib.import_module(module.name)
+    owners = sorted(
+        (cls for cls in set(_subclasses(BaseFeatureMapper)) if TABLE in vars(cls)),
+        key=lambda cls: (cls.__module__, cls.__name__),
+    )
+    return [(owner, sorted(set(_subclasses(owner)), key=lambda cls: cls.__name__)) for owner in owners]
+
+
+FAMILIES = _families()
+FAMILY_IDS = [owner.__name__ for owner, _subs in FAMILIES]
+
+
+def _methods(entry: Any) -> Tuple[str, ...]:
+    return (entry,) if isinstance(entry, str) else tuple(entry)
+
+
+def test_the_walk_finds_the_mapper_families():
+    names = set(FAMILY_IDS)
+    assert len(names) >= 50
+    for cls in (
+        IPSecMapper,
+        BridgeFirewallMapper,
+        FirewallGroupsMapper,
+        DummyInterfaceMapper,
+        GeneveInterfaceMapper,
+        L2TPv3InterfaceMapper,
+        MacsecInterfaceMapper,
+        VxlanInterfaceMapper,
+    ):
+        assert cls.__name__ in names
+
+
+def test_every_table_owner_extends_the_base_and_every_child_of_the_base_owns_a_table():
+    owners = {owner for owner, _subs in FAMILIES}
+    assert owners == set(VersionedNodeMapper.__subclasses__())
+
+
+@pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
+def test_only_the_shared_class_has_the_table_and_the_label(owner, subclasses):
+    for entry in getattr(owner, TABLE).values():
+        for method in _methods(entry):
+            assert not hasattr(owner, method), f"{method} is on the shared class: its node is not version-only"
+    for sub in subclasses:
+        for name in (TABLE, LABEL):
+            assert name not in vars(sub), (sub.__name__, name)
+
+
+@pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
+def test_every_row_is_a_tuple_of_methods(owner, subclasses):
+    for node, methods in getattr(owner, TABLE).items():
+        assert isinstance(methods, tuple) and methods, node
+        assert len(set(methods)) == len(methods), node
+
+
+# The words before each node in a refusal. A feature without a row names the node alone.
+LABELS: Dict[str, str] = {
+    "BondingInterfaceMapper": "bonding {node}",
+    "BridgeFirewallMapper": "Bridge firewall rule {node}",
+    "BridgeInterfaceMapper": "bridge {node}",
+    "ConfigSyncMapper": "config-sync {node}",
+    "ConntrackSyncMapper": "conntrack-sync {node}",
+    "ContainerMapper": "container {node}",
+    "DHCPv6ServerMapper": "dhcpv6-server {node}",
+    "DNSForwardingMapper": "dns forwarding {node}",
+    "DummyInterfaceMapper": "dummy {node}",
+    "EthernetInterfaceMapper": "ethernet {node}",
+    "FailoverMapper": "failover {node}",
+    "FirewallGlobalOptionsMapper": "firewall global-options {node}",
+    "FirewallGroupsMapper": "firewall group {node}",
+    "FirewallZonesMapper": "firewall zone {node}",
+    "GeneveInterfaceMapper": "geneve {node}",
+    "IPSecMapper": "ipsec {node}",
+    "IPoEServerMapper": "ipoe-server {node}",
+    "InterfaceCatalogMapper": "show interfaces {node}",
+    "L2TPMapper": "l2tp {node}",
+    "L2TPv3InterfaceMapper": "l2tpv3 {node}",
+    "LLDPMapper": "lldp {node}",
+    "LocalRouteMapper": "policy local-route/local-route6 rule {node}",
+    "MacsecInterfaceMapper": "macsec {node}",
+    "NAT66Mapper": "nat66 {node}",
+    "NTPMapper": "ntp {node}",
+    "NhrpMapper": "nhrp {node}",
+    "OpenfabricMapper": "OpenFabric",
+    "OpenvpnInterfaceMapper": "openvpn {node}",
+    "PPPoEServerMapper": "pppoe-server {node}",
+    "PppoeInterfaceMapper": "pppoe {node}",
+    "PseudoEthernetInterfaceMapper": "pseudo-ethernet {node}",
+    "QoSMapper": "qos {node}",
+    "RouteMapMapper": "route-map rule {node}",
+    "RouteMapper": "policy route {node}",
+    "RouterAdvertMapper": "router-advert {node}",
+    "RpkiMapper": "rpki cache {node}",
+    "SSHMapper": "ssh {node}",
+    "SaltMinionMapper": "Salt Minion",
+    "ServiceMonitoringMapper": "service monitoring {node}",
+    "StaticRoutesMapper": "protocols static {node}",
+    "SuricataMapper": "Suricata",
+    "SystemMapper": "system {node}",
+    "TrafficEngineeringMapper": "Traffic Engineering",
+    "VirtualEthernetInterfaceMapper": "virtual-ethernet {node}",
+    "VppInterfaceMapper": "VPP",
+    "VxlanInterfaceMapper": "vxlan {node}",
+    "WireGuardMapper": "wireguard {node}",
+    "WirelessInterfaceMapper": "wireless {node}",
+    "WwanInterfaceMapper": "wwan {node}",
+}
+
+
+@pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
+def test_a_refused_node_is_named_by_the_feature_label(owner, subclasses):
+    label = LABELS.get(owner.__name__, "{node}")
+    mapper = next(cls for cls in (owner, *subclasses) if not inspect.isabstract(cls))("1.4")
+    absent = "a {node} no version has"
+    with pytest.raises(ValueError) as refused:
+        mapper.require_node(absent)
+    assert str(refused.value) == f"{label.replace('{node}', absent)} is not supported on this device"
+
+
+@pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
+def test_a_missing_path_method_takes_its_node_off_the_allowlist(owner, subclasses, monkeypatch):
+    table = getattr(owner, TABLE)
+    reported: Set[str] = set()
+    for cls in [owner, *subclasses]:
+        if inspect.isabstract(cls):
+            continue
+        for node in cls("1.5").versioned_nodes():
+            reported.add(node)
+            for method in _methods(table[node]):
+                with monkeypatch.context() as patch:
+                    for holder in cls.__mro__:
+                        if method in vars(holder):
+                            patch.delattr(holder, method)
+                    mapper = cls("1.5")
+                    assert node not in mapper.versioned_nodes(), (cls.__name__, node, method)
+                    with pytest.raises(ValueError):
+                        mapper.require_node(node)
+    assert reported == set(table), "a table row no version reports"
+
+
+@pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
+def test_the_table_names_every_method_only_a_version_subclass_has(owner, subclasses):
+    listed = {method for entry in getattr(owner, TABLE).values() for method in _methods(entry)}
+    for sub in subclasses:
+        unlisted = sorted(
+            name
+            for name, member in vars(sub).items()
+            if inspect.isfunction(member) and not name.startswith("_") and not hasattr(owner, name) and name not in listed
+        )
+        assert unlisted == [], sub.__name__
+
+
+def test_the_pinned_rows_name_real_classes_and_builders():
+    assert set(LABELS) <= set(FAMILY_IDS)
+    assert set(COMPUTED_GATES) <= set(_gating_builder_files())
+
+
+def test_a_mapper_without_a_table_has_no_version_only_method():
+    """A path method only a version subclass has needs the table, so its shared class extends the base."""
+    unlisted = [
+        (sub.__name__, name)
+        for shared in BaseFeatureMapper.__subclasses__()
+        if shared is not VersionedNodeMapper and TABLE not in vars(shared)
+        for sub in _subclasses(shared)
+        for name, member in vars(sub).items()
+        if inspect.isfunction(member) and not name.startswith("_") and not hasattr(shared, name)
+    ]
+    assert unlisted == []
+
+
+# ----------------------------------------------------------------------------
+# Builders: every gated path method is a table row
+# ----------------------------------------------------------------------------
+
+GATED_BUILDERS: Tuple[Tuple[Any, str], ...] = (
+    (IPSecMapper, "ipsec/ipsec_batch_builder.py"),
+    (BridgeFirewallMapper, "firewall/bridge_batch_builder.py"),
+    (FirewallGroupsMapper, "firewall/groups_batch_builder.py"),
+    (DummyInterfaceMapper, "interfaces/dummy.py"),
+    (GeneveInterfaceMapper, "interfaces/geneve.py"),
+    (L2TPv3InterfaceMapper, "interfaces/l2tpv3.py"),
+    (MacsecInterfaceMapper, "interfaces/macsec.py"),
+    (VxlanInterfaceMapper, "interfaces/vxlan.py"),
+)
+# Builder ops whose gate call builds the node name, with every node it can
+# name; each one is read below so the list cannot grow unseen. DHCP server
+# gates ``dynamic-dns-update <kind>`` and its scalar leaves by an f-string node.
+DDNS_DOMAINS = tuple(f"dynamic-dns-update {kind}" for kind in ("forward-domain", "reverse-domain"))
+DDNS_SCALARS = tuple(f"dynamic-dns-update {field}" for field in DDNS_SCALAR_FIELDS)
+COMPUTED_GATES: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "dhcp_server/dhcp_server_batch_builder.py": {
+        "delete_ddns_domain": DDNS_DOMAINS,
+        "delete_ddns_domain_dns_server": DDNS_DOMAINS,
+        "delete_ddns_domain_dns_server_port": DDNS_DOMAINS,
+        "delete_ddns_domain_key_name": DDNS_DOMAINS,
+        "delete_ddns_scalar": DDNS_SCALARS,
+        "set_ddns_domain": DDNS_DOMAINS,
+        "set_ddns_domain_dns_server_address": DDNS_DOMAINS,
+        "set_ddns_domain_dns_server_port": DDNS_DOMAINS,
+        "set_ddns_domain_key_name": DDNS_DOMAINS,
+        "set_ddns_scalar": DDNS_SCALARS,
+    },
+}
+
+
+Source = Tuple[str, Any]  # ("value", text) or ("parameter", position in a call)
+
+
+def _text(expression: ast.expr, module: Any) -> Any:
+    """The string an argument stands for: a literal, or a module constant
+    (``VPP_NODE``, ``mapper_module.NODE``). None when it is computed."""
+    if isinstance(expression, ast.Constant):
+        value: Any = expression.value
+    elif isinstance(expression, ast.Name):
+        value = getattr(module, expression.id, None)
+    elif isinstance(expression, ast.Attribute) and isinstance(expression.value, ast.Name):
+        value = getattr(getattr(module, expression.value.id, None), expression.attr, None)
+    else:
+        value = None
+    return value if isinstance(value, str) else None
+
+
+def _forwarding_gates(functions: List[ast.FunctionDef], module: Any) -> Dict[str, Tuple[Source, Source]]:
+    """Helpers that hand their own parameters on to ``_versioned_path`` as the
+    node or the method (the bridge and NAT66 ``_group_path``):
+    helper name -> where a call to it carries the node and the method."""
+    helpers: Dict[str, Tuple[Source, Source]] = {}
+    for function in functions:
+        if function.name == BUILDER_GATE:
+            continue
+        parameters = [argument.arg for argument in function.args.args][1:]
+        for call in ast.walk(function):
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == BUILDER_GATE):
+                continue
+            sources: List[Source] = []
+            for argument in call.args[:2]:
+                if isinstance(argument, ast.Name) and argument.id in parameters:
+                    sources.append(("parameter", parameters.index(argument.id)))
+                elif _text(argument, module) is not None:
+                    sources.append(("value", _text(argument, module)))
+            if len(sources) == 2 and any(kind == "parameter" for kind, _where in sources):
+                helpers[function.name] = (sources[0], sources[1])
+    return helpers
+
+
+def _gated_reads(builder_file: str) -> Tuple[Set[Tuple[str, str]], Dict[str, Any]]:
+    """Every ``(node, path method)`` the builder reads through its gate, and
+    the ops whose gate call computes the node, each with the path method it
+    reads (None when that is computed too)."""
+    module = importlib.import_module("vyos_builders." + builder_file.removesuffix(".py").replace("/", "."))
+    pairs: Set[Tuple[str, str]] = set()
+    computed: Dict[str, Any] = {}
+    tree = ast.parse((BUILDERS / builder_file).read_text())
+    functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
+    helpers = _forwarding_gates(functions, module)
+    for function in functions:
+        if function.name == BUILDER_GATE or function.name in helpers:
+            continue
+        for call in ast.walk(function):
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)):
+                continue
+            if call.func.attr in helpers:
+                found = [
+                    _text(call.args[where], module) if kind == "parameter" else where
+                    for kind, where in helpers[call.func.attr]
+                ]
+            elif call.func.attr == BUILDER_GATE:
+                found = [_text(call.args[0], module), _text(call.args[1], module)]
+            else:
+                continue
+            if None in found:
+                assert function.name not in computed, "one computed gate call per op"
+                computed[function.name] = found[1]
+            else:
+                pairs.add((found[0], found[1]))
+    return pairs, computed
+
+
+def _builder_pairs(builder_file: str) -> Set[Tuple[str, str]]:
+    pairs, computed = _gated_reads(builder_file)
+    assert computed == {}, "a gate call with a computed name"
+    return pairs
+
+
+@pytest.mark.parametrize("shared, builder_file", GATED_BUILDERS, ids=[case[1] for case in GATED_BUILDERS])
+def test_table_names_every_path_method_the_builder_gates(shared, builder_file):
+    listed = {(node, method) for node, entry in getattr(shared, TABLE).items() for method in _methods(entry)}
+    assert _builder_pairs(builder_file) == listed
+
+
+def _table_owner(builder_file: str) -> Any:
+    """The table owner a builder file gates on: ``x/x_batch_builder.py`` and
+    ``interfaces/x.py`` read ``vyos_mappers.x.x`` and ``vyos_mappers.interfaces.x``."""
+    path = Path(builder_file)
+    module = ".".join(("vyos_mappers", *path.parent.parts, path.stem.removesuffix("_batch_builder")))
+    owners = [owner for owner, _subs in FAMILIES if owner.__module__ == module]
+    assert len(owners) == 1, f"{builder_file}: no single table owner in {module}"
+    return owners[0]
+
+
+def _gating_builder_files() -> List[str]:
+    return [
+        path.relative_to(BUILDERS).as_posix()
+        for path in _python_files(BUILDERS)
+        if re.search(r"self\._versioned_path\(", path.read_text())
+    ]
+
+
+@pytest.mark.parametrize("builder_file", _gating_builder_files())
+def test_every_gated_method_of_every_builder_is_a_table_row(builder_file):
+    owner = _table_owner(builder_file)
+    table = getattr(owner, TABLE)
+    listed = {(node, method) for node, entry in table.items() for method in _methods(entry)}
+    gated, computed = _gated_reads(builder_file)
+    nodes_of = COMPUTED_GATES.get(builder_file, {})
+    assert set(computed) == set(nodes_of), builder_file
+    gated |= {(node, method) for op, method in computed.items() for node in nodes_of[op]}
+    assert {node for node, _method in gated} <= set(table)
+    assert sorted(gated - listed) == []
+
+
+def test_every_builder_gates_through_versioned_path():
+    """``require_node`` is called only inside ``_versioned_path(self, node, method, ...)``,
+    and no builder reads a mapper method by a literal name beside it."""
+    offenders = []
+    for path in _python_files(BUILDERS):
+        where = path.relative_to(BACKEND).as_posix()
+        for function in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for call in ast.walk(function):
+                if not isinstance(call, ast.Call):
+                    continue
+                if isinstance(call.func, ast.Attribute) and call.func.attr == GATE:
+                    parameters = [argument.arg for argument in function.args.args]
+                    if function.name != BUILDER_GATE or parameters[:3] != ["self", "node", "method"]:
+                        offenders.append((where, function.name, GATE))
+                elif (
+                    isinstance(call.func, ast.Name)
+                    and call.func.id == "getattr"
+                    and len(call.args) >= 2
+                    and isinstance(call.args[1], ast.Constant)
+                    and str(call.args[1].value).startswith("get_")
+                ):
+                    offenders.append((where, function.name, f"getattr {call.args[1].value}"))
+    assert offenders == []
+
+
+# ----------------------------------------------------------------------------
+# IPsec: each table key reaches the capabilities
+# ----------------------------------------------------------------------------
+
+IPSEC_CAPABILITIES: Dict[str, Callable[[Dict[str, Any]], List[Any]]] = {
+    "retransmission": lambda f: [f["retransmission_options"]["supported"]],
+    "ppk": lambda f: [f["ipsec"]["ppk"], f["site_to_site"]["ppk"], f["remote_access"]["ppk"]],
+    "proposal_esn": lambda f: [f["ike_groups"]["esn"], f["esp_groups"]["esn"]],
+    "childless": lambda f: [f["site_to_site"]["childless"], f["site_to_site"]["childless_values"]],
+    "s2s_unique": lambda f: [f["site_to_site"]["unique"], f["site_to_site"]["unique_values"]],
+    "always_send_cert": lambda f: [f["always_send_cert"]["supported"]],
+    "ra_bind": lambda f: [f["remote_access"]["bind"]],
+    "ra_childless": lambda f: [f["remote_access"]["childless"], f["remote_access"]["childless_values"]],
+    "pool_range": lambda f: [f["pool_range"]["supported"]],
+}
+
+
+def _ipsec_features(version: str) -> Dict[str, Any]:
+    return IPSecBatchBuilder(version=version).get_capabilities()["features"]
+
+
+def test_ipsec_capabilities_read_every_table_key(monkeypatch):
+    table = IPSecMapper._VERSIONED_NODES
+    assert set(IPSEC_CAPABILITIES) == set(table)
+    for node, read in IPSEC_CAPABILITIES.items():
+        assert all(read(_ipsec_features("1.5"))), node
+        assert not any(read(_ipsec_features("1.4.3"))), node
+        with monkeypatch.context() as patch:
+            patch.delattr(IPSecMapperV1_5, table[node][0])
+            assert not any(read(_ipsec_features("1.5"))), node
+
+
+# ----------------------------------------------------------------------------
+# Ops: a missing path method is a ValueError, not an AttributeError
+# ----------------------------------------------------------------------------
+
+
+def test_ipsec_op_with_a_missing_path_method_is_a_value_error(monkeypatch):
+    monkeypatch.delattr(IPSecMapperV1_5, "get_s2s_peer_childless_path")
+    builder = IPSecBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^ipsec childless is not supported on this device$"):
+        builder.delete_s2s_peer_childless("P1")
+
+
+def test_bridge_firewall_op_with_a_missing_path_method_is_a_value_error(monkeypatch):
+    monkeypatch.delattr(BridgeFirewallMapperV1_5, "get_rule_state")
+    builder = BridgeFirewallBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^Bridge firewall rule state is not supported on this device$"):
+        builder.delete_rule_state("forward", 10, "new")
+
+
+def test_firewall_groups_op_with_a_missing_path_method_is_a_value_error(monkeypatch):
+    monkeypatch.delattr(FirewallGroupsMapperV1_5, "get_remote_group_url_path")
+    builder = FirewallGroupsBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^firewall group remote-group is not supported on this device$"):
+        builder.delete_remote_group_url("G1")
+    assert "remote-group" not in FirewallGroupsMapperV1_5("1.5").supported_group_types()
+
+
+def test_dummy_op_with_a_missing_delete_getter_is_a_value_error(monkeypatch):
+    monkeypatch.delattr(DummyMapper_v1_5, "get_mac_path")
+    builder = DummyInterfaceBuilderMixin(version="1.5")
+    with pytest.raises(ValueError, match="^dummy mac is not supported on this device$"):
+        builder.delete_mac("dum0")
+    assert builder.get_capabilities()["features"]["mac"]["supported"] is False

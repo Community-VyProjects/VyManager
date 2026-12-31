@@ -11,14 +11,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, number_refusal, padded_argument_rows
 from vyos_builders.route_map.route_map_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
-    RANGES,
     RouteMapBatchBuilder,
 )
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route_map import RouteMapMapper, get_route_map_mapper
-from vyos_mappers.route_map.route_map import COMMUNITY_WELL_KNOWN
+from vyos_mappers.route_map.route_map import COMMUNITY_WELL_KNOWN, RANGES
 from vyos_mappers.route_map.route_map_versions import RouteMapMapperV1_5
 
 V14 = "1.4.3"
@@ -505,6 +505,46 @@ def test_bad_value_raises_before_any_op(method, args):
     assert builder.get_operations() == []
 
 
+# One sentence per leaf, whichever form the value missed: it names the number and the keywords.
+BANDWIDTH = "set extcommunity bandwidth must be 1-25600 or one of: cumulative, num-multipaths"
+COMMUNITY = "must be AA:NN (0-65535:0-65535) or a well-known community"
+
+
+@pytest.mark.parametrize("method, value, message", [
+    ("set_extcommunity_bandwidth", "0", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "25601", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "\u0663", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "max", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "Cumulative", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "", BANDWIDTH),
+    ("set_community_add", "internet", f"set community add {COMMUNITY}"),
+    ("set_community_replace", "no-exp", f"set community replace {COMMUNITY}"),
+    ("set_community_add", "", f"set community add {COMMUNITY}"),
+    ("set_community_add", "65536:1", f"set community add {COMMUNITY}"),
+    ("set_community_add", "\u0663:1", f"set community add {COMMUNITY}"),
+    ("set_community_replace", "1:2:3", f"set community replace {COMMUNITY}"),
+])
+def test_a_value_that_is_neither_form_of_the_leaf_is_refused_in_one_sentence(method, value, message):
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version)
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            getattr(builder, method)(N, "10", value)
+        assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("method, value", [
+    ("set_extcommunity_bandwidth", "cumulative"),
+    ("set_extcommunity_bandwidth", "25600"),
+    ("set_community_add", "no-export"),
+    ("set_community_replace", "65535:0"),
+])
+def test_a_listed_keyword_or_the_other_form_reaches_the_path(method, value):
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version)
+        getattr(builder, method)(N, "10", value)
+        assert builder.get_operations()[-1]["path"][-1] == value
+
+
 @pytest.mark.parametrize("value", BAD_WORDS)
 def test_source_peer_rejects_a_bad_word_on_1_5(value):
     builder = RouteMapBatchBuilder("1.5")
@@ -686,7 +726,7 @@ def test_capabilities_per_version():
         assert caps["ranges"]["evpn_vni"] == {"min": 1, "max": 16777214}
         assert caps["ranges"]["evpn_rd_asn4"] == {"min": 65536, "max": 4294967295}
         assert caps["ranges"]["evpn_rd_asn4_value"] == {"min": 0, "max": 65535}
-        assert {k: v for k, v in caps["ranges"].items() if k not in ("table", "evpn_vni")} == RANGES
+        assert {k: v for k, v in caps["ranges"].items() if k != "table"} == {k: v for k, v in RANGES.items() if k != "table"}
         assert "ip_access_list_ranges" not in caps
         assert caps["ranges"]["ip_access_list"] == {"min": 0, "max": 4294967295}
         assert caps["description_max_length"] == 255
@@ -699,7 +739,7 @@ def test_capabilities_read_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore these."""
     monkeypatch.setattr(RouteMapMapper, "versioned_nodes", lambda self: frozenset({"match source-peer"}))
     monkeypatch.setattr(RouteMapMapper, "evpn_route_types", lambda self: ("prefix",))
-    monkeypatch.setattr(RouteMapMapper, "table_range", lambda self: (1, 7))
+    monkeypatch.setattr(RouteMapMapper, "ranges", lambda self: {"table": {"min": 1, "max": 7}})
     monkeypatch.setattr(RouteMapMapper, "as_path_prepend_exclusive", lambda self: True)
     caps = RouteMapBatchBuilder(V14).get_capabilities()
     assert caps["features"]["match_source_peer"]["supported"] is True
@@ -711,7 +751,7 @@ def test_capabilities_read_the_mapper(monkeypatch):
 
 def test_builder_checks_read_the_mapper(monkeypatch):
     monkeypatch.setattr(RouteMapMapper, "evpn_route_types", lambda self: ("es",))
-    monkeypatch.setattr(RouteMapMapper, "table_range", lambda self: (1, 300))
+    monkeypatch.setattr(RouteMapMapper, "ranges", lambda self: {"table": {"min": 1, "max": 300}})
     builder = RouteMapBatchBuilder(V14)
     builder.set_match_evpn_route_type(N, "1", "es").set_table(N, "1", "300")
     with pytest.raises(ValueError):
@@ -738,7 +778,7 @@ def test_factory_returns_the_subclass_elsewhere(version):
 
 
 def test_version_only_paths_live_on_the_subclass():
-    for method in RouteMapMapper._VERSIONED_NODES.values():
+    for method in (m for methods in RouteMapMapper._VERSIONED_NODES.values() for m in methods):
         assert not hasattr(RouteMapMapper, method)
         assert method in RouteMapMapperV1_5.__dict__
     assert "__init__" not in RouteMapMapper.__dict__
@@ -754,3 +794,94 @@ def test_versions_package_has_no_1_4_file():
 def test_mapper_does_not_read_the_version():
     for cls in (RouteMapMapper, RouteMapMapperV1_5):
         assert not re.search(r"self\.version\b", inspect.getsource(cls))
+
+
+# A written number has no leading zero, also as a part of a composite value: the feature's own text names the form.
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_metric", ("RM", "10", "010"), "10", "^set metric must be "),
+    ("set_metric", ("RM", "10", "+010"), "+10", "^set metric must be "),
+    ("set_community_add", ("RM", "10", "0100:10"), "100:10", "^set community add must be AA:NN "),
+    ("set_community_add", ("RM", "10", "100:010"), "100:10", "^set community add must be AA:NN "),
+    ("set_large_community_add", ("RM", "10", "0100:10:1"), "100:10:1", "^set large-community add must be GA:LD1:LD2 "),
+    ("set_large_community_add", ("RM", "10", "100:010:1"), "100:10:1", "^set large-community add must be GA:LD1:LD2 "),
+    ("set_large_community_add", ("RM", "10", "100:10:01"), "100:10:1", "^set large-community add must be GA:LD1:LD2 "),
+    ("set_as_path_prepend", ("RM", "10", "065001 65002"), "65001 65002", "^set as-path prepend must be AS numbers "),
+    ("set_as_path_prepend", ("RM", "10", "65001 065002"), "65001 65002", "^set as-path prepend must be AS numbers "),
+    ("set_extcommunity_rt", ("RM", "10", "0100:10"), "100:10", "^set extcommunity rt must be ASN:NN "),
+    ("set_extcommunity_rt", ("RM", "10", "100:010"), "100:10", "^set extcommunity rt must be ASN:NN "),
+    ("set_extcommunity_bandwidth", ("RM", "10", "0100"), "100", "^set extcommunity bandwidth must be 1-25600 or one of: "),
+    ("set_table", ("RM", "10", "010"), "10", number_refusal("set table", 1, 4294967295)),
+    ("set_match_evpn_vni", ("RM", "10", "0100"), "100", number_refusal("match evpn vni", 1, 16777214)),
+    ("set_tag", ("RM", "10", "010"), "10", number_refusal("set tag", 1, 65535)),
+    # A rule that continue or goto names is written as a leaf value.
+    ("set_rule_continue", ("RM", "10", "020"), "20", number_refusal("continue", 1, 65535)),
+    ("set_rule_on_match_goto", ("RM", "10", "030"), "30", number_refusal("on-match goto", 1, 65535)),
+])
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: RouteMapBatchBuilder("1.5"), method, args, plain, refusal)
+
+
+# A rule is a tag node, and ``match ip ... access-list`` picks a ``policy access-list`` by its number, a tag
+# too: every op names them as the device stores them.
+ACCESS_LIST_PICKS = (
+    "set_match_ip_address_access_list", "set_match_ip_nexthop_access_list", "set_match_ip_route_source_access_list",
+)  # fmt: skip
+STORED_ROWS = padded_argument_rows(
+    RouteMapBatchBuilder,
+    [(method, (N, *args)) for method, args, *_ in CASES + V15_CASES],
+    lambda method, parameter: parameter == "rule" or (parameter == "access_list" and method in ACCESS_LIST_PICKS),
+    ("1.5",),
+) + [("1.5", "restore_rule", (N, "020", {"action": "permit"}), "020")]
+
+
+@pytest.mark.parametrize(
+    "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
+)
+def test_a_stored_number_reaches_the_path_unchanged(version, method, args, stored):
+    check_stored_number_reaches_the_path(RouteMapBatchBuilder(version), method, args, stored)
+
+
+def test_every_op_that_names_a_rule_is_in_the_stored_rows():
+    assert {row[1] for row in STORED_ROWS} == {
+        name
+        for name, method in inspect.getmembers(RouteMapBatchBuilder, inspect.isfunction)
+        if not name.startswith("_") and "rule" in inspect.signature(method).parameters
+    }
+    assert {row[1] for row in STORED_ROWS if row[1] != "restore_rule" and row[3] != "010"} == set(ACCESS_LIST_PICKS)
+
+
+@pytest.mark.parametrize("value", ["eth0,eth1", "eth'0", 'eth"0', "eth 0", " eth0", "eth\n0", "eth0\x07", "eth\u00e9", ""])
+def test_match_interface_refuses_a_name_that_is_not_one_cli_word(value):
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version)
+        with pytest.raises(ValueError, match="^match interface must be an interface name$"):
+            builder.set_match_interface(N, "10", value)
+        assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("value", ["pim6reg", "eth0.100", "pod-test", "eth99"])
+def test_match_interface_takes_any_existing_interface(value):
+    # The lab leaf takes its regex OR any existing interface (pim6reg, both labs).
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version).set_match_interface(N, "10", value)
+        assert builder.get_operations()[0]["path"][-2:] == ["interface", value]
+
+
+# The lab ipv6-address and ip-address validators refuse an IPv6 address with a dotted IPv4 tail.
+@pytest.mark.parametrize("value", ["::ffff:192.0.2.1", "64:ff9b::192.0.2.1"])
+@pytest.mark.parametrize("method, refusal", [
+    ("set_match_ipv6_nexthop_address", "match ipv6 nexthop address must be an IPv6 address"),
+    ("set_ipv6_nexthop_global", "set ipv6-next-hop global must be an IPv6 address"),
+    ("set_ipv6_nexthop_local", "set ipv6-next-hop local must be an IPv6 address"),
+    ("set_evpn_gateway_ipv6", "set evpn gateway ipv6 must be an IPv6 address"),
+    ("set_match_peer", "match peer must be an IPv4 or IPv6 address"),
+    ("set_src", "set src must be an IPv4 or IPv6 address"),
+])
+def test_an_ipv6_address_with_a_dotted_ipv4_tail_is_refused(method, refusal, value):
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version)
+        with pytest.raises(ValueError, match=f"^{refusal}$"):
+            getattr(builder, method)(N, "10", value)
+        assert builder.get_operations() == []
+        getattr(builder, method)(N, "10", "2001:db8::1")
+        assert builder.get_operations()[0]["path"][-1] == "2001:db8::1"

@@ -94,9 +94,7 @@ class FlowtablesConfigResponse(BaseModel):
 @router.get("/capabilities")
 async def get_flowtables_capabilities(request: Request):
     """
-    Get flowtables capabilities based on device VyOS version.
-
-    Returns feature flags indicating supported operations.
+    Get the flowtable offload values from the mapper.
 
     Requires READ permission on FIREWALL_FLOWTABLES feature.
     """
@@ -104,16 +102,7 @@ async def get_flowtables_capabilities(request: Request):
 
     try:
         service = get_session_vyos_service(request)
-        version = service.get_version()
-        builder = FlowtablesBatchBuilder(version=version)
-        capabilities = builder.get_capabilities()
-
-        # Add instance info
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
-
-        return capabilities
+        return FlowtablesBatchBuilder(version=service.get_version()).get_capabilities()
     except HTTPException:
         raise
     except Exception:
@@ -178,10 +167,14 @@ async def batch_configure_flowtable(request: Request, batch_request: FlowtableBa
 
         # Every op takes the flowtable name; a value op also takes the op
         # value (test_firewall_flowtables_batch_router locks the arity).
-        for operation in batch_request.operations:
-            call_item_batch_op(
-                batch, operation.op, batch_request.flowtable_name, operation.value
-            )
+        try:
+            for operation in batch_request.operations:
+                call_item_batch_op(
+                    batch, operation.op, batch_request.flowtable_name, operation.value
+                )
+        except ValueError as exc:
+            # The mapper rejects a name or offload value the lab would reject.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         if batch.is_empty():
             return VyOSResponse(success=True, data={"message": "No operations to execute"})

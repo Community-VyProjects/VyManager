@@ -3,9 +3,18 @@
 service broadcast-relay is the same on VyOS 1.4 and 1.5. One class holds the commands.
 """
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "broadcast-relay"]
+
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "instance_id": {"min": 1, "max": 99},
+    "port": {"min": 1, "max": 65535},
+}
 
 
 class BroadcastRelayMapper(BaseFeatureMapper):
@@ -15,6 +24,9 @@ class BroadcastRelayMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_broadcast_relay_config
 
         return parse_broadcast_relay_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def _id(self, relay_id: str) -> List[str]:
         return BASE + ["id", relay_id]
@@ -27,7 +39,7 @@ class BroadcastRelayMapper(BaseFeatureMapper):
         return BASE + ["disable"]
 
     def get_broadcast_relay_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Instance paths
@@ -52,10 +64,10 @@ class BroadcastRelayMapper(BaseFeatureMapper):
         return self._id(relay_id) + ["disable"]
 
     def get_instance_interface(self, relay_id: str, interface: str) -> List[str]:
-        return self._id(relay_id) + ["interface", interface]
+        return self._id(relay_id) + ["interface", interface_name("interface", interface)]
 
     def get_instance_interface_delete(self, relay_id: str, interface: str) -> List[str]:
-        return self._id(relay_id) + ["interface", interface]
+        return self._id(relay_id) + ["interface", interface_name("interface", interface)]
 
     def get_instance_interfaces_delete(self, relay_id: str) -> List[str]:
         return self._id(relay_id) + ["interface"]

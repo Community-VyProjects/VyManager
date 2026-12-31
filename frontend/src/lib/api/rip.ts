@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   ripDistributeListGlobalOps,
   ripDistributeListInterfaceOps,
@@ -53,13 +54,13 @@ export interface RipInterface {
 
 export interface RipNetworkDistance {
   prefix: string;
-  distance?: number | null;
+  distance?: number | string | null;
   access_list?: string | null;
 }
 
 export interface RipRedistribute {
   protocol: string;
-  metric?: number | null;
+  metric?: number | string | null;
   route_map?: string | null;
 }
 
@@ -88,6 +89,11 @@ export interface RipConfig {
   timers: RipTimers;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type RipRangeKey = "distance" | "metric" | "timer" | "md5_key_id" | "access_list";
+
+export type RipRanges = Record<RipRangeKey, NumberRange>;
+
 export interface RipCapabilities {
   version: string;
   features: {
@@ -102,6 +108,7 @@ export interface RipCapabilities {
     redistribute: { supported: boolean; description: string; protocols: string[] };
     timers: { supported: boolean; description: string };
   };
+  ranges: RipRanges;
   instance_name?: string;
   instance_id?: string;
 }
@@ -138,11 +145,7 @@ class RipService {
   async batchConfigure(operations: RipBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/rip/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   // ==========================================================================

@@ -16,7 +16,7 @@ Browser ── Next.js frontend ── FastAPI backend ── VyOS HTTP API (per
 
 ## Frontend
 
-Next.js (App Router, TypeScript) serves the UI and owns authentication. It uses Better Auth for login and session issuance, Prisma as the ORM, and Zustand for client state. The browser never calls the backend directly for HTTP: server-side proxy routes under `/api/vyos`, `/api/session` and `/api/dashboard` forward requests to the backend at `BACKEND_URL`, passing the session cookie along. `BACKEND_URL` is read at request time, so it can be changed without rebuilding the image.
+Next.js (App Router, TypeScript) serves the UI and owns authentication. It uses Better Auth for login and session issuance, Prisma as the ORM, and Zustand for client state. The browser never calls the backend directly for HTTP: server-side proxy routes under `/api` (`vyos`, `session`, `dashboard`, `user`, `user-management`, `tokens`, `organizations` and `oauth-config`) forward requests to the backend at `BACKEND_URL`, passing the session cookie along. `BACKEND_URL` is read at request time, so it can be changed without rebuilding the image.
 
 WebSockets are the exception. The terminal console and live monitoring connect from the browser straight to the backend: in development (frontend on port 3000) to `<host>:8000`, in production to the same origin, which means a reverse proxy must upgrade WebSocket connections on `/vyos/monitoring/ws/*` and `/vyos/console/ws/*` and forward them to the backend. `NEXT_PUBLIC_WS_URL` overrides this at build time.
 
@@ -50,11 +50,12 @@ PostgreSQL 16. The schema is defined once, in `frontend/prisma/schema.prisma`; t
 | `active_sessions` | Which instance each user is currently connected to |
 | `user_instance_roles`, `user_feature_permissions` | RBAC grants |
 | `api_tokens` | Personal access tokens (hashed) |
-| `audit_logs` | Config-mutating API calls |
+| `audit_logs` | Mutating API calls of signed-in users: to routers, and to sites, instances, backups, users, tokens, organizations and single sign-on |
 | `dashboard_layouts`, `user_table_layouts`, `firewall_separators`, `scheduled_power_actions` | UI and scheduling state |
 | `oauth_providers`, `oauth_role_mappings` | External OAuth login configuration |
+| `staged_changes` | Config changes staged for a router and not committed yet, encrypted |
 
-No VyOS configuration is stored in the database. VyManager reads the running configuration from the router on demand and caches it in memory per instance; the router remains the source of truth.
+The router's configuration is not stored in the database; only changes staged for it and not committed yet are, encrypted with `SSH_ENCRYPTION_KEY`. VyManager reads the running configuration from the router on demand and caches it in memory per instance; the router remains the source of truth.
 
 ## Startup
 

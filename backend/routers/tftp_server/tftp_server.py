@@ -14,11 +14,13 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.tftp_server import TFTPServerMapper
 from vyos_builders.tftp_server import TFTPServerBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -41,6 +43,7 @@ class TFTPServerListenAddress(BaseModel):
 
 class TFTPServerConfig(BaseModel):
     """Full TFTP server configuration."""
+    configured: bool = False
     directory: Optional[str] = None
     allow_upload: bool = False
     port: Optional[str] = None
@@ -83,9 +86,7 @@ async def get_tftp_server_capabilities(request: Request):
         service = get_session_vyos_service(request)
         builder = TFTPServerBatchBuilder(version=service.get_version())
         caps = builder.get_capabilities()
-        if hasattr(request.state, "instance") and request.state.instance:
-            caps["instance_name"] = request.state.instance.get("name")
-            caps["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(caps, request)
         return caps
     except HTTPException:
         raise
@@ -107,7 +108,7 @@ async def get_tftp_server_config(http_request: Request, refresh: bool = False):
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("tftp_server", version)
+        mapper = cast(TFTPServerMapper, CommandMapperRegistry.get_mapper("tftp_server", version))
         return TFTPServerConfig(**mapper.parse_config(full_config))
     except HTTPException:
         raise

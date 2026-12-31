@@ -12,24 +12,25 @@ Version differences:
   - Schema is identical on VyOS 1.4 and 1.5
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.event_handler import EventHandlerMapper
 from vyos_builders.base import BatchBuilder
 
 
 class EventHandlerBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("event_handler", version)
+        self.m = cast(
+            EventHandlerMapper,
+            CommandMapperRegistry.get_mapper("event_handler", version),
+        )
 
     # -----------------------------------------------------------------------
     # Capabilities
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
         return {
             "version": self.version,
             "features": {
@@ -54,15 +55,14 @@ class EventHandlerBatchBuilder(BatchBuilder):
                     "description": "Environment variables injected into the script process",
                 },
             },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
-            },
         }
 
     # -----------------------------------------------------------------------
-    # Event-level delete
+    # Service and event-level delete
     # -----------------------------------------------------------------------
+
+    def delete_event_handler(self) -> "EventHandlerBatchBuilder":
+        return self.add_delete(self.m.get_event_handler_delete())
 
     def delete_event(self, name: str) -> "EventHandlerBatchBuilder":
         return self.add_delete(self.m.get_event_delete(name))

@@ -1,18 +1,27 @@
 """Read-model for VRF config.
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
-the tree. VRF static routes are read by the global static route walker and
-the VRF DHCP server by the global DHCP server read model.
+the tree. VRF static routes are read by the global static route walker, and
+the VRF RPKI, failover, OSPF, OSPFv3, IS-IS, BGP, DHCP server and DHCPv6
+server trees by the global read models.
 """
 
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, Iterator, List, Optional, Tuple, cast
 
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.bgp.bgp import BgpMapper
 from vyos_mappers.dhcp_server.dhcp_server import DHCPServerMapper
+from vyos_mappers.dhcpv6_server.dhcpv6_server import DHCPv6ServerMapper
+from vyos_mappers.failover.failover import FailoverMapper
+from vyos_mappers.interface_nodes import interface_nodes
+from vyos_mappers.isis.isis import IsisMapper
+from vyos_mappers.masked_secret import MASKED_SECRET
+from vyos_mappers.ospf.ospf import OspfMapper
+from vyos_mappers.ospfv3.ospfv3 import Ospfv3Mapper
+from vyos_mappers.rpki.rpki import RpkiMapper
 from vyos_mappers.static_routes.config_parse import parse_routes
 from vyos_mappers.static_routes.static_routes import StaticRoutesMapper
 
-MASKED_SECRET = "***"
 
 # Secret leaves in each raw sub-tree the response returns; "*" is a tag node.
 _SECRET_PATHS: Dict[str, Tuple[Tuple[str, ...], ...]] = {
@@ -46,18 +55,71 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     if not vrf_config:
         return {"bind_to_all": False, "instances": []}
 
-    # The static route and DHCP server trees are the global ones; their
-    # mappers pick the version form.
+    # The static route, RPKI, failover, OSPF, OSPFv3, IS-IS, BGP, DHCP server
+    # and DHCPv6 server trees are the global ones; their mappers pick the
+    # version form.
     static_mapper = cast(
         StaticRoutesMapper, CommandMapperRegistry.get_mapper("static_routes", mapper.version)
     )
     dhcp_mapper = cast(
         DHCPServerMapper, CommandMapperRegistry.get_mapper("dhcp_server", mapper.version)
     )
+    dhcpv6_mapper = cast(
+        DHCPv6ServerMapper, CommandMapperRegistry.get_mapper("dhcpv6_server", mapper.version)
+    )
+    rpki_mapper = cast(RpkiMapper, CommandMapperRegistry.get_mapper("rpki", mapper.version))
+    failover_mapper = cast(FailoverMapper, CommandMapperRegistry.get_mapper("failover", mapper.version))
+    ospf_mapper = cast(OspfMapper, CommandMapperRegistry.get_mapper("ospf", mapper.version))
+    ospfv3_mapper = cast(Ospfv3Mapper, CommandMapperRegistry.get_mapper("ospfv3", mapper.version))
+    isis_mapper = cast(IsisMapper, CommandMapperRegistry.get_mapper("isis", mapper.version))
+    bgp_mapper = cast(BgpMapper, CommandMapperRegistry.get_mapper("bgp", mapper.version))
+    # IS-IS in a VRF picks its SRv6 locator from the global segment-routing tree.
+    protocols = full_config.get("protocols")
+    segment_routing = protocols.get("segment-routing") if isinstance(protocols, dict) else None
     return {
         "bind_to_all": "bind-to-all" in vrf_config,
-        "instances": parse_vrf_instances(vrf_config.get("name", {}), static_mapper, dhcp_mapper),
+        "instances": parse_vrf_instances(
+            vrf_config.get("name", {}),
+            parse_vrf_members(full_config.get("interfaces")),
+            static_mapper,
+            dhcp_mapper,
+            dhcpv6_mapper,
+            rpki_mapper,
+            failover_mapper,
+            ospf_mapper,
+            ospfv3_mapper,
+            isis_mapper,
+            bgp_mapper,
+            segment_routing,
+            full_config.get("interfaces"),
+        ),
     }
+
+
+def _vrf_bindings(interfaces_config: Any) -> Iterator[Tuple[str, str, Tuple[str, ...]]]:
+    """Each interface or sub-interface in a VRF: the VRF, its kernel name and its config path."""
+    for name, path, node in interface_nodes(interfaces_config):
+        vrf = node.get("vrf")
+        if isinstance(vrf, str):
+            yield vrf, name, path
+
+
+def parse_vrf_members(interfaces_config: Any) -> Dict[str, List[str]]:
+    """Interface names bound to each VRF (``interfaces <type> <if> [vif ...] vrf <vrf>``).
+
+    A VRF routing protocol takes only its member interfaces, so the VRF tabs
+    offer those. Sub-interfaces are named as the kernel names them:
+    ``<if>.<vif>``, ``<if>.<vif-s>`` and ``<if>.<vif-s>.<vif-c>``.
+    """
+    members: Dict[str, List[str]] = {}
+    for vrf, name, _path in _vrf_bindings(interfaces_config):
+        members.setdefault(vrf, []).append(name)
+    return {vrf: sorted(names) for vrf, names in members.items()}
+
+
+def vrf_member_paths(interfaces_config: Any, vrf: str) -> List[Tuple[str, ...]]:
+    """The path of each ``vrf`` leaf that puts an interface or sub-interface in this VRF."""
+    return [(*path, "vrf") for bound, _name, path in _vrf_bindings(interfaces_config) if bound == vrf]
 
 
 def _mask_path(node: Any, path: Tuple[str, ...]) -> Any:
@@ -128,252 +190,107 @@ def parse_static_config(
     }
 
 
-def parse_rpki_config(protocols_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse RPKI configuration from VRF protocols.
+def parse_rpki_summary(protocols_config: dict, rpki_mapper: RpkiMapper) -> Dict[str, Any]:
+    """RPKI under ``vrf name <vrf> protocols rpki``.
 
-    Presence is key membership: a bare ``protocols rpki`` parses as ``{}``
-    and is still a node the screen can remove.
+    The tree is the global ``protocols rpki`` tree, so the global read model
+    parses it. ``configured`` is key membership (a bare node is still one the
+    screen can remove), and an unconfigured VRF returns the same shape.
     """
-    if "rpki" not in protocols_config:
-        return None
-    rpki_config = protocols_config.get("rpki") or {}
-
-    caches = []
-    for cache_name, cache_data in (rpki_config.get("cache", {}) or {}).items():
-        if cache_data is None:
-            cache_data = {}
-        ssh = None
-        ssh_data = cache_data.get("ssh", {})
-        if ssh_data:
-            ssh = {
-                "key": ssh_data.get("key"),
-                "username": ssh_data.get("username"),
-            }
-        caches.append(
-            {
-                "name": cache_name,
-                "port": int(cache_data["port"]) if cache_data.get("port") else None,
-                "preference": int(cache_data["preference"]) if cache_data.get("preference") else None,
-                "source_address": cache_data.get("source-address"),
-                "ssh": ssh,
-            }
-        )
-
+    configured = "rpki" in protocols_config
     return {
-        "caches": caches,
-        "expire_interval": int(rpki_config["expire-interval"]) if rpki_config.get("expire-interval") else None,
-        "polling_period": int(rpki_config["polling-period"]) if rpki_config.get("polling-period") else None,
-        "retry_interval": int(rpki_config["retry-interval"]) if rpki_config.get("retry-interval") else None,
-        "raw_config": rpki_config,
+        "configured": configured,
+        "raw_config": (protocols_config["rpki"] or {}) if configured else None,
+        "config": rpki_mapper.parse_config({"protocols": protocols_config}),
     }
 
 
-def _parse_failover_check(check_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse failover check configuration."""
-    if not check_config:
-        return None
+def parse_failover_summary(protocols_config: dict, failover_mapper: FailoverMapper) -> Dict[str, Any]:
+    """Failover routes under ``vrf name <vrf> protocols failover``.
 
-    targets = []
-    for addr, target_data in (check_config.get("target", {}) or {}).items():
-        if target_data is None:
-            target_data = {}
-        targets.append(
-            {
-                "address": addr,
-                "interface": target_data.get("interface"),
-                "vrf": target_data.get("vrf"),
-            }
-        )
-
+    The tree is the global ``protocols failover`` tree, so the global read
+    model parses it. ``configured`` is key membership, and an unconfigured
+    VRF returns the same shape.
+    """
+    configured = "failover" in protocols_config
     return {
-        "policy": check_config.get("policy"),
-        "port": int(check_config["port"]) if check_config.get("port") else None,
-        "targets": targets,
-        "timeout": int(check_config["timeout"]) if check_config.get("timeout") else None,
-        "type": check_config.get("type"),
+        "configured": configured,
+        "raw_config": (protocols_config["failover"] or {}) if configured else None,
+        "config": failover_mapper.parse_config({"protocols": protocols_config}),
     }
 
 
-def parse_failover_config(protocols_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse failover configuration from VRF protocols."""
-    if "failover" not in protocols_config:
-        return None
-    failover_config = protocols_config["failover"] or {}
+def parse_ospf_summary(protocols_config: dict, ospf_mapper: OspfMapper) -> Dict[str, Any]:
+    """OSPF under ``vrf name <vrf> protocols ospf``.
 
-    routes = []
-    for dest, dest_data in (failover_config.get("route", {}) or {}).items():
-        if dest_data is None:
-            dest_data = {}
-
-        next_hops = []
-        for nh_addr, nh_data in (dest_data.get("next-hop", {}) or {}).items():
-            if nh_data is None:
-                nh_data = {}
-            next_hops.append(
-                {
-                    "address": nh_addr,
-                    "check": _parse_failover_check(nh_data.get("check", {})),
-                    "interface": nh_data.get("interface"),
-                    "metric": int(nh_data["metric"]) if nh_data.get("metric") else None,
-                    "onlink": "onlink" in nh_data,
-                }
-            )
-
-        dhcp_interfaces = []
-        for iface_name, iface_data in (dest_data.get("dhcp-interface", {}) or {}).items():
-            if iface_data is None:
-                iface_data = {}
-            dhcp_interfaces.append(
-                {
-                    "name": iface_name,
-                    "check": _parse_failover_check(iface_data.get("check", {})),
-                    "interface": iface_data.get("interface"),
-                    "metric": int(iface_data["metric"]) if iface_data.get("metric") else None,
-                    "onlink": "onlink" in iface_data,
-                }
-            )
-
-        routes.append(
-            {
-                "destination": dest,
-                "next_hops": next_hops,
-                "dhcp_interfaces": dhcp_interfaces,
-            }
-        )
-
-    return {"routes": routes, "raw_config": failover_config}
-
-
-def parse_ospf_summary(protocols_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse OSPF summary from VRF protocols."""
-    if "ospf" not in protocols_config:
-        return None
-    ospf_config = protocols_config["ospf"] or {}
-
-    router_id = None
-    params = ospf_config.get("parameters", {})
-    if isinstance(params, dict):
-        router_id = params.get("router-id")
-
-    areas = list(ospf_config.get("area", {}).keys()) if isinstance(ospf_config.get("area"), dict) else []
-    interfaces = list(ospf_config.get("interface", {}).keys()) if isinstance(ospf_config.get("interface"), dict) else []
-    redistribute = list(ospf_config.get("redistribute", {}).keys()) if isinstance(ospf_config.get("redistribute"), dict) else []
-
+    The tree is the global ``protocols ospf`` tree, so the global read model
+    parses it (secrets masked there). ``configured`` is key membership, and
+    an unconfigured VRF returns the same shape.
+    """
+    configured = "ospf" in protocols_config
+    scoped = {"ospf": protocols_config["ospf"] or {}} if configured else {}
     return {
-        "configured": True,
-        "router_id": router_id,
-        "areas": areas,
-        "interfaces": interfaces,
-        "redistribute": redistribute,
-        "raw_config": masked_raw("ospf", ospf_config),
+        "configured": configured,
+        "raw_config": masked_raw("ospf", protocols_config["ospf"] or {}) if configured else None,
+        "config": ospf_mapper.parse_config({"protocols": scoped}),
     }
 
 
-def parse_ospfv3_summary(protocols_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse OSPFv3 summary from VRF protocols."""
-    if "ospfv3" not in protocols_config:
-        return None
-    ospfv3_config = protocols_config["ospfv3"] or {}
+def parse_ospfv3_summary(protocols_config: dict, ospfv3_mapper: Ospfv3Mapper) -> Dict[str, Any]:
+    """OSPFv3 under ``vrf name <vrf> protocols ospfv3``.
 
-    router_id = None
-    params = ospfv3_config.get("parameters", {})
-    if isinstance(params, dict):
-        router_id = params.get("router-id")
-
-    areas = list(ospfv3_config.get("area", {}).keys()) if isinstance(ospfv3_config.get("area"), dict) else []
-    interfaces = list(ospfv3_config.get("interface", {}).keys()) if isinstance(ospfv3_config.get("interface"), dict) else []
-    redistribute = list(ospfv3_config.get("redistribute", {}).keys()) if isinstance(ospfv3_config.get("redistribute"), dict) else []
-
+    The tree is the global ``protocols ospfv3`` tree, so the global read model
+    parses it. ``configured`` is key membership, and an unconfigured VRF
+    returns the same shape.
+    """
+    configured = "ospfv3" in protocols_config
+    scoped = {"ospfv3": protocols_config["ospfv3"] or {}} if configured else {}
     return {
-        "configured": True,
-        "router_id": router_id,
-        "areas": areas,
-        "interfaces": interfaces,
-        "redistribute": redistribute,
-        "raw_config": ospfv3_config,
+        "configured": configured,
+        "raw_config": (protocols_config["ospfv3"] or {}) if configured else None,
+        "config": ospfv3_mapper.parse_config({"protocols": scoped}),
     }
 
 
-def parse_isis_summary(protocols_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse IS-IS summary from VRF protocols."""
-    if "isis" not in protocols_config:
-        return None
-    isis_config = protocols_config["isis"] or {}
+def parse_isis_summary(
+    protocols_config: dict, isis_mapper: IsisMapper, segment_routing: Any
+) -> Dict[str, Any]:
+    """IS-IS under ``vrf name <vrf> protocols isis``.
 
-    net = isis_config.get("net")
-    interfaces = list(isis_config.get("interface", {}).keys()) if isinstance(isis_config.get("interface"), dict) else []
-
-    redistribute_ipv4 = []
-    redistribute_ipv6 = []
-    redist = isis_config.get("redistribute", {})
-    if isinstance(redist, dict):
-        ipv4_redist = redist.get("ipv4", {})
-        if isinstance(ipv4_redist, dict):
-            redistribute_ipv4 = list(ipv4_redist.keys())
-        ipv6_redist = redist.get("ipv6", {})
-        if isinstance(ipv6_redist, dict):
-            redistribute_ipv6 = list(ipv6_redist.keys())
-
+    The tree is the global ``protocols isis`` tree, so the global read model
+    parses it. ``configured`` is key membership (a bare node parses as {}),
+    and an unconfigured VRF returns the same shape.
+    """
+    configured = "isis" in protocols_config
+    scoped: Dict[str, Any] = {"segment-routing": segment_routing}
+    if configured:
+        scoped["isis"] = protocols_config["isis"]
     return {
-        "configured": True,
-        "net": net,
-        "interfaces": interfaces,
-        "redistribute_ipv4": redistribute_ipv4,
-        "redistribute_ipv6": redistribute_ipv6,
-        "raw_config": masked_raw("isis", isis_config),
+        "configured": configured,
+        "raw_config": masked_raw("isis", protocols_config["isis"] or {}) if configured else None,
+        "config": isis_mapper.parse_config({"protocols": scoped}),
     }
 
 
-def parse_bgp_summary(protocols_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse BGP summary from VRF protocols."""
-    if "bgp" not in protocols_config:
-        return None
-    bgp_config = protocols_config["bgp"] or {}
+def parse_bgp_summary(
+    protocols_config: dict, bgp_mapper: BgpMapper, segment_routing: Any, interfaces: Any
+) -> Dict[str, Any]:
+    """BGP under ``vrf name <vrf> protocols bgp``.
 
-    system_as = None
-    as_val = bgp_config.get("system-as")
-    if as_val:
-        try:
-            system_as = int(as_val)
-        except (ValueError, TypeError):
-            pass  # Unparseable system-as reads as unset.
-
-    router_id = None
-    params = bgp_config.get("parameters", {})
-    if isinstance(params, dict):
-        router_id = params.get("router-id")
-
-    neighbors = list(bgp_config.get("neighbor", {}).keys()) if isinstance(bgp_config.get("neighbor"), dict) else []
-    peer_groups = list(bgp_config.get("peer-group", {}).keys()) if isinstance(bgp_config.get("peer-group"), dict) else []
-
-    address_families = []
-    af_config = bgp_config.get("address-family", {})
-    if isinstance(af_config, dict):
-        for afi, af_data in af_config.items():
-            if af_data and isinstance(af_data, dict):
-                networks = []
-                network_config = af_data.get("network", {})
-                if isinstance(network_config, dict):
-                    for prefix, net_data in network_config.items():
-                        if net_data is None:
-                            net_data = {}
-                        networks.append(
-                            {
-                                "prefix": prefix,
-                                "route_map": net_data.get("route-map"),
-                                "backdoor": "backdoor" in net_data,
-                            }
-                        )
-                address_families.append({"afi": afi, "networks": networks})
-
+    The tree is the global ``protocols bgp`` tree, so the global read model
+    parses it (secrets masked there). ``configured`` is key membership, and
+    an unconfigured VRF returns the same shape. The SRv6 locator and
+    update-source pick lists are the router's, so the global segment-routing
+    and interfaces trees go in with it.
+    """
+    configured = "bgp" in protocols_config
+    scoped: Dict[str, Any] = {"segment-routing": segment_routing}
+    if configured:
+        scoped["bgp"] = protocols_config["bgp"] or {}
     return {
-        "configured": True,
-        "system_as": system_as,
-        "router_id": router_id,
-        "neighbors": neighbors,
-        "peer_groups": peer_groups,
-        "address_families": address_families,
-        "raw_config": masked_raw("bgp", bgp_config),
+        "configured": configured,
+        "raw_config": masked_raw("bgp", protocols_config["bgp"] or {}) if configured else None,
+        "config": bgp_mapper.parse_config({"protocols": scoped, "interfaces": interfaces}),
     }
 
 
@@ -408,52 +325,59 @@ def parse_dhcp_config(
             }
             for network in parsed["shared_networks"]
         ],
+        "ddns": parsed["ddns"],
         "raw_config": masked_raw("dhcp-server", service_config["dhcp-server"] or {}),
     }
 
 
-def parse_dhcpv6_config(service_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse DHCPv6 server configuration from VRF service."""
+def parse_dhcpv6_config(
+    service_config: dict, dhcpv6_mapper: DHCPv6ServerMapper
+) -> Optional[Dict[str, Any]]:
+    """Summarise ``vrf name <vrf> service dhcpv6-server``.
+
+    The tree is the global ``service dhcpv6-server`` tree, so the global read
+    model parses it.
+    """
     if "dhcpv6-server" not in service_config:
         return None
-    dhcpv6_config = service_config["dhcpv6-server"] or {}
-
-    shared_networks = []
-    for net_name, net_data in (dhcpv6_config.get("shared-network-name", {}) or {}).items():
-        if net_data is None:
-            net_data = {}
-
-        subnets = []
-        for prefix, subnet_data in (net_data.get("subnet", {}) or {}).items():
-            if subnet_data is None:
-                subnet_data = {}
-            subnets.append(
-                {
-                    "prefix": prefix,
-                    "ranges": len(subnet_data.get("range", {})) if isinstance(subnet_data.get("range"), dict) else 0,
-                    "static_mappings": len(subnet_data.get("static-mapping", {})) if isinstance(subnet_data.get("static-mapping"), dict) else 0,
-                }
-            )
-
-        shared_networks.append(
-            {
-                "name": net_name,
-                "description": net_data.get("description"),
-                "disabled": "disable" in net_data,
-                "subnets": subnets,
-            }
-        )
-
+    parsed = dhcpv6_mapper.parse_config({"service": service_config})
     return {
         "configured": True,
-        "disabled": "disable" in dhcpv6_config,
-        "shared_networks": shared_networks,
-        "raw_config": dhcpv6_config,
+        "disabled": parsed["disabled"],
+        "shared_networks": [
+            {
+                "name": network["name"],
+                "description": network["description"],
+                "disabled": network["disabled"],
+                "subnets": [
+                    {
+                        "prefix": subnet["subnet"],
+                        "ranges": len(subnet["address_ranges"]),
+                        "static_mappings": len(subnet["static_mappings"]),
+                    }
+                    for subnet in network["subnets"]
+                ],
+            }
+            for network in parsed["shared_networks"]
+        ],
+        "raw_config": service_config["dhcpv6-server"] or {},
     }
 
 
 def parse_vrf_instances(
-    names_raw: dict, static_mapper: StaticRoutesMapper, dhcp_mapper: DHCPServerMapper
+    names_raw: dict,
+    members: Dict[str, List[str]],
+    static_mapper: StaticRoutesMapper,
+    dhcp_mapper: DHCPServerMapper,
+    dhcpv6_mapper: DHCPv6ServerMapper,
+    rpki_mapper: RpkiMapper,
+    failover_mapper: FailoverMapper,
+    ospf_mapper: OspfMapper,
+    ospfv3_mapper: Ospfv3Mapper,
+    isis_mapper: IsisMapper,
+    bgp_mapper: BgpMapper,
+    segment_routing: Any,
+    interfaces: Any,
 ) -> List[Dict[str, Any]]:
     """Parse VRF instance configurations."""
     instances = []
@@ -473,15 +397,21 @@ def parse_vrf_instances(
             services = list(service_config.keys())
 
         static = parse_static_config(protocols_config, static_mapper) if isinstance(protocols_config, dict) else None
-        rpki = parse_rpki_config(protocols_config) if isinstance(protocols_config, dict) else None
-        failover = parse_failover_config(protocols_config) if isinstance(protocols_config, dict) else None
-        ospf = parse_ospf_summary(protocols_config) if isinstance(protocols_config, dict) else None
-        ospfv3 = parse_ospfv3_summary(protocols_config) if isinstance(protocols_config, dict) else None
-        isis = parse_isis_summary(protocols_config) if isinstance(protocols_config, dict) else None
-        bgp = parse_bgp_summary(protocols_config) if isinstance(protocols_config, dict) else None
+        rpki = parse_rpki_summary(protocols_config if isinstance(protocols_config, dict) else {}, rpki_mapper)
+        failover = parse_failover_summary(
+            protocols_config if isinstance(protocols_config, dict) else {}, failover_mapper
+        )
+        ospf = parse_ospf_summary(protocols_config if isinstance(protocols_config, dict) else {}, ospf_mapper)
+        ospfv3 = parse_ospfv3_summary(protocols_config if isinstance(protocols_config, dict) else {}, ospfv3_mapper)
+        isis = parse_isis_summary(
+            protocols_config if isinstance(protocols_config, dict) else {}, isis_mapper, segment_routing
+        )
+        bgp = parse_bgp_summary(
+            protocols_config if isinstance(protocols_config, dict) else {}, bgp_mapper, segment_routing, interfaces
+        )
 
         dhcp = parse_dhcp_config(service_config, dhcp_mapper) if isinstance(service_config, dict) else None
-        dhcpv6 = parse_dhcpv6_config(service_config) if isinstance(service_config, dict) else None
+        dhcpv6 = parse_dhcpv6_config(service_config, dhcpv6_mapper) if isinstance(service_config, dict) else None
 
         instances.append(
             {
@@ -490,6 +420,7 @@ def parse_vrf_instances(
                 "disabled": "disable" in vrf_config,
                 "table": int(vrf_config["table"]) if vrf_config.get("table") else None,
                 "vni": int(vrf_config["vni"]) if vrf_config.get("vni") else None,
+                "interfaces": members.get(vrf_name, []),
                 "ip": parse_ip_settings(vrf_config, "ip"),
                 "ipv6": parse_ip_settings(vrf_config, "ipv6"),
                 "protocols": protocols,

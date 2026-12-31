@@ -24,12 +24,16 @@ dependency; the permission check path is read-only and uses one short
 acquisition of its own.
 """
 
+import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator, Awaitable, Callable, List, Optional, Set
 
 import asyncpg
 from fastapi import HTTPException, Query, Request
+
+logger = logging.getLogger(__name__)
 
 
 # Master switch for organization enforcement. Off by default: the whole
@@ -47,6 +51,22 @@ def org_enforcement_enabled() -> bool:
     itself, which would bind its value once at import.
     """
     return ORG_ENFORCEMENT
+
+
+def multi_org_warning(org_count: int) -> Optional[str]:
+    """Warning text when more than one organization exists without enforcement.
+
+    With ORG_ENFORCEMENT off the by-id org checks are no-ops, so extra
+    organizations do not isolate anything. Creating them stays allowed so
+    orgs can be staged before the flip, but operators must be told.
+    """
+    if ORG_ENFORCEMENT or org_count < 2:
+        return None
+    return (
+        f"{org_count} organizations exist but ORG_ENFORCEMENT is off, so they "
+        "are not isolated from each other. See the 'Enabling enforcement' runbook: "
+        "https://docs.vyprojects.org/architecture/organizations#enabling-enforcement-operator-runbook"
+    )
 
 
 def _require_pool(request: Request) -> asyncpg.Pool:
@@ -77,6 +97,18 @@ async def org_scoped_conn(
                 "true" if is_system_admin else "false",
             )
             yield conn
+
+
+async def startup_multi_org_warning(pool: asyncpg.Pool) -> Optional[str]:
+    """multi_org_warning for the organizations that exist at startup.
+
+    Counts as system admin: with RLS forced before the flip, a plain
+    connection sees no organizations and the warning would stay silent.
+    """
+    if ORG_ENFORCEMENT:
+        return None
+    async with org_scoped_conn(pool, None, True) as conn:
+        return multi_org_warning(await conn.fetchval("SELECT COUNT(*) FROM organizations"))
 
 
 def org_id_from_state(request: Request) -> Optional[str]:
@@ -136,6 +168,58 @@ async def _resolve_admin_org(
 
 @asynccontextmanager
 async def _handler_conn(
+    request: Request,
+    requested_org_id: Optional[str],
+) -> AsyncIterator[asyncpg.Connection]:
+    """A handler's unit of work, then what the handler left for after its commit (``after_commit``)."""
+    try:
+        async with _scoped_transaction(request, requested_org_id) as conn:
+            yield conn
+    except BaseException:
+        _take_after_commit(request)  # rolled back: what waited for the commit is dropped
+        raise
+    # Committed, and the connection is back in the pool. A request cancelled now
+    # (its client went away) has changed the rows all the same, so this goes on without it.
+    waiting = _take_after_commit(request)
+    if waiting:
+        finishing = asyncio.ensure_future(_after_commit(waiting))
+        _finishing.add(finishing)
+        finishing.add_done_callback(_finishing.discard)
+        await asyncio.shield(finishing)
+
+
+# What runs after a commit, held here so that it is not dropped with a cancelled request.
+_finishing: Set["asyncio.Future[None]"] = set()
+
+
+async def _after_commit(waiting: List[Callable[[], Awaitable[None]]]) -> None:
+    for done in waiting:
+        try:
+            await done()
+        except Exception:
+            logger.exception("What a handler left for after its commit failed")
+
+
+def after_commit(request: Request, done: Callable[[], Awaitable[None]]) -> None:
+    """Have ``done`` awaited once the handler's unit of work has committed.
+
+    For what must not happen while other requests still read the rows as they
+    were before this unit of work. Dropped when the unit of work fails.
+    """
+    waiting = getattr(request.state, "after_commit", None)
+    if waiting is None:
+        waiting = request.state.after_commit = []
+    waiting.append(done)
+
+
+def _take_after_commit(request: Request) -> List[Callable[[], Awaitable[None]]]:
+    waiting = getattr(request.state, "after_commit", None) or []
+    request.state.after_commit = None
+    return waiting
+
+
+@asynccontextmanager
+async def _scoped_transaction(
     request: Request,
     requested_org_id: Optional[str],
 ) -> AsyncIterator[asyncpg.Connection]:
@@ -368,6 +452,21 @@ async def independent_org_conn(request: Request) -> AsyncIterator[asyncpg.Connec
         pool, org_id_from_state(request), known_admin
     ) as conn:
         yield conn
+
+
+@asynccontextmanager
+async def operator_bypass(conn: asyncpg.Connection) -> AsyncIterator[None]:
+    """Reads in this block see the rows of every organization.
+
+    For what the server itself has to know about a row (the audit log names
+    the organization of a refused call), never for an answer to the caller.
+    Needs an open transaction. The settings are put back at the end of the
+    block; after an error the rollback of that transaction does it.
+    """
+    before = await conn.fetchval("SELECT current_setting('app.is_system_admin', true)")
+    await conn.execute("SELECT set_config('app.is_system_admin', 'true', true)")
+    yield
+    await conn.execute("SELECT set_config('app.is_system_admin', $1, true)", before or "")
 
 
 async def assert_row_in_acting_org(

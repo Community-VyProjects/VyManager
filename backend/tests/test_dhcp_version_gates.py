@@ -144,9 +144,20 @@ def test_capabilities_drop_version_echo():
 def test_ddns_scalar_rejects_unknown_field():
     builder = DHCPServerBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="not supported"):
-        builder.set_ddns_scalar("bogus-leaf|x")
+        builder.set_ddns_scalar("bogus-leaf", "x")
     with pytest.raises(ValueError, match="not supported"):
         builder.delete_ddns_scalar("bogus-leaf")
+
+
+@pytest.mark.parametrize("node", ["tsig-key", "forward-domain", "reverse-domain", "send-updates"])
+def test_ddns_scalar_refuses_the_other_nodes_beside_the_scalars(node):
+    """Deleting ``tsig-key`` as a scalar would take every key."""
+    builder = DHCPServerBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="dynamic-dns-update field"):
+        builder.set_ddns_scalar(node, "x")
+    with pytest.raises(ValueError, match="dynamic-dns-update field"):
+        builder.delete_ddns_scalar(node)
+    assert builder.get_operations() == []
 
 
 def test_ddns_domain_rejects_unknown_kind():
@@ -155,23 +166,36 @@ def test_ddns_domain_rejects_unknown_kind():
         builder.set_ddns_domain("sideways-domain", "example.com")
 
 
+@pytest.mark.parametrize(
+    "op, args",
+    [
+        ("set_ddns_domain", ()),
+        ("delete_ddns_domain", ()),
+        ("set_ddns_domain_key_name", ("k1",)),
+        ("delete_ddns_domain_key_name", ()),
+        ("set_ddns_domain_dns_server_address", ("1", "192.0.2.1")),
+        ("set_ddns_domain_dns_server_port", ("1", "53")),
+        ("delete_ddns_domain_dns_server", ("1",)),
+        ("delete_ddns_domain_dns_server_port", ("1",)),
+    ],
+)
+def test_ddns_domain_ops_refuse_a_tsig_key(op, args):
+    """``tsig-key`` sits beside the domain lists and has none of their children."""
+    builder = DHCPServerBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="dynamic-dns-update domain list"):
+        getattr(builder, op)("tsig-key", "example.com", *args)
+    assert builder.get_operations() == []
+
+
 @pytest.mark.parametrize("field", DDNS_SCALAR_FIELDS)
 def test_v15_builder_ddns_scalar_set_delete(field):
     builder = DHCPServerBatchBuilder(version="1.5")
-    builder.set_ddns_scalar(f"{field}|x")
+    builder.set_ddns_scalar(field, "x")
     builder.delete_ddns_scalar(field)
     assert builder.get_operations() == [
         {"op": "set", "path": ["service", "dhcp-server", "dynamic-dns-update", field, "x"]},
         {"op": "delete", "path": ["service", "dhcp-server", "dynamic-dns-update", field]},
     ]
-
-
-def test_ddns_scalar_value_keeps_embedded_pipe():
-    # A value containing "|" must survive; only the first separator is the
-    # field/value boundary.
-    builder = DHCPServerBatchBuilder(version="1.5")
-    builder.set_ddns_scalar("hostname-char-set|[a|b]")
-    assert builder.get_operations()[0]["path"][-1] == "[a|b]"
 
 
 def test_ddns_container_delete_is_shared():

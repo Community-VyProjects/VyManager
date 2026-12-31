@@ -5,7 +5,7 @@
 ``VyOS 1.4.3``. The ``interfaces vxlan`` node.def lists match except for
 ``ipv6 address interface-identifier`` and ``vlan-to-vni <id> description``,
 which exist only on 1.5. Those path methods live on the 1.5 subclass;
-capabilities and builder ops read ``versioned_interface_nodes()``.
+capabilities and builder ops read ``versioned_nodes()``.
 """
 
 import inspect
@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from vyos_builders.vxlan import VxlanBatchBuilder
+from vyos_builders.interfaces.vxlan import VxlanInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.vxlan import VxlanMapper
-from vyos_mappers.vxlan.vxlan_versions import get_vxlan_mapper
-from vyos_mappers.vxlan.vxlan_versions.v1_5 import VxlanMapperV1_5
+from vyos_mappers.interfaces.vxlan import VxlanInterfaceMapper
+from vyos_mappers.interfaces.vxlan_versions import get_vxlan_mapper
+from vyos_mappers.interfaces.vxlan_versions.v1_5 import VxlanMapper_v1_5
 
-VERSIONS_DIR = Path(__file__).resolve().parents[1] / "vyos_mappers" / "vxlan" / "vxlan_versions"
+VERSIONS_DIR = Path(__file__).resolve().parents[1] / "vyos_mappers" / "interfaces" / "vxlan_versions"
 
 NAME = "vxlan0"
 BASE = ["interfaces", "vxlan", NAME]
@@ -51,36 +51,36 @@ def _multi(method, value, *leaf):
 COMMON_CASES = [
     _flag("set_interface"),
     _flag("delete_interface"),
-    _multi("set_address", "192.0.2.1/24", "address"),
-    _multi("delete_address", "192.0.2.1/24", "address"),
-    _flag("delete_all_addresses", "address"),
-    _value("set_description", "overlay", "description"),
-    _value("delete_description", "overlay", "description"),
-    _flag("set_disable", "disable"),
-    _flag("delete_disable", "disable"),
+    _multi("set_interface_address", "192.0.2.1/24", "address"),
+    _multi("delete_interface_address", "192.0.2.1/24", "address"),
+    _flag("delete_interface_addresses", "address"),
+    _value("set_interface_description", "overlay", "description"),
+    _value("delete_interface_description", "overlay", "description"),
+    _flag("set_interface_disable", "disable"),
+    _flag("delete_interface_disable", "disable"),
     # gpe exists on both labs; only its delete is shared (1.4 cannot commit a set).
     _flag("delete_gpe", "gpe"),
     _value("set_group", "239.1.1.1", "group"),
     _value("delete_group", "239.1.1.1", "group"),
     _value("set_mac", "00:53:00:00:00:01", "mac"),
     _value("delete_mac", "00:53:00:00:00:01", "mac"),
-    _value("set_mtu", "1450", "mtu"),
-    _value("delete_mtu", "1450", "mtu"),
+    _value("set_interface_mtu", "1450", "mtu"),
+    _value("delete_interface_mtu", "1450", "mtu"),
     _value("set_port", "4789", "port"),
     _value("delete_port", "4789", "port"),
     _value("set_redirect", "eth2", "redirect"),
     _value("delete_redirect", "eth2", "redirect"),
     _multi("set_remote", "192.0.2.10", "remote"),
     _multi("delete_remote", "192.0.2.10", "remote"),
-    _flag("delete_all_remotes", "remote"),
+    _flag("delete_remote_all", "remote"),
     _value("set_source_address", "192.0.2.1", "source-address"),
     _value("delete_source_address", "192.0.2.1", "source-address"),
     _value("set_source_interface", "eth0", "source-interface"),
     _value("delete_source_interface", "eth0", "source-interface"),
     _value("set_vni", "100", "vni"),
     _value("delete_vni", "100", "vni"),
-    _value("set_vrf", "blue", "vrf"),
-    _value("delete_vrf", "blue", "vrf"),
+    _value("set_interface_vrf", "blue", "vrf"),
+    _value("delete_interface_vrf", "blue", "vrf"),
     # ip
     _value("set_ip_adjust_mss", "clamp-mss-to-pmtu", "ip", "adjust-mss"),
     _value("delete_ip_adjust_mss", "1400", "ip", "adjust-mss"),
@@ -111,7 +111,7 @@ COMMON_CASES = [
     _flag("delete_ipv6_address_autoconf", "ipv6", "address", "autoconf"),
     _multi("set_ipv6_address_eui64", "2001:db8:1::/64", "ipv6", "address", "eui64"),
     _multi("delete_ipv6_address_eui64", "2001:db8:1::/64", "ipv6", "address", "eui64"),
-    _flag("delete_all_ipv6_address_eui64", "ipv6", "address", "eui64"),
+    _flag("delete_ipv6_address_eui64_all", "ipv6", "address", "eui64"),
     _flag("set_ipv6_address_no_default_link_local", "ipv6", "address", "no-default-link-local"),
     _flag("delete_ipv6_address_no_default_link_local", "ipv6", "address", "no-default-link-local"),
     _value("set_ipv6_adjust_mss", "1400", "ipv6", "adjust-mss"),
@@ -150,7 +150,7 @@ COMMON_CASES = [
     # vlan-to-vni
     ("set_vlan_to_vni", (NAME, "10"), "set", BASE + ["vlan-to-vni", "10"]),
     ("delete_vlan_to_vni", (NAME, "10"), "delete", BASE + ["vlan-to-vni", "10"]),
-    _flag("delete_all_vlan_to_vni", "vlan-to-vni"),
+    _flag("delete_vlan_to_vni_all", "vlan-to-vni"),
     ("set_vlan_to_vni_vni", (NAME, "10-20", "1010-1020"), "set",
      BASE + ["vlan-to-vni", "10-20", "vni", "1010-1020"]),
     ("delete_vlan_to_vni_vni", (NAME, "10"), "delete", BASE + ["vlan-to-vni", "10", "vni"]),
@@ -183,21 +183,21 @@ def _case_id(row):
 @pytest.mark.parametrize("version", ["1.4.3", ROLLING])
 @pytest.mark.parametrize("method, args, op, path", COMMON_CASES, ids=_case_id)
 def test_common_ops_emit_on_both_versions(version, method, args, op, path):
-    builder = VxlanBatchBuilder(version=version)
+    builder = VxlanInterfaceBuilderMixin(version=version)
     getattr(builder, method)(*args)
     assert _ops(builder) == [(op, path)]
 
 
 @pytest.mark.parametrize("method, args, op, path", V15_ONLY_CASES, ids=_case_id)
 def test_v15_only_ops_emit_on_rolling(method, args, op, path):
-    builder = VxlanBatchBuilder(version=ROLLING)
+    builder = VxlanInterfaceBuilderMixin(version=ROLLING)
     getattr(builder, method)(*args)
     assert _ops(builder) == [(op, path)]
 
 
 @pytest.mark.parametrize("method, args, op, path", V15_ONLY_CASES, ids=_case_id)
 def test_v15_only_ops_rejected_on_1_4(method, args, op, path):
-    builder = VxlanBatchBuilder(version="1.4.3")
+    builder = VxlanInterfaceBuilderMixin(version="1.4.3")
     with pytest.raises(ValueError, match="is not supported on this device"):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
@@ -206,7 +206,7 @@ def test_v15_only_ops_rejected_on_1_4(method, args, op, path):
 def test_every_builder_op_has_a_golden_row():
     ops = {
         name
-        for name, _ in inspect.getmembers(VxlanBatchBuilder, inspect.isfunction)
+        for name, _ in inspect.getmembers(VxlanInterfaceBuilderMixin, inspect.isfunction)
         if name.startswith(("set_", "delete_", "create_"))
     }
     rows = [row[0] for row in COMMON_CASES + V15_ONLY_CASES]
@@ -217,9 +217,9 @@ def test_every_builder_op_has_a_golden_row():
 @pytest.mark.parametrize("version", V14_STRINGS)
 def test_v14_string_gets_the_shared_class(version):
     mapper = get_vxlan_mapper(version)
-    assert type(mapper) is VxlanMapper
-    assert type(CommandMapperRegistry.get_mapper("vxlan", version)) is VxlanMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert type(mapper) is VxlanInterfaceMapper
+    assert type(CommandMapperRegistry.get_mapper("interface_vxlan", version)) is VxlanInterfaceMapper
+    assert mapper.versioned_nodes() == frozenset()
     assert not hasattr(mapper, "get_ipv6_address_interface_identifier")
     assert not hasattr(mapper, "get_vlan_to_vni_description")
 
@@ -227,15 +227,15 @@ def test_v14_string_gets_the_shared_class(version):
 @pytest.mark.parametrize("version", V15_STRINGS)
 def test_other_strings_get_the_v15_class(version):
     mapper = get_vxlan_mapper(version)
-    assert type(mapper) is VxlanMapperV1_5
-    assert type(CommandMapperRegistry.get_mapper("vxlan", version)) is VxlanMapperV1_5
-    assert mapper.versioned_interface_nodes() == V15_NODES
+    assert type(mapper) is VxlanMapper_v1_5
+    assert type(CommandMapperRegistry.get_mapper("interface_vxlan", version)) is VxlanMapper_v1_5
+    assert mapper.versioned_nodes() == V15_NODES
     assert mapper.version == version
 
 
 def test_mapper_classes_keep_the_base_init():
-    assert "__init__" not in vars(VxlanMapper)
-    assert "__init__" not in vars(VxlanMapperV1_5)
+    assert "__init__" not in vars(VxlanInterfaceMapper)
+    assert "__init__" not in vars(VxlanMapper_v1_5)
 
 
 def test_no_v14_version_file():
@@ -245,7 +245,7 @@ def test_no_v14_version_file():
 
 
 def test_parse_config_lives_on_the_shared_class():
-    assert "parse_config" in vars(VxlanMapper)
+    assert "parse_config" in vars(VxlanInterfaceMapper)
     tree = {"interfaces": {"vxlan": {NAME: {"vni": "100"}}}}
     assert get_vxlan_mapper("1.4.3").parse_config(tree)["interfaces"][0]["vni"] == "100"
     assert get_vxlan_mapper(ROLLING).parse_config(tree)["interfaces"][0]["vni"] == "100"
@@ -255,15 +255,15 @@ def test_parse_config_lives_on_the_shared_class():
     "version, supported", [("1.4.3", False), (ROLLING, True), ("1.5", True)]
 )
 def test_capabilities_follow_the_mapper(version, supported):
-    features = VxlanBatchBuilder(version=version).get_capabilities()["features"]
+    features = VxlanInterfaceBuilderMixin(version=version).get_capabilities()["features"]
     assert features["ipv6_address_interface_identifier"]["supported"] is supported
     assert features["vlan_to_vni_description"]["supported"] is supported
     assert features["gpe"]["supported"] is supported
 
 
 def test_gpe_follows_supports_gpe_not_the_version(monkeypatch):
-    monkeypatch.setattr(VxlanMapperV1_5, "supports_gpe", lambda self: False)
-    builder = VxlanBatchBuilder(version=ROLLING)
+    monkeypatch.setattr(VxlanMapper_v1_5, "supports_gpe", lambda self: False)
+    builder = VxlanInterfaceBuilderMixin(version=ROLLING)
     assert builder.get_capabilities()["features"]["gpe"]["supported"] is False
     with pytest.raises(ValueError, match="vxlan gpe is not supported on this device"):
         builder.set_gpe(NAME)
@@ -272,7 +272,7 @@ def test_gpe_follows_supports_gpe_not_the_version(monkeypatch):
 
 
 def test_capabilities_have_no_version_info():
-    caps = VxlanBatchBuilder(version=ROLLING).get_capabilities()
+    caps = VxlanInterfaceBuilderMixin(version=ROLLING).get_capabilities()
     assert "version_info" not in caps
 
 
@@ -285,8 +285,8 @@ def test_capabilities_have_no_version_info():
 )
 def test_capabilities_read_the_allowlist_not_the_version(monkeypatch, removed, flag, kept):
     """A rolling device whose mapper lacks the path reports the flag off and rejects the op."""
-    monkeypatch.delattr(VxlanMapperV1_5, removed)
-    builder = VxlanBatchBuilder(version=ROLLING)
+    monkeypatch.delattr(VxlanMapper_v1_5, removed)
+    builder = VxlanInterfaceBuilderMixin(version=ROLLING)
     features = builder.get_capabilities()["features"]
     assert features[flag]["supported"] is False
     assert features[kept]["supported"] is True
@@ -297,8 +297,8 @@ def test_capabilities_read_the_allowlist_not_the_version(monkeypatch, removed, f
 
 def test_capabilities_turn_on_when_the_1_4_mapper_gains_the_path(monkeypatch):
     for method in ("get_vlan_to_vni_description", "get_vlan_to_vni_description_path"):
-        monkeypatch.setattr(VxlanMapper, method, getattr(VxlanMapperV1_5, method), raising=False)
-    features = VxlanBatchBuilder(version="1.4.3").get_capabilities()["features"]
+        monkeypatch.setattr(VxlanInterfaceMapper, method, getattr(VxlanMapper_v1_5, method), raising=False)
+    features = VxlanInterfaceBuilderMixin(version="1.4.3").get_capabilities()["features"]
     assert features["vlan_to_vni_description"]["supported"] is True
     assert features["ipv6_address_interface_identifier"]["supported"] is False
 
@@ -309,7 +309,55 @@ def test_capabilities_turn_on_when_the_1_4_mapper_gains_the_path(monkeypatch):
 )
 def test_node_needs_every_path_method(monkeypatch, removed):
     """A node with a set path but no delete path is not advertised."""
-    monkeypatch.delattr(VxlanMapperV1_5, removed)
-    nodes = get_vxlan_mapper(ROLLING).versioned_interface_nodes()
+    monkeypatch.delattr(VxlanMapper_v1_5, removed)
+    nodes = get_vxlan_mapper(ROLLING).versioned_nodes()
     assert len(nodes) == 1
     assert removed.replace("get_", "").replace("_path", "") not in nodes
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_lab_value_lists(version):
+    """`allowed:` lines of `ip|ipv6 source-validation`, `parameters ip df` and the
+    `ipv6 accept-dad` val_help values; the screen reads them from here."""
+    values = VxlanInterfaceBuilderMixin(version=version).get_capabilities()["values"]
+    assert values == {
+        "source_validation": ["strict", "loose", "disable"],
+        "ipv6_accept_dad": ["0", "1", "2"],
+        "parameters_ip_df": ["set", "unset", "inherit"],
+        "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
+    }
+    # node.def `help: ... (default: 4789)` on both labs.
+    assert VxlanInterfaceBuilderMixin(version=version).get_capabilities()["defaults"] == {"port": "4789"}
+
+
+@pytest.mark.parametrize("version, supported", [("1.4.3", False), ("2026.09.23-0027-rolling", True)])
+def test_capabilities_serve_the_address_validator_difference(version, supported):
+    """1.4 validates `address` as ip-host (`2001:db8:5::/64` is rejected); 1.5 as
+    interface-address (it commits; a `/127` network commits on both labs)."""
+    caps = VxlanInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["features"]["address_ipv6_network"]["supported"] is supported
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_ranges_match_the_lab_validators(version):
+    assert get_vxlan_mapper(version).ranges() == {
+        "mtu": {"min": 1200, "max": 16000},
+        "vni": {"min": 0, "max": 16777214},
+        "vlan_id": {"min": 0, "max": 4094},
+        "port": {"min": 1, "max": 65535},
+        "parameters_ip_tos": {"min": 0, "max": 99},
+        "parameters_ip_ttl": {"min": 0, "max": 255},
+        "adjust_mss": {"min": 536, "max": 65534},
+        "arp_cache_timeout": {"min": 1, "max": 86400},
+        "base_reachable_time": {"min": 1, "max": 86400},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    monkeypatch.setattr(VxlanInterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    monkeypatch.setattr(VxlanInterfaceMapper, "adjust_mss_keywords", lambda self: ["kw"])
+    caps = VxlanInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
+    assert caps["values"]["adjust_mss_keywords"] == ["kw"]

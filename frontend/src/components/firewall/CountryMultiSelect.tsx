@@ -20,10 +20,12 @@ interface CountryMultiSelectProps {
   onChange: (value: string[]) => void;
   label: string;
   id: string;
+  disabled?: boolean;
 }
 
-export function CountryMultiSelect({ value, onChange, label, id }: CountryMultiSelectProps) {
+export function CountryMultiSelect({ value, onChange, label, id, disabled = false }: CountryMultiSelectProps) {
   const t = useTranslations("firewallCommon");
+  const tc = useTranslations("common");
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -62,6 +64,7 @@ export function CountryMultiSelect({ value, onChange, label, id }: CountryMultiS
             aria-expanded={open}
             className="w-full justify-between font-normal"
             id={id}
+            disabled={disabled}
           >
             <span className="truncate">
               {normalizedValue.length === 0
@@ -77,6 +80,7 @@ export function CountryMultiSelect({ value, onChange, label, id }: CountryMultiS
               <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder={t("countrySelect.searchPlaceholder")}
+                aria-label={t("countrySelect.searchPlaceholder")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-8"
@@ -115,14 +119,16 @@ export function CountryMultiSelect({ value, onChange, label, id }: CountryMultiS
           {normalizedValue.map((code) => (
             <Badge key={code} variant="secondary" className="text-xs">
               {getCountryName(code)} ({code})
-              <button
-                type="button"
-                aria-label={t("countrySelect.remove", { country: getCountryName(code) })}
-                onClick={() => removeCountry(code)}
-                className="ml-1 rounded-full hover:bg-muted"
-              >
-                <X className="h-3 w-3" />
-              </button>
+              {!disabled && (
+                <button
+                  type="button"
+                  aria-label={tc("removeValue", { value: getCountryName(code) })}
+                  onClick={() => removeCountry(code)}
+                  className="ml-1 rounded-full hover:bg-muted"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </Badge>
           ))}
         </div>

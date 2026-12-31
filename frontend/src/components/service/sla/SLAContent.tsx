@@ -9,22 +9,25 @@ import {
   Gauge,
   RefreshCw,
   Pencil,
-  AlertTriangle,
   CheckCircle2,
+  Trash2,
   XCircle,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { slaService, SLAConfig } from "@/lib/api/sla";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { slaService, SLACapabilities, SLAConfig, SLAServerConfig } from "@/lib/api/sla";
+import { caughtMessage } from "@/lib/api-error";
 import { SLASettingsModal } from "./SLASettingsModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 interface ServerCardProps {
   title: string;
   fullName: string;
   defaultPort: number;
-  config: { enabled: boolean; port: number | null };
-  description: string;
+  config: SLAServerConfig;
 }
 
 function ServerCard({
@@ -32,14 +35,13 @@ function ServerCard({
   fullName,
   defaultPort,
   config,
-  description,
 }: ServerCardProps) {
   const t = useTranslations("sla");
   const tc = useTranslations("common");
   const portLabel = config.enabled
     ? config.port !== null
       ? t("content.portCustom", { port: String(config.port) })
-      : t("content.portDefault", { port: String(defaultPort) })
+      : tc("defaultPlaceholder", { value: String(defaultPort) })
     : "—";
 
   return (
@@ -62,9 +64,8 @@ function ServerCard({
         <p className="text-xs text-muted-foreground mt-0.5">{fullName}</p>
       </CardHeader>
       <CardContent className="px-4 pb-4 space-y-3">
-        <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
         <div className="flex items-center gap-2 text-sm">
-          <span className="text-muted-foreground">{t("content.port")}</span>
+          <span className="text-muted-foreground">{tc("port")}</span>
           <span className={`font-mono font-medium ${!config.enabled ? "text-muted-foreground" : ""}`}>
             {portLabel}
           </span>
@@ -81,52 +82,84 @@ export function SLAContent() {
   const hasWrite = canWrite(FeatureGroup.SLA);
 
   const [config, setConfig] = useState<SLAConfig | null>(null);
+  const [capabilities, setCapabilities] = useState<SLACapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const cfg = await slaService.getConfig(refresh);
-      setConfig(cfg);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t("content.loadFailed")
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const [loads] = useState(() => new Loads());
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      const overtaken = loads.begin();
+      try {
+        const [caps, cfg] = await Promise.all([
+          slaService.getCapabilities(),
+          slaService.getConfig(refresh),
+        ]);
+        if (overtaken()) return;
+        setCapabilities(caps);
+        setConfig(cfg);
+        setError(null);
+      } catch (err) {
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
+      } finally {
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [t, loads],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
 
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  const writeBusy = refreshing;
+
+  const openConfirm = () => {
+    if (!hasWrite) return;
+    setConfirm({
+      title: t("remove.title"),
+      description: t("remove.description"),
+      confirmLabel: tc("apply"),
+      failedMessage: t("remove.failed"),
+      destructive: true,
+      run: () => slaService.deleteService(),
+      onSuccess: () => void reload(),
+    });
+    setConfirmOpen(true);
+  };
+
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
-  if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+  if (!config || !capabilities) {
+    return <PageLoadFailed message={error} onRetry={retry} />;
   }
 
-  const enabledCount = [
-    config?.owamp_server.enabled,
-    config?.twamp_server.enabled,
-  ].filter(Boolean).length;
+  // A refresh that shows the service already removed closes the confirm.
+  const subjectPresent = config.configured;
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+
+  const enabledCount = [config.owamp_server.enabled, config.twamp_server.enabled].filter(Boolean).length;
 
   return (
     <>
@@ -140,7 +173,13 @@ export function SLAContent() {
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="text-2xl font-bold text-foreground">SLA</h1>
+                  <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
+                  <Badge
+                    variant={config.configured ? "default" : "secondary"}
+                    className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
+                  >
+                    {config.configured ? t("content.configured") : tc("notConfigured")}
+                  </Badge>
                   {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                 </div>
                 <p className="text-sm text-muted-foreground mt-0.5">
@@ -151,26 +190,33 @@ export function SLAContent() {
 
             <div className="flex items-center gap-2">
               {hasWrite && (
-                <Button size="sm" onClick={() => setSettingsOpen(true)}>
+                <Button size="sm" onClick={() => setSettingsOpen(true)} disabled={writeBusy}>
                   <Pencil className="h-4 w-4 mr-2" />
                   {t("content.editSettings")}
                 </Button>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => loadData(true)}
-              >
-                <RefreshCw className="h-4 w-4 mr-2" />
+              {hasWrite && config.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={openConfirm}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("content.removeService")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
-          {error && config && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+          {error && (
+            <div className="mt-3">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -190,29 +236,30 @@ export function SLAContent() {
             <ServerCard
               title={t("content.owampServer")}
               fullName={t("content.owampFullName")}
-              defaultPort={861}
-              config={config!.owamp_server}
-              description={t("content.owampDescription")}
+              defaultPort={capabilities.features.owamp_server.default}
+              config={config.owamp_server}
             />
             <ServerCard
               title={t("content.twampServer")}
               fullName={t("content.twampFullName")}
-              defaultPort={862}
-              config={config!.twamp_server}
-              description={t("content.twampDescription")}
+              defaultPort={capabilities.features.twamp_server.default}
+              config={config.twamp_server}
             />
           </div>
         </div>
       </div>
 
-      {config && settingsOpen && (
+      {settingsOpen && (
         <SLASettingsModal
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
           config={config}
-          onSuccess={() => loadData(true)}
+          capabilities={capabilities}
+          onSuccess={() => void reload()}
         />
       )}
+
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

@@ -3,12 +3,15 @@ import type {
   TeBatchOperation,
   TeInterface,
   TrafficEngineeringCapabilities,
+  TrafficEngineeringConfig,
 } from "./traffic-engineering";
-import { inRange } from "./rip-ranges";
+import { ANY_WHOLE, inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
+import { saveIssue, type SaveIssue } from "../save-issue";
+import { multi, requiredLeaf, text, textList, wholeLeaf } from "../save-ops";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
-// teText / teNumber, so a padded value is checked and sent the same way.
+// text (names) or wholeText (numbers), so a padded value is checked and sent the same way.
 // ============================================================================
 
 export type TeRangeKey = "bit_position" | "max_bandwidth" | "max_reservable_bandwidth" | "metric";
@@ -33,42 +36,28 @@ export interface TeInterfaceFields extends Record<TeInterfaceNumberKey, string> 
 type Caps = Pick<TrafficEngineeringCapabilities, "ranges"> | null | undefined;
 
 export type TeProblem =
-  | { key: "nameRequired" }
-  | { key: "nameInvalid" }
-  | { key: "groupExists"; name: string }
-  | { key: "bitRequired" }
-  | { key: "bitTaken"; name: string }
-  | { key: "interfaceRequired" }
-  | { key: "interfaceExists"; name: string }
-  | { key: "numberInvalid"; field: TeRangeKey }
-  | { key: "range"; field: TeRangeKey; min: number; max: number };
-
-/** A value as the check and the emit read it: trimmed, "" when unset. */
-export function teText(value: string | number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value).trim();
-}
-
-/** A number as the emit sends it: leading zeros dropped, so "07" and "7" are one bit. */
-function teNumber(value: string | number | null | undefined): string {
-  const text = teText(value);
-  return /^\d{1,10}$/.test(text) ? String(Number(text)) : text;
-}
-
-function groupList(names: readonly string[]): string[] {
-  return [...new Set(names.map(teText).filter(Boolean))];
-}
+  | SaveIssue<
+      | "nameRequired"
+      | "nameInvalid"
+      | "groupExists"
+      | "bitRequired"
+      | "bitTaken"
+      | "interfaceRequired"
+      | "interfaceExists"
+    >
+  | (SaveIssue<"numberInvalid" | "range"> & { field: TeRangeKey });
 
 export function adminGroupFields(group: AdminGroup | null | undefined): AdminGroupFields {
-  return { name: teText(group?.name), bitPosition: teText(group?.bit_position) };
+  return { name: text(group?.name), bitPosition: text(group?.bit_position) };
 }
 
 export function teInterfaceFields(iface: TeInterface | null | undefined): TeInterfaceFields {
   return {
-    name: teText(iface?.name),
-    adminGroups: groupList(iface?.admin_groups ?? []),
-    max_bandwidth: teText(iface?.max_bandwidth),
-    max_reservable_bandwidth: teText(iface?.max_reservable_bandwidth),
-    metric: teText(iface?.metric),
+    name: text(iface?.name),
+    adminGroups: textList(iface?.admin_groups ?? []),
+    max_bandwidth: text(iface?.max_bandwidth),
+    max_reservable_bandwidth: text(iface?.max_reservable_bandwidth),
+    metric: text(iface?.metric),
   };
 }
 
@@ -76,16 +65,19 @@ export function teInterfaceFields(iface: TeInterface | null | undefined): TeInte
 // Save checks: what the lab commit would reject (proven on 1.5)
 // ============================================================================
 
-export function teRange(caps: Caps, key: TeRangeKey): { min: number; max: number } | null {
+export function teRange(caps: Caps, key: TeRangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
+/** `value` is the `wholeText` the emit sends; a leaf with no served range takes any whole number. */
 function rangeProblem(caps: Caps, field: TeRangeKey, value: string): TeProblem | null {
-  if (!value) return null;
-  if (!/^\d{1,10}$/.test(value)) return { key: "numberInvalid", field };
   const range = teRange(caps, field);
-  return !range || inRange(value, range) ? null : { key: "range", field, min: range.min, max: range.max };
+  if (inRange(value, range ?? ANY_WHOLE)) return null;
+  // parseWhole is NaN for anything that is not digits.
+  return range && !Number.isNaN(parseWhole(value))
+    ? { ...saveIssue("range", { min: range.min, max: range.max }), field }
+    : { ...saveIssue("numberInvalid"), field };
 }
 
 /**
@@ -98,18 +90,18 @@ export function adminGroupProblem(
   groups: AdminGroup[],
   caps: Caps,
 ): TeProblem | null {
-  const name = original ? original.name : teText(fields.name);
+  const name = original ? original.name : text(fields.name);
   if (!original) {
-    if (!name) return { key: "nameRequired" };
-    if (!/^[-a-zA-Z0-9]+$/.test(name)) return { key: "nameInvalid" };
-    if (groups.some((g) => g.name === name)) return { key: "groupExists", name };
+    if (!name) return saveIssue("nameRequired");
+    if (!/^[-a-zA-Z0-9]+$/.test(name)) return saveIssue("nameInvalid");
+    if (groups.some((g) => g.name === name)) return saveIssue("groupExists", { name });
   }
-  const bit = teText(fields.bitPosition);
-  if (!bit) return { key: "bitRequired" };
+  const bit = wholeText(fields.bitPosition);
+  if (!bit) return saveIssue("bitRequired");
   const range = rangeProblem(caps, "bit_position", bit);
   if (range) return range;
   const taken = groups.find((g) => g.name !== name && g.bit_position != null && g.bit_position === Number(bit));
-  if (taken) return { key: "bitTaken", name: taken.name };
+  if (taken) return saveIssue("bitTaken", { name: taken.name });
   return null;
 }
 
@@ -121,12 +113,12 @@ export function teInterfaceProblem(
   caps: Caps,
 ): TeProblem | null {
   if (!original) {
-    const name = teText(fields.name);
-    if (!name) return { key: "interfaceRequired" };
-    if (interfaces.some((i) => i.name === name)) return { key: "interfaceExists", name };
+    const name = text(fields.name);
+    if (!name) return saveIssue("interfaceRequired");
+    if (interfaces.some((i) => i.name === name)) return saveIssue("interfaceExists", { name });
   }
   for (const key of TE_INTERFACE_NUMBER_KEYS) {
-    const problem = rangeProblem(caps, key, teText(fields[key]));
+    const problem = rangeProblem(caps, key, wholeText(fields[key]));
     if (problem) return problem;
   }
   return null;
@@ -136,26 +128,17 @@ export function teInterfaceProblem(
 // Emit
 // ============================================================================
 
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(ops: TeBatchOperation[], op: string, name: string, before: string, after: string): void {
-  if (after === before) return;
-  if (after) ops.push({ op: `set_${op}`, value: `${name},${after}` });
-  else ops.push({ op: `delete_${op}`, value: name });
-}
-
 /**
  * Ops that turn the loaded group (null on create) into the edited one. The
  * name is fixed once the group exists, and bit-position is required, so an
  * edit only ever replaces it with a set.
  */
 export function adminGroupOps(original: AdminGroup | null, fields: AdminGroupFields): TeBatchOperation[] {
-  const name = original ? original.name : teText(fields.name);
+  const name = original ? original.name : text(fields.name);
   const ops: TeBatchOperation[] = [];
   if (!original) ops.push({ op: "set_admin_group", value: name });
-  const bit = teNumber(fields.bitPosition);
-  if (bit && bit !== teNumber(original?.bit_position)) {
-    ops.push({ op: "set_admin_group_bit_position", value: `${name},${bit}` });
-  }
+  requiredLeaf(ops, "set_admin_group_bit_position",
+    wholeText(original?.bit_position), wholeText(fields.bitPosition), name);
   return ops;
 }
 
@@ -166,20 +149,15 @@ export function adminGroupOps(original: AdminGroup | null, fields: AdminGroupFie
  */
 export function teInterfaceOps(original: TeInterface | null, fields: TeInterfaceFields): TeBatchOperation[] {
   const before = teInterfaceFields(original);
-  const name = original ? original.name : teText(fields.name);
+  const name = original ? original.name : text(fields.name);
   const ops: TeBatchOperation[] = [];
   if (!original) ops.push({ op: "set_interface", value: name });
 
-  const after = groupList(fields.adminGroups);
-  for (const group of before.adminGroups) {
-    if (!after.includes(group)) ops.push({ op: "delete_interface_admin_group", value: `${name},${group}` });
-  }
-  for (const group of after) {
-    if (!before.adminGroups.includes(group)) ops.push({ op: "set_interface_admin_group", value: `${name},${group}` });
-  }
+  multi(ops, "set_interface_admin_group", "delete_interface_admin_group",
+    before.adminGroups, fields.adminGroups, { target: name });
 
   for (const key of TE_INTERFACE_NUMBER_KEYS) {
-    leaf(ops, `interface_${key}`, name, teNumber(before[key]), teNumber(fields[key]));
+    wholeLeaf(ops, `set_interface_${key}`, `delete_interface_${key}`, before[key], fields[key], name);
   }
   return ops;
 }
@@ -195,3 +173,26 @@ export const teDeleteOps = {
   interface: (name: string): TeBatchOperation[] => [{ op: "delete_interface", value: name }],
   all: (): TeBatchOperation[] => [{ op: "delete_traffic_engineering" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** One admin group, one interface, or the whole `protocols traffic-engineering` tree. */
+export type TeDeleteKind = "group" | "interface" | "all";
+
+/** What a page delete removes; `name` is empty for the whole-tree delete. */
+export interface TeDeleteSubject {
+  kind: TeDeleteKind;
+  name: string;
+}
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function teDeleteSubjectPresent(config: TrafficEngineeringConfig, subject: TeDeleteSubject): boolean {
+  const { name } = subject;
+  switch (subject.kind) {
+    case "group": return config.admin_groups.some((group) => group.name === name);
+    case "interface": return config.interfaces.some((iface) => iface.name === name);
+    case "all": return config.configured;
+  }
+}

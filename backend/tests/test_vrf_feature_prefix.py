@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from batch_dispatch import call_comma_batch_op
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
 from vyos_builders.failover.failover_batch_builder import FailoverBatchBuilder
 from vyos_builders.static_routes.static_routes_batch_builder import StaticRoutesBatchBuilder
@@ -29,6 +30,22 @@ def test_legacy_op_names_still_resolve():
         "set_vrf_dhcp_subnet_lease_min",
         "set_vrf_dhcp_dynamic_dns_update_enable",
         "set_vrf_dhcpv6_subnet_vendor_option_cisco_bootfile",
+        # `vrf name <vrf> service dhcpv6-server` on 1.5 has none of these leaves.
+        *(
+            f"{verb}_vrf_dhcpv6_{leaf}"
+            for verb in ("set", "delete")
+            for leaf in (
+                "subnet_description",
+                "subnet_static_mapping_description",
+                "subnet_static_mapping_identifier_duid",
+            )
+        ),
+        "set_vrf_dhcpv6_global_parameters",
+        *(
+            f"{verb}_vrf_dhcp_{leaf}"
+            for verb in ("set", "delete")
+            for leaf in ("dynamic_dns_update_dns_server", "dynamic_dns_update_domain_name", "global_parameters")
+        ),
     ):
         with pytest.raises(AttributeError):
             getattr(builder, gone)
@@ -269,7 +286,7 @@ def test_1_5_dhcp_paths_match_the_global_tree():
 
 
 def _schema_fields(text: str):
-    """Yield {op, args, path} from schema literals and the option/DDNS maps."""
+    """Yield {op, args, path} from schema literals and the option map."""
     import re
 
     for block in re.finditer(r"\{[^{}]*op:\s*\"([^\"]+)\"[^{}]*\}", text):
@@ -278,39 +295,15 @@ def _schema_fields(text: str):
         path = re.findall(r"path:\s*\[([^\]]*)\]", body)
         if not path or not re.search(r"\"", path[0]):
             continue
+        if args and re.search(r"(?:^|,)\s*[A-Za-z]\w*\s*(?:,|$)", args[0]):
+            continue  # the body of a map: its values are expanded below
         yield {
             "op": block.group(1),
             "args": re.findall(r"\"([^\"]+)\"", args[0]) if args else [],
             "path": re.findall(r"\"([^\"]+)\"", path[0]),
+            # A toggle has no value.
+            "cleared_whole": not re.search(r'type:\s*"toggle"', body),
         }
-    for match in re.finditer(
-        r"\[\s*(\"[^\"]+\"(?:\s*,\s*\"[^\"]+\")*)\s*,?\s*\]\.map\(\((\w+)\) => \(\{([^}]*)\}\)\)",
-        text,
-        re.S,
-    ):
-        values = re.findall(r"\"([^\"]+)\"", match.group(1))
-        var = match.group(2)
-        body = match.group(3)
-        op = re.search(r"op:\s*\"([^\"]+)\"", body)
-        if not op:
-            continue
-        for value in values:
-            def tokens(source: str):
-                out = []
-                for part in source.split(","):
-                    part = part.strip()
-                    if part == var:
-                        out.append(value)
-                    elif part.startswith('"') and part.endswith('"'):
-                        out.append(part[1:-1])
-                return out
-            args = re.search(r"args:\s*\[([^\]]*)\]", body)
-            path = re.search(r"path:\s*\[([^\]]*)\]", body)
-            yield {
-                "op": op.group(1),
-                "args": tokens(args.group(1)) if args else [],
-                "path": tokens(path.group(1)) if path else [],
-            }
     options = re.search(r"function optionFields[\s\S]*?path:\s*\[([^\]]*)\]", text)
     names = re.search(r"const VALUE_OPTIONS = \[([\s\S]*?)\];", text)
     if options and names:
@@ -335,7 +328,6 @@ def test_ui_schema_round_trip_uses_the_1_5_nodes():
     wanted = {
         "vrf_dhcp_subnet_lease_default": ("LAN,10.0.0.0/24", "3600"),
         "vrf_dhcp_subnet_option": ("LAN,10.0.0.0/24", "192.0.2.1"),
-        "vrf_dhcp_ddns_field": ("", "50"),
     }
     seen = set()
     builder = VrfBatchBuilder("1.5")
@@ -344,20 +336,132 @@ def test_ui_schema_round_trip_uses_the_1_5_nodes():
             continue
         if field["op"] == "vrf_dhcp_subnet_option" and field["args"] != ["default-router"]:
             continue
-        if field["op"] == "vrf_dhcp_ddns_field" and field["args"] != ["ttl-percent"]:
-            continue
         context, sample = wanted[field["op"]]
-        packed = ",".join(part for part in (context, *field["args"], sample) if part != "")
+        packed = ",".join((context, *field["args"], sample))
         getattr(builder, "set_" + field["op"])("blue", packed)
         emitted = builder.get_operations()[-1]["path"]
         assert emitted[-len(field["path"]) - 1 : -1] == field["path"], field
         assert emitted[-1] == sample
         seen.add(field["op"])
     assert seen == set(wanted)
-    with pytest.raises(ValueError, match="unsupported"):
+    with pytest.raises(ValueError, match="^dynamic-dns-update field must be one of: send-updates, "):
         builder.set_vrf_dhcp_shared_network_ddns_field("blue", "NET,not-a-field,1")
-    with pytest.raises(ValueError, match="unsupported"):
+    with pytest.raises(ValueError, match="^option must be one of: default-router, "):
         builder.delete_vrf_dhcp_subnet_option("blue", "LAN,10.0.0.0/24,not-a-node")
+
+
+def test_every_dhcp_value_field_of_the_vrf_tab_can_be_cleared():
+    """The editor clears a field with the ids alone: the delete removes the set's leaf, whatever its value."""
+    root = Path(__file__).resolve().parents[2] / "frontend" / "src" / "components" / "vrf" / "schema"
+
+    def run(op, parts):
+        builder = VrfBatchBuilder("1.5")
+        try:
+            call_comma_batch_op(builder, op, ",".join(parts))
+        except ValueError:
+            return None
+        return [entry["path"] for entry in builder.get_operations()]
+
+    checked = set()
+    for name, ids in (
+        ("schemas.ts", []),
+        ("dhcpEntities.ts", ["LAN", "10.9.0.0/24", "X1"]),
+        ("dhcpv6Entities.ts", ["LAN", "2001:db8::/64", "2001:db8:1::"]),
+    ):
+        for field in _schema_fields((root / name).read_text()):
+            op, args = field["op"], field["args"]
+            if not op.startswith("vrf_dhcp") or not field.get("cleared_whole", True):
+                continue
+            prefixes = [["blue", *ids[:depth]] for depth in range(len(ids) + 1)] + [["blue", *ids[:2], "X1"]]
+            # The shortest that fits: too few ids are refused, and one too many ends up in the value.
+            fits = next(
+                ((p, path) for p in prefixes for v in ("1", "64", "00:11:22:33:44:55")
+                 if (path := run(f"set_{op}", [*p, *args, v]))),
+                None,
+            )
+            assert fits, f"no sample fits set_{op} {args}"
+            prefix, [path] = fits
+            assert run(f"delete_{op}", [*prefix, *args]) == [path[:-1]], (op, args)
+            checked.add((op, *args))
+    assert len(checked) > 100
+
+
+@pytest.mark.parametrize(
+    "op, container",
+    [
+        ("delete_vrf_dhcpv6_subnet_prefix_delegation", ["prefix-delegation"]),
+        ("delete_vrf_dhcpv6_subnet_vendor_option", ["option", "vendor-option"]),
+    ],
+)
+def test_the_last_entry_of_a_subnet_container_goes_with_it(op, container):
+    """The commit refuses the empty container the last entry's own delete leaves."""
+    builder = VrfBatchBuilder("1.5")
+    call_comma_batch_op(builder, op, "blue,LAN,2001:db8::/64")
+    subnet = ["shared-network-name", "LAN", "subnet", "2001:db8::/64"]
+    assert builder.get_operations() == [
+        {"op": "delete", "path": ["vrf", "name", "blue", "service", "dhcpv6-server", *subnet, *container]}
+    ]
+
+
+DDNS = ["vrf", "name", "blue", "service", "dhcp-server", "dynamic-dns-update"]
+SERVER = ["forward-domain", "example.com", "dns-server", "1"]
+
+
+@pytest.mark.parametrize(
+    "op, value, path",
+    [
+        ("delete_vrf_dhcp_dynamic_dns_update", "", []),
+        ("set_vrf_dhcp_ddns_send_updates", ",enable", ["send-updates", "enable"]),
+        ("delete_vrf_dhcp_ddns_send_updates", "", ["send-updates"]),
+        ("set_vrf_dhcp_ddns_scalar", ",ttl-percent,50", ["ttl-percent", "50"]),
+        # The last argument keeps its commas.
+        ("set_vrf_dhcp_ddns_scalar", ",hostname-char-set,[,|]", ["hostname-char-set", "[,|]"]),
+        ("delete_vrf_dhcp_ddns_scalar", ",ttl-percent", ["ttl-percent"]),
+        ("set_vrf_dhcp_ddns_tsig_key", ",K1", ["tsig-key", "K1"]),
+        ("delete_vrf_dhcp_ddns_tsig_key", ",K1", ["tsig-key", "K1"]),
+        ("set_vrf_dhcp_ddns_tsig_key_algorithm", ",K1,sha256", ["tsig-key", "K1", "algorithm", "sha256"]),
+        ("set_vrf_dhcp_ddns_tsig_key_secret", ",K1,c2VjcmV0", ["tsig-key", "K1", "secret", "c2VjcmV0"]),
+        ("set_vrf_dhcp_ddns_domain", ",forward-domain,example.com", SERVER[:2]),
+        ("delete_vrf_dhcp_ddns_domain", ",reverse-domain,2.0.192.in-addr.arpa", ["reverse-domain", "2.0.192.in-addr.arpa"]),
+        ("set_vrf_dhcp_ddns_domain_key_name", ",forward-domain,example.com,K1", [*SERVER[:2], "key-name", "K1"]),
+        ("delete_vrf_dhcp_ddns_domain_key_name", ",forward-domain,example.com", [*SERVER[:2], "key-name"]),
+        ("set_vrf_dhcp_ddns_domain_dns_server_address", ",forward-domain,example.com,1,192.0.2.53", [*SERVER, "address", "192.0.2.53"]),
+        ("set_vrf_dhcp_ddns_domain_dns_server_port", ",forward-domain,example.com,1,53", [*SERVER, "port", "53"]),
+        ("delete_vrf_dhcp_ddns_domain_dns_server_port", ",forward-domain,example.com,1", [*SERVER, "port"]),
+        ("delete_vrf_dhcp_ddns_domain_dns_server", ",forward-domain,example.com,1", SERVER),
+    ],
+)
+def test_every_op_of_the_ddns_dialog_builds_below_the_vrf(op, value, path):
+    builder = VrfBatchBuilder("1.5")
+    call_comma_batch_op(builder, op, f"blue{value}")
+    assert builder.get_operations() == [{"op": op.split("_")[0], "path": [*DDNS, *path]}]
+
+
+def test_the_ddns_leaves_of_a_vrf_have_one_op_name():
+    builder = VrfBatchBuilder("1.5")
+    for op in ("set_vrf_dhcp_ddns_field", "delete_vrf_dhcp_ddns_field"):
+        with pytest.raises(AttributeError):
+            getattr(builder, op)
+
+
+def test_ddns_server_address_delete_takes_a_domain_list_only():
+    builder = VrfBatchBuilder("1.5")
+    op = "delete_vrf_dhcp_ddns_domain_dns_server_address"
+    with pytest.raises(ValueError, match="dynamic-dns-update domain list"):
+        call_comma_batch_op(builder, op, "blue,forward,example.com,1")
+    assert builder.get_operations() == []
+    call_comma_batch_op(builder, op, "blue,forward-domain,example.com,1")
+    assert builder.get_operations()[0]["path"][3:] == [
+        "service", "dhcp-server", "dynamic-dns-update", "forward-domain", "example.com", "dns-server", "1", "address",
+    ]
+
+
+def test_dhcpv6_global_name_server_uses_the_global_builder():
+    builder = VrfBatchBuilder("1.5")
+    leaf = ["vrf", "name", "blue", "service", "dhcpv6-server", "global-parameters", "name-server", "2001:db8::1"]
+    for verb in ("set", "delete"):
+        call_comma_batch_op(builder, f"{verb}_vrf_dhcpv6_global_name_server", "blue,2001:db8::1")
+    assert builder.get_operations() == [{"op": "set", "path": leaf}, {"op": "delete", "path": leaf}]
 
 
 def test_short_value_is_rejected_on_every_path():
@@ -365,7 +469,7 @@ def test_short_value_is_rejected_on_every_path():
     with pytest.raises(ValueError, match="expects"):
         builder.set_vrf_static_route_next_hop_segments("blue", "10.0.0.0/24")
     with pytest.raises(ValueError, match="expects"):
-        builder.set_vrf_dhcp_ddns_field("blue", "ttl-percent")
+        builder.set_vrf_dhcp_ddns_scalar("blue", "ttl-percent")
     assert builder.get_operations() == []
 
 
@@ -482,6 +586,54 @@ def test_dhcpv6_prefix_comes_from_the_mapper_wrapper(monkeypatch):
             "subnet", "2001:db8::/64", "static-mapping", "host1",
         ],
     }]
+
+
+def test_dhcpv6_subnet_option_ops_run_the_global_builder(monkeypatch):
+    """`subnet_option_<leaf>` resolves to the global `subnet_<leaf>` op and its version gate."""
+    from vyos_builders.dhcpv6_server.dhcpv6_server_batch_builder import DHCPv6ServerBatchBuilder
+
+    called = {}
+    real = DHCPv6ServerBatchBuilder.set_subnet_name_server
+
+    def spy(self, name, subnet, ns):
+        called["args"] = (name, subnet, ns)
+        return real(self, name, subnet, ns)
+
+    monkeypatch.setattr(DHCPv6ServerBatchBuilder, "set_subnet_name_server", spy)
+    builder = VrfBatchBuilder("1.5")
+    builder.set_vrf_dhcpv6_subnet_option_name_server("blue", "LAN,2001:db8::/64,2001:db8::53")
+    builder.delete_vrf_dhcpv6_subnet_option_nis_domain("blue", "LAN,2001:db8::/64")
+    sub = ["vrf", "name", "blue", "service", "dhcpv6-server", "shared-network-name", "LAN", "subnet", "2001:db8::/64"]
+    assert called == {"args": ("LAN", "2001:db8::/64", "2001:db8::53")}
+    assert builder.get_operations() == [
+        {"op": "set", "path": sub + ["option", "name-server", "2001:db8::53"]},
+        {"op": "delete", "path": sub + ["option", "nis-domain"]},
+    ]
+
+
+def test_dhcpv6_leaf_deletes_use_the_global_delete_ops():
+    """Value-leaf deletes take the names only; no dummy value reaches the global set."""
+    builder = VrfBatchBuilder("1.5")
+    builder.delete_vrf_dhcpv6_shared_network_interface("blue", "LAN")
+    builder.delete_vrf_dhcpv6_subnet_interface("blue", "LAN,2001:db8::/64")
+    builder.delete_vrf_dhcpv6_subnet_pd_prefix_delegated_length("blue", "LAN,2001:db8::/64,2001:db8:10::")
+    builder.delete_vrf_dhcpv6_subnet_range_start("blue", "LAN,2001:db8::/64,r1")
+    builder.delete_vrf_dhcpv6_subnet_pd_prefix_excluded_prefix_length("blue", "LAN,2001:db8::/64,2001:db8:10::")
+    builder.delete_vrf_dhcpv6_subnet_pd_prefix_excluded_prefix("blue", "LAN,2001:db8::/64,2001:db8:10::")
+    builder.delete_vrf_dhcpv6_subnet_range_stop("blue", "LAN,2001:db8::/64,r1")
+    builder.delete_vrf_dhcpv6_subnet_range_prefix("blue", "LAN,2001:db8::/64,r1")
+    net = ["vrf", "name", "blue", "service", "dhcpv6-server", "shared-network-name", "LAN"]
+    sub = net + ["subnet", "2001:db8::/64"]
+    assert [op["path"] for op in builder.get_operations()] == [
+        net + ["interface"],
+        sub + ["interface"],
+        sub + ["prefix-delegation", "prefix", "2001:db8:10::", "delegated-length"],
+        sub + ["range", "r1", "start"],
+        sub + ["prefix-delegation", "prefix", "2001:db8:10::", "excluded-prefix-length"],
+        sub + ["prefix-delegation", "prefix", "2001:db8:10::", "excluded-prefix"],
+        sub + ["range", "r1", "stop"],
+        sub + ["range", "r1", "prefix"],
+    ]
 
 
 def test_short_drop_value_is_rejected():

@@ -10,7 +10,9 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LineLoading } from "@/components/ui/part-loading";
 
 interface Props {
   open: boolean;
@@ -48,12 +50,7 @@ export function SshOutputModal({
         </DialogHeader>
 
         <div className="flex flex-col gap-3">
-          {loading && (
-            <div className="flex items-center gap-3 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin shrink-0" />
-              <span className="text-sm">{busyLabel ?? t("sshOutput.running")}</span>
-            </div>
-          )}
+          {loading && <LineLoading message={busyLabel ?? t("sshOutput.running")} />}
 
           {!loading && success === true && (
             <div className="flex items-start gap-2 rounded-lg bg-green-500/10 border border-green-500/20 p-3">
@@ -62,12 +59,7 @@ export function SshOutputModal({
             </div>
           )}
 
-          {!loading && success === false && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error || t("sshOutput.failed")}</p>
-            </div>
-          )}
+          {!loading && success === false && <FormErrorLine message={error || t("sshOutput.failed")} />}
 
           {(output || (!loading && error)) && (
             <div className="space-y-1">

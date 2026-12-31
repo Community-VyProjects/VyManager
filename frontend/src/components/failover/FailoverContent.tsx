@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,19 +26,22 @@ import {
   ArrowRight,
   Cable,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   failoverService,
   type FailoverConfig,
   type FailoverCapabilities,
   type FailoverRoute,
+  type FailoverWriteService,
 } from "@/lib/api/failover";
 import { failoverEffectiveCheckType, failoverSupports } from "@/lib/api/failover-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FailoverRouteModal } from "./FailoverRouteModal";
-import { DeleteFailoverRouteModal } from "./DeleteFailoverRouteModal";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** True when any of the values contains the trimmed, lowercased query. */
 function matches(query: string, ...values: (string | null | undefined)[]): boolean {
@@ -47,74 +50,122 @@ function matches(query: string, ...values: (string | null | undefined)[]): boole
   return values.some((v) => (v ?? "").toLowerCase().includes(q));
 }
 
-export function FailoverContent() {
+/**
+ * A host that shows this screen for its own copy of the failover tree (a VRF).
+ * The host owns the data, the write permission and the page header.
+ */
+interface FailoverScope {
+  /** Sends the saves below the host's node. */
+  service: FailoverWriteService;
+  config: FailoverConfig;
+  capabilities: FailoverCapabilities;
+  canWrite: boolean;
+  /** Re-reads the device; ``config`` then arrives as a new prop. */
+  reload: () => Promise<void>;
+}
+
+export function FailoverContent({ scope }: { scope?: FailoverScope }) {
   const t = useTranslations("failover");
   const tc = useTranslations("common");
-  const [config, setConfig] = useState<FailoverConfig | null>(null);
-  const [capabilities, setCapabilities] = useState<FailoverCapabilities | null>(null);
-  const [loading, setLoading] = useState(true);
+  const locale = useLocale();
+  const scoped = scope !== undefined;
+  const service: FailoverWriteService = scope?.service ?? failoverService;
+  const [loadedConfig, setConfig] = useState<FailoverConfig | null>(null);
+  const [loadedCapabilities, setCapabilities] = useState<FailoverCapabilities | null>(null);
+  const config = scope ? scope.config : loadedConfig;
+  const capabilities = scope ? scope.capabilities : loadedCapabilities;
+  // A host passes its own config and capabilities: nothing loads here.
+  const [loading, setLoading] = useState(!scoped);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.FAILOVER);
+  const hasWrite = scope ? scope.canWrite : canWrite(FeatureGroup.FAILOVER);
   // The subject stays set after close so the dialog text does not flip during
   // the close animation; the key reseeds the route form on every open.
   const [routeModalOpen, setRouteModalOpen] = useState(false);
   const [routeModalKey, setRouteModalKey] = useState(0);
   const [editingRoute, setEditingRoute] = useState<FailoverRoute | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deletingRoute, setDeletingRoute] = useState("");
+  // Page confirm: the destination it was opened for stays set after close so the text does not flip.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<{ destination: string } | null>(null);
 
+  const [loads] = useState(() => new Loads());
   /** Read config and capabilities; state is only set after the await. */
   const fetchData = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       const [configData, capData] = await Promise.all([
         failoverService.getConfig(refresh),
         failoverService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capData);
       setError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.loadFailed"));
+      if (!overtaken()) setError(caughtMessage(err, t("errors.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
-    void fetchData(false);
-  }, [fetchData]);
+    if (!scoped) void fetchData(false);
+  }, [fetchData, scoped]);
 
   const retry = async () => {
     setLoading(true);
     await fetchData(true);
   };
 
+  const [reloads] = useState(() => new Loads());
   /** Re-read after a save without swapping the page (and its dialogs) for the spinner. */
   const reload = async () => {
+    const overtaken = reloads.begin();
     setRefreshing(true);
-    await fetchData(true);
-    setRefreshing(false);
+    await (scope ? scope.reload() : fetchData(true));
+    if (!overtaken()) setRefreshing(false);
   };
 
+  // Writes need the capability lists the route dialog reads.
+  const canEdit = hasWrite && capabilities !== null;
+
   const openCreate = () => {
+    if (!canEdit) return;
     setEditingRoute(null);
     setRouteModalKey((k) => k + 1);
     setRouteModalOpen(true);
   };
 
   const openEdit = (route: FailoverRoute) => {
+    if (!canEdit) return;
     setEditingRoute(route);
     setRouteModalKey((k) => k + 1);
     setRouteModalOpen(true);
   };
 
   const openDelete = (destination: string) => {
-    setDeletingRoute(destination);
-    setDeleteOpen(true);
+    if (!canEdit) return;
+    setConfirmSubject({ destination });
+    setConfirmOpen(true);
   };
+
+  /** The confirm for a route delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = ({ destination }: { destination: string }): PageConfirmAction => ({
+    title: t("deleteModal.title"),
+    description: t("deleteModal.description", { destination }),
+    confirmLabel: tc("delete"),
+    failedMessage: t("deleteModal.failed"),
+    destructive: true,
+    run: answeredRun(() => service.deleteRoute(destination), t("deleteModal.failed")),
+    onSuccess: () => void reload(),
+  });
+
+  // A reload keeps the page mounted, so a refresh that drops the route closes its confirm.
+  const subjectPresent =
+    !!config && !!confirmSubject && config.routes.some((route) => route.destination === confirmSubject.destination);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // Stats
   const routeCount = config?.routes.length ?? 0;
@@ -131,8 +182,6 @@ export function FailoverContent() {
     config?.routes.reduce((sum, r) => sum + r.dhcp_interfaces.length, 0) ?? 0;
 
   const showDhcp = failoverSupports(capabilities, "dhcp_interface");
-  // Writes need the capability lists the route dialog reads.
-  const canEdit = hasWrite && capabilities !== null;
 
   const filteredRoutes = config?.routes.filter((route) =>
     matches(
@@ -148,50 +197,41 @@ export function FailoverContent() {
   // ==========================================================================
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error}</p>
-        <Button variant="outline" onClick={() => void retry()}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={() => void retry()} />;
   }
 
   return (
     <>
-      <div className="flex flex-col h-full">
+      <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
         {/* Header */}
-        <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">{t("header.title")}</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("header.subtitle")}
-              </p>
+        <div className={scoped ? "pb-4 border-b border-border" : "p-6 pb-4 border-b border-border"}>
+          {!scoped && (
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h1 className="text-2xl font-bold text-foreground">{t("header.title")}</h1>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("header.subtitle")}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void reload()}
+                disabled={refreshing}
+              >
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
+                {tc("refresh")}
+              </Button>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void reload()}
-              disabled={refreshing}
-            >
-              <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
-              {tc("refresh")}
-            </Button>
-          </div>
+          )}
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -218,7 +258,7 @@ export function FailoverContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{totalNextHops}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.nextHops")}</p>
+                    <p className="text-xs text-muted-foreground">{t("nextHops")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -231,7 +271,7 @@ export function FailoverContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{totalTargets}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.checkTargets")}</p>
+                    <p className="text-xs text-muted-foreground">{t("healthCheck.checkTargets")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -245,7 +285,7 @@ export function FailoverContent() {
                     </div>
                     <div>
                       <p className="text-2xl font-bold">{totalDhcpInterfaces}</p>
-                      <p className="text-xs text-muted-foreground">{t("stats.dhcpInterfaces")}</p>
+                      <p className="text-xs text-muted-foreground">{t("dhcpInterfaces")}</p>
                     </div>
                   </div>
                 </CardContent>
@@ -255,7 +295,7 @@ export function FailoverContent() {
         </div>
 
         {/* Content */}
-        <div className="flex-1 p-6 pt-4 overflow-auto">
+        <div className={scoped ? "pt-4" : "flex-1 p-6 pt-4 overflow-auto"}>
           {/* Action bar */}
           <div className="flex items-center justify-between mb-4">
             <div className="relative w-72">
@@ -281,11 +321,8 @@ export function FailoverContent() {
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">
                 <Network className="h-12 w-12 text-muted-foreground/30 mb-4" />
-                <p className="text-sm text-muted-foreground mb-2">
+                <p className="text-sm text-muted-foreground mb-4">
                   {t("content.empty")}
-                </p>
-                <p className="text-xs text-muted-foreground mb-4">
-                  {t("content.emptyHint")}
                 </p>
                 {canEdit && (
                   <Button size="sm" onClick={openCreate} disabled={refreshing}>
@@ -301,11 +338,11 @@ export function FailoverContent() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t("table.destination")}</TableHead>
-                      <TableHead>{t("table.nextHops")}</TableHead>
-                      <TableHead>{t("table.healthCheck")}</TableHead>
+                      <TableHead>{t("destination")}</TableHead>
+                      <TableHead>{t("nextHops")}</TableHead>
+                      <TableHead>{t("healthCheck.title")}</TableHead>
                       <TableHead>{t("table.metrics")}</TableHead>
-                      {showDhcp && <TableHead>{t("table.dhcpInterfaces")}</TableHead>}
+                      {showDhcp && <TableHead>{t("dhcpInterfaces")}</TableHead>}
                       {canEdit && <TableHead className="text-right">{tc("actions")}</TableHead>}
                     </TableRow>
                   </TableHeader>
@@ -364,7 +401,7 @@ export function FailoverContent() {
                           </TableCell>
                           <TableCell className="font-mono text-sm">
                             {metrics.length > 0 ? (
-                              metrics.join(", ")
+                              new Intl.ListFormat(locale, { style: "narrow", type: "conjunction" }).format(metrics.map(String))
                             ) : (
                               <span className="text-muted-foreground">-</span>
                             )}
@@ -431,23 +468,23 @@ export function FailoverContent() {
       </div>
 
       {/* Modals */}
-      {capabilities && (
+      {canEdit && capabilities && (
         <FailoverRouteModal
           key={routeModalKey}
           open={routeModalOpen}
           onOpenChange={setRouteModalOpen}
           existingRoute={editingRoute}
+          service={service}
           capabilities={capabilities}
           destinations={config?.routes.map((r) => r.destination) ?? []}
           onSuccess={() => void reload()}
         />
       )}
 
-      <DeleteFailoverRouteModal
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        destination={deletingRoute}
-        onSuccess={() => void reload()}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

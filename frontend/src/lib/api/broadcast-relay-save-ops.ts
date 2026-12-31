@@ -1,44 +1,20 @@
 import type {
   BatchOperation,
-  BroadcastRelayCapabilities,
   BroadcastRelayConfig,
   BroadcastRelayInstance,
+  BroadcastRelayRanges,
 } from "./broadcast-relay";
-import { isIPv4Address } from "./bgp-ranges";
-
-/** Lab `description` syntax is `.{0,255}` on both versions. */
-export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { inRange, parseWhole, wholeText } from "../validators/number-range";
+import { saveIssue, type SaveIssue } from "../save-issue";
+import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /**
  * Lab verify (both versions): every instance needs a port and at least two
  * interfaces, and `disable` does not exempt it.
  */
 export const BROADCAST_RELAY_MIN_INTERFACES = 2;
-
-export interface BroadcastRelayRange {
-  min: number;
-  max: number;
-}
-
-export interface BroadcastRelayRanges {
-  id: BroadcastRelayRange;
-  port: BroadcastRelayRange;
-}
-
-function range(node: unknown): BroadcastRelayRange | null {
-  if (!node || typeof node !== "object") return null;
-  const { min, max } = node as { min?: unknown; max?: unknown };
-  return typeof min === "number" && typeof max === "number" ? { min, max } : null;
-}
-
-/** The id and port bounds from capabilities, or null when they are missing. */
-export function broadcastRelayRanges(
-  capabilities: Pick<BroadcastRelayCapabilities, "features"> | null | undefined,
-): BroadcastRelayRanges | null {
-  const id = range(capabilities?.features?.instance_id_range);
-  const port = range(capabilities?.features?.port);
-  return id && port ? { id, port } : null;
-}
 
 /** The modal's raw field values. */
 export interface BroadcastRelayDraft {
@@ -53,7 +29,7 @@ export interface BroadcastRelayDraft {
 export function draftFromInstance(instance: BroadcastRelayInstance | null): BroadcastRelayDraft {
   return {
     id: instance?.id ?? "",
-    port: instance?.port != null ? String(instance.port) : "",
+    port: text(instance?.port),
     interfaces: [...(instance?.interfaces ?? [])],
     address: instance?.address ?? "",
     description: instance?.description ?? "",
@@ -61,47 +37,31 @@ export function draftFromInstance(instance: BroadcastRelayInstance | null): Broa
   };
 }
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function cleanList(values: readonly string[]): string[] {
-  return [...new Set(values.map(text).filter(Boolean))];
-}
-
-/** A decimal integer with digits only (no sign, exponent or fraction). */
-function integer(value: string): number | null {
-  const trimmed = text(value);
-  return /^\d{1,9}$/.test(trimmed) ? Number(trimmed) : null;
-}
-
 /**
  * The one normalizer the save check and the emit both read: trimmed text,
  * blank optional leaves as null, interfaces trimmed and de-duplicated.
  */
 export function normalizeBroadcastRelayDraft(draft: BroadcastRelayDraft): BroadcastRelayInstance {
-  const id = integer(draft.id);
+  const port = parseWhole(draft.port);
   return {
-    id: id != null ? String(id) : text(draft.id),
-    port: integer(draft.port),
-    interfaces: cleanList(draft.interfaces),
-    address: text(draft.address) || null,
-    description: text(draft.description) || null,
+    id: wholeText(draft.id),
+    // Text that is not a whole number is no port: the save check refuses it as it does a blank.
+    port: Number.isNaN(port) ? null : port,
+    interfaces: textList(draft.interfaces),
+    address: textOrNull(draft.address),
+    description: textOrNull(draft.description),
     disabled: draft.disabled,
   };
 }
 
-function inRange(value: number | null, bounds: BroadcastRelayRange): boolean {
-  return value != null && value >= bounds.min && value <= bounds.max;
-}
-
-export type BroadcastRelayProblem =
-  | { key: "idRange"; values: { min: number; max: number } }
-  | { key: "idExists"; values: { id: string } }
-  | { key: "portRange"; values: { min: number; max: number } }
-  | { key: "interfacesRequired"; values: { min: number } }
-  | { key: "addressInvalid"; values: Record<string, never> }
-  | { key: "descriptionTooLong"; values: { max: number } };
+export type BroadcastRelayProblem = SaveIssue<
+  | "idRange"
+  | "idExists"
+  | "portRange"
+  | "interfacesRequired"
+  | "addressInvalid"
+  | DescriptionProblemKey
+>;
 
 /**
  * The first reason the lab would reject this instance, or null.
@@ -113,24 +73,24 @@ export function broadcastRelayProblem(
   existingIds: readonly string[] = [],
 ): BroadcastRelayProblem | null {
   const instance = normalizeBroadcastRelayDraft(draft);
-  if (!inRange(integer(draft.id), ranges.id)) {
-    return { key: "idRange", values: { min: ranges.id.min, max: ranges.id.max } };
+  // The id and the port are required: a blank is refused before the shared check, which passes it.
+  if (!instance.id || !inRange(instance.id, ranges.instance_id)) {
+    return saveIssue("idRange", ranges.instance_id);
   }
   if (existingIds.includes(instance.id)) {
-    return { key: "idExists", values: { id: instance.id } };
+    return saveIssue("idExists", { id: instance.id });
   }
-  if (!inRange(instance.port ?? null, ranges.port)) {
-    return { key: "portRange", values: { min: ranges.port.min, max: ranges.port.max } };
+  if (instance.port == null || !inRange(String(instance.port), ranges.port)) {
+    return saveIssue("portRange", ranges.port);
   }
   if (instance.interfaces.length < BROADCAST_RELAY_MIN_INTERFACES) {
-    return { key: "interfacesRequired", values: { min: BROADCAST_RELAY_MIN_INTERFACES } };
+    return saveIssue("interfacesRequired", { min: BROADCAST_RELAY_MIN_INTERFACES });
   }
   if (instance.address && !isIPv4Address(instance.address)) {
-    return { key: "addressInvalid", values: {} };
+    return saveIssue("addressInvalid");
   }
-  if ((instance.description ?? "").length > BROADCAST_RELAY_DESCRIPTION_MAX) {
-    return { key: "descriptionTooLong", values: { max: BROADCAST_RELAY_DESCRIPTION_MAX } };
-  }
+  const described = descriptionIssue(instance.description ?? "");
+  if (described) return described;
   return null;
 }
 
@@ -150,23 +110,6 @@ export function broadcastRelayCreateOps(instance: BroadcastRelayInstance): Batch
   return ops;
 }
 
-/**
- * One single-value leaf: a set replaces the stored value, so the delete is
- * emitted only when the field is cleared.
- */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  id: string,
-  before: string | null,
-  after: string | null,
-): void {
-  if (before === after) return;
-  if (after) ops.push({ op: setOp, value: `${id},${after}` });
-  else ops.push({ op: deleteOp, value: id });
-}
-
 /** The ops that turn `original` into `updated`; empty when nothing changed. */
 export function broadcastRelayUpdateOps(
   original: BroadcastRelayInstance,
@@ -174,31 +117,15 @@ export function broadcastRelayUpdateOps(
 ): BatchOperation[] {
   const id = original.id;
   const ops: BatchOperation[] = [];
-  const port = (value: number | null | undefined) => (value != null ? String(value) : null);
-  leaf(ops, "set_instance_port", "delete_instance_port", id, port(original.port), port(updated.port));
+  leaf(ops, "set_instance_port", "delete_instance_port", original.port, updated.port, id);
 
-  const before = cleanList(original.interfaces);
-  const after = cleanList(updated.interfaces);
-  for (const iface of before.filter((name) => !after.includes(name))) {
-    ops.push({ op: "delete_instance_interface", value: `${id},${iface}` });
-  }
-  for (const iface of after.filter((name) => !before.includes(name))) {
-    ops.push({ op: "set_instance_interface", value: `${id},${iface}` });
-  }
+  multi(ops, "set_instance_interface", "delete_instance_interface", original.interfaces, updated.interfaces, { target: id });
 
-  leaf(ops, "set_instance_address", "delete_instance_address", id, text(original.address) || null, updated.address ?? null);
-  leaf(
-    ops,
-    "set_instance_description",
-    "delete_instance_description",
-    id,
-    text(original.description) || null,
-    updated.description ?? null,
-  );
+  leaf(ops, "set_instance_address", "delete_instance_address", original.address, updated.address, id);
+  leaf(ops, "set_instance_description", "delete_instance_description",
+    original.description, updated.description, id);
 
-  if (updated.disabled !== original.disabled) {
-    ops.push({ op: updated.disabled ? "set_instance_disable" : "delete_instance_disable", value: id });
-  }
+  flag(ops, "set_instance_disable", "delete_instance_disable", original.disabled, updated.disabled, id);
   return ops;
 }
 

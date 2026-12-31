@@ -7,6 +7,11 @@ from ..base import BaseFeatureMapper
 
 BASE = ["service", "console-server"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "ssh_port": {"min": 1, "max": 65535},
+}
+
 
 class ConsoleServerMapper(BaseFeatureMapper):
     """Mapper for service console-server. Identical on VyOS 1.4 and 1.5."""
@@ -16,12 +21,31 @@ class ConsoleServerMapper(BaseFeatureMapper):
 
         return parse_console_server_config(self, full_config)
 
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    # ========================================================================
+    # Allowed values (lab ``allowed:`` lists)
+    # ========================================================================
+
+    def speed_values(self) -> List[str]:
+        return ["300", "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200"]
+
+    def data_bits_values(self) -> List[str]:
+        return ["7", "8"]
+
+    def parity_values(self) -> List[str]:
+        return ["even", "odd", "none"]
+
+    def stop_bits_values(self) -> List[str]:
+        return ["1", "2"]
+
     # ========================================================================
     # Top-level
     # ========================================================================
 
     def get_console_server_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # device/<name>

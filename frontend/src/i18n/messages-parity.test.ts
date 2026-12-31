@@ -3,41 +3,155 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { parse, isArgumentElement, isNumberElement, isPluralElement, isPoundElement, isSelectElement, isTagElement } from "@formatjs/icu-messageformat-parser";
 import { locales } from "./config";
+import { messageCatalog, messageTexts } from "@/lib/test-messages";
+import { withoutComments } from "@/lib/test-source";
 
 const messagesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../messages");
 
-// The same sentence everywhere. A new language translates these once.
-const SHARED_CHROME = [
-  "Save Changes",
-  "Creating...",
-  "Saving...",
-  "Optional description",
-  "Select interface",
-  "Interface name is required",
-  "Read Only",
-  "Delete Interface",
-  "Add Interface",
-] as const;
+// A lookup table keeps its own words: the screen reads the key by a computed
+// name (`labels.${id}`), so the table must hold one entry per id. A string that
+// is read by a written-out key does not belong here, it moves to common.json.
+const LOOKUP_TABLES = [
+  "appsCatalog.apps.", // apps-catalog-i18n.ts, by app and field id
+  "authentication.features.", // by feature group
+  "dhcpv6Server.problems.", // by save-check problem
+  "dnsForwarding.problems.", // by save-check problem
+  "ethernet.errors.", // by save-check problem
+  "firewallGroups.typesShort.", // by group type
+  "monitoring.log.severities.", // by syslog severity
+  "search.columns.", // by result column
+  "searchIndex.labels.", // lib/search/i18n.ts, by config path word
+  "vrfProtocols.schema.", // useSchemaText.ts, by schema path
+];
 
-function flatten(value: unknown, prefix = ""): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    for (const [key, child] of Object.entries(value)) {
-      const path = prefix ? `${prefix}.${key}` : key;
-      Object.assign(out, flatten(child, path));
+// One key each, with why it is not the common string.
+const OWN_WORDS: Record<string, string> = {
+  "configChanges.banner.saveFailedTitle": "one of three toast titles in title case",
+  "firewallGlobalOptions.timeouts.close": "the TCP state",
+  "interfaces.types.input": "the Input (IFB) interface type, not the traffic direction",
+  "webproxy.period.days.all": "every day of the week",
+  // The unified view registry names these keys in data.
+  "sharedUi.unifiedView.notSet": "registry text",
+  "sharedUi.unifiedView.enabled": "registry text",
+  "sharedUi.unifiedView.disabled": "registry text",
+  "sharedUi.unifiedView.client.description": "registry text",
+};
+
+// A catalog holds the bare name of a field. What is put around it comes from one place: the colon from
+// common.inlineLabel, "(optional)" from common.optionalField, and the red star is markup.
+const DECORATED_LABEL = /[(（][^()（）]*(?:\boptional\b|\bopt\.|可选)[^()（）]*[)）]|\s\*$|\S[:：]\s*$|^\s*[—–]|[—–]\s*$/i;
+const OWN_DECORATIONS: Record<string, string> = {
+  "common.inlineLabel": "the shared colon",
+  "common.optionalField": "the shared note",
+  "backupBugReport.bugReport.step1": "a step that leads to the code under it",
+  "backupBugReport.bugReport.step2": "a step that leads to the button under it",
+  "configChanges.pending.leftOnRouter": "a sentence that leads to a list",
+  "monitoring.sshKey.runCommands": "a sentence that leads to the commands",
+  "routerSetup.reasons.cutOff": "a sentence that leads to an address",
+  "routerSetup.reasons.lanOverlap": "a sentence that leads to a network",
+  "routerSetup.reasons.outsideZones": "a sentence that leads to interfaces",
+  "routerSetup.reasons.routeUnsafe": "a sentence that leads to an address",
+  "routerSetup.reasons.sourceLan": "a sentence that leads to an address",
+  "routerSetup.reasons.uiElsewhere": "a sentence that leads to a port",
+  "routerSetup.reasons.unzoned": "a sentence that leads to an interface",
+  "sites.routerAccess.reasons.wanCutOff": "a sentence that leads to an address",
+  "monitoring.page.filterHint": "a hint that also names the syntax",
+};
+
+// "Default: {value}" is the one wording for a default, in a placeholder, an
+// unset select item and a shown value alike.
+const DEFAULT_VALUE = /^\(?default(?::| \()|\(default\)$/i;
+const OWN_DEFAULTS: Record<string, string> = {
+  "dhcpServer.subnetForm.leaseTimeHelp": "help text that also gives the value in hours",
+};
+
+// A number outside its range has one wording: common.rangeError with the label of
+// the field, inside common.rowError for a field of one row or section. A sentence
+// that also names the row or the value keeps its key and the same words.
+const BOUNDS = String.raw`(?:\{\w+\}|\d+) ?(?:to|and|-|–|到|和|至) ?(?:\{\w+\}|\d+(?!\d))`;
+/** The shared sentence typed out: a fixed subject, or one the caller passes as {field} or {label}. */
+const RANGE_COPY = new RegExp(
+  String.raw`^[^{}]*\bmust be a whole number from ${BOUNDS}(?: (?!or\b)[^{},]+)?\.?$|\{(?:field|label)\} must be a whole number from ${BOUNDS}|^[^{}]*必须[是为] ?${BOUNDS} ?之间的整数。?$|\{(?:field|label)\} ?必须[是为] ?${BOUNDS} ?之间的整数`,
+  "i",
+);
+/** Another way to say it, whatever the sentence names. A length, or a choice beside the number, is another sentence. */
+const RANGE_WORDING = new RegExp(
+  [
+    String.raw`\bbetween ${BOUNDS}`,
+    String.raw`must be (?:from )?${BOUNDS}(?!.* (?:characters|digits|hex|or)\b)`,
+    String.raw`(?:must be|is not) an? (?:integer|number) from ${BOUNDS}(?! (?:or|with)\b)`,
+    String.raw`is not a whole number from ${BOUNDS}(?! per\b)`,
+    String.raw`\benter an? [\w ]*number[\w ]* from ${BOUNDS}`,
+    String.raw`介于 ?${BOUNDS}`,
+    String.raw`必须在 ?${BOUNDS}`,
+    String.raw`必须[是为] ?${BOUNDS} ?之间(?:的(?:数字|数值))?。?$`,
+    String.raw`不是 ?${BOUNDS} ?之间的(?:整数|数字)。?$`,
+    String.raw`请输入 ?${BOUNDS} ?之间的整数`,
+  ].join("|"),
+  "i",
+);
+const OWN_RANGES: Record<string, string> = {
+  "common.rangeError": "the shared wording",
+  "common.decimalRangeError": "the shared wording for a field that takes decimals",
+  "dhcpServer.validation.ipOctets": "the parts of an address, not a field",
+  "dhcpServer.validation.startIpOctets": "the parts of an address, not a field",
+  "dhcpServer.validation.stopIpOctets": "the parts of an address, not a field",
+};
+
+/** A call of a translator, or a name that holds a translated label (`label`, `MATCH_LABELS[key]`). */
+const TRANSLATED = /\bt[a-zA-Z]*(?:\.\w+)?\(|\b\w*labels?\b/i;
+
+const OPTIONAL_NOTE = /[(（](?:optional|可选)[)）]/i;
+
+/** Places in a screen that type a colon, brackets or a star beside a text, which keeps the English glyphs in every language. */
+function typedDecorations(source: string): string[] {
+  const file = ts.createSourceFile("screen.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const add = (node: ts.Node | undefined, glyph: string) => found.push((node?.getText(file) ?? "").replace(/\s+/g, " ").slice(0, 80) + glyph);
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      const drawn = node.children.filter((child) => !ts.isJsxText(child) || child.text.trim());
+      const red = ts.isJsxElement(node) && /text-destructive/.test(node.openingElement.getText(file));
+      drawn.forEach((child, index) => {
+        if (!ts.isJsxText(child)) return;
+        // `:{port}` alone in an element is an address, not a label.
+        if (/^\s*[:：]\s/.test(child.text) || (/^\s*[:：]/.test(child.text) && (index > 0 || drawn.length === 1))) add(drawn[index - 1], ":");
+        if (/[(（]\s*$/.test(child.text) && drawn[index + 1] && TRANSLATED.test(drawn[index + 1].getText(file))) add(drawn[index + 1], "()");
+        if (!red && /^\s*\*\s*$/.test(child.text)) add(drawn[index - 1], "*");
+        if (OPTIONAL_NOTE.test(child.text)) add(drawn[index - 1], "(optional)");
+      });
     }
-    return out;
-  }
-  if (typeof value === "string") out[prefix] = value;
-  return out;
+    if (ts.isTemplateExpression(node)) {
+      let before = node.head.text;
+      for (const span of node.templateSpans) {
+        if (TRANSLATED.test(span.expression.getText(file))) {
+          if (/^\s*[:：]/.test(span.literal.text)) add(span.expression, ":");
+          if (/^\s*\*\s*$/.test(span.literal.text)) add(span.expression, "*");
+          if (OPTIONAL_NOTE.test(span.literal.text)) add(span.expression, "(optional)");
+          if (/[(（]$/.test(before)) add(span.expression, "()");
+        }
+        before = span.literal.text;
+      }
+    }
+    if (ts.isStringLiteral(node)) {
+      const joined = ts.isJsxExpression(node.parent) || ts.isConditionalExpression(node.parent) || (ts.isBinaryExpression(node.parent) && node.parent.right === node);
+      const shownWhen = ts.isBinaryExpression(node.parent) && node.parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken;
+      if (joined && (ts.isJsxExpression(node.parent) || TRANSLATED.test(node.parent.getText(file)) ? /^\s*[:：]\s*$/ : /^\s*[:：]\s+$/).test(node.text)) add(node.parent, ":");
+      if (joined && OPTIONAL_NOTE.test(node.text)) add(node.parent, "(optional)");
+      if (joined && (shownWhen || (ts.isConditionalExpression(node.parent) && [node.parent.whenTrue, node.parent.whenFalse].some((other) => ts.isStringLiteral(other) && other.text === "")) ? /^\s*\*$/ : /^\s+\*$/).test(node.text)) add(node.parent, "*");
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
 }
 
 function loadLocale(locale: string): Map<string, Record<string, string>> {
-  const dir = join(messagesRoot, locale);
-  const files = readdirSync(dir).filter((name) => name.endsWith(".json"));
-  return new Map(files.map((name) => [name, flatten(JSON.parse(readFileSync(join(dir, name), "utf8")))]));
+  const files = readdirSync(join(messagesRoot, locale)).filter((name) => name.endsWith(".json"));
+  return new Map(files.map((name) => [name, Object.fromEntries(messageTexts(messageCatalog(locale, name.replace(/\.json$/, ""))))]));
 }
 
 // Config text never names a VyOS release. Capability flags decide what is
@@ -55,9 +169,38 @@ function versionLabels(value: string): string[] {
   return VERSION_LABELS.flatMap((pattern) => value.match(pattern)?.[0] ?? []);
 }
 
-function canonicalize(value: string): string {
-  return value.replaceAll("…", "...").toLowerCase();
+/** One text however it is typed: ellipsis glyph, argument names, the full stop, capitals after the first letter. */
+function sameText(value: string): string {
+  const text = value
+    .replaceAll("…", "...")
+    .replace(/\{\w+\}/g, "{}")
+    .replace(/(?<!\.)\.$/, "");
+  return text.slice(0, 1) + text.slice(1).toLowerCase();
 }
+
+/** A text without the brackets, dashes, star or colon around it. */
+const undecorated = (value: string) => value.replace(/^[\s(（\[—–•·-]+|[\s)）\]—–•·*:：-]+$/g, "");
+
+/** The common.json key a feature string copies. `{a}: {b}` (`rowError`) is a format many rows share, not a copy. */
+function commonCopy(common: Record<string, string>, value: string): string | undefined {
+  const bare = undecorated(value).toLowerCase();
+  return Object.keys(common).filter((key) => key !== "rowError").find((key) =>
+    // A grouped word (`shown.up` is "UP") is spelled for its place.
+    (key.includes(".") ? common[key] === value : sameText(common[key]) === sameText(value)) ||
+    (bare !== value.toLowerCase() && bare === common[key].toLowerCase()),
+  );
+}
+
+/** The common.json key a string holds in brackets after its own text: `common.noted` puts the two together. */
+function commonNote(common: Record<string, string>, value: string): string | undefined {
+  const note = value.match(/\S\s*[(（]([^()（）{}]+)[)）]$/)?.[1];
+  return note && commonCopy(common, `(${note})`);
+}
+const OWN_NOTES: Record<string, string> = {
+  "dashboard.interfaceStatistics.types.vpnTunnel": "an entry of the interface type table",
+  "macsec.modal.security.replayWindowPlaceholder": "says what the number does",
+  "searchIndex.system.registryDisabled": "the search index is built from searchIndex.json alone",
+};
 
 // One plural shape: `{name, plural, one {# noun} other {# nouns}}`.
 // A counted noun outside a plural block still fails when another plural sits
@@ -215,20 +358,18 @@ export function proseParenPlurals(source: string): string[] {
   const hits: string[] = [];
   const lines = source.split("\n");
   for (const line of lines) {
-    if (/^\s*(\/\/|\*|{\/\*)/.test(line)) continue;
     const quoted = [...line.matchAll(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g)].map((match) => match[0]);
     const templates = [...line.matchAll(/`(?:[^`\\]|\\.)*`/g)].map((match) => match[0]);
     for (const chunk of [...quoted, ...templates]) {
       for (const match of chunk.matchAll(pattern)) hits.push(match[0]);
     }
   }
-  const textLines = lines.map((line) => (/^\s*(\/\/|\*|{\/\*)/.test(line) ? "" : line));
   const pieces: string[] = [];
   let elementDepth = 0;
   let expressionDepth = 0;
   const expressionStack: number[] = [];
   const elementStack: number[] = [];
-  for (const line of textLines) {
+  for (const line of lines) {
     let index = 0;
     let text = "";
     while (index < line.length) {
@@ -344,23 +485,166 @@ describe("message catalogs", () => {
     }
   });
 
-  it("keeps shared button text in common only", () => {
-    const english = catalogs.get("en");
-    assert.ok(english);
-    const wanted = new Set(SHARED_CHROME.map((sentence) => canonicalize(sentence)));
-    const found = new Set<string>();
-    const duplicates: string[] = [];
-    for (const [file, keys] of english) {
+  it("keeps a string common.json holds out of the feature catalogs", () => {
+    const common = catalogs.get("en")?.get("common.json") ?? {};
+    const copies: string[] = [];
+    const exempt = new Set<string>();
+    for (const [file, keys] of catalogs.get("en") ?? []) {
+      if (file === "common.json") continue;
       for (const [path, value] of Object.entries(keys)) {
-        const sentence = canonicalize(value);
-        if (!wanted.has(sentence)) continue;
-        if (file !== "common.json") duplicates.push(`${file}:${path} = ${value}`);
-        else found.add(value);
+        const key = commonCopy(common, value);
+        if (!key) continue;
+        const name = file.replace(/json$/, "") + path;
+        const row = name in OWN_WORDS ? name : LOOKUP_TABLES.find((prefix) => name.startsWith(prefix));
+        if (row) exempt.add(row);
+        else copies.push(`${name} copies common.${key}`);
       }
     }
-    assert.deepEqual(duplicates, []);
-    for (const sentence of SHARED_CHROME) {
-      assert.equal(found.has(sentence), true, sentence);
+    assert.deepEqual(copies, []);
+    // A row that exempts nothing any more goes.
+    assert.deepEqual([...exempt].sort(), [...LOOKUP_TABLES, ...Object.keys(OWN_WORDS)].sort());
+  });
+
+  it("finds a copy however it is typed", () => {
+    const common = { port: "Port", loading: "Loading...", addInterface: "Add Interface", removeValue: "Remove {value}", rangePlaceholder: "{min}–{max}", rowError: "{name}: {error}", "shown.up": "UP" };
+    for (const [copy, key] of [
+      ["Port", "port"], ["Loading…", "loading"], ["Add interface.", "addInterface"], ["Remove {country}", "removeValue"], ["{from}–{to}", "rangePlaceholder"], ["UP", "shown.up"],
+      ["Port:", "port"], ["Port *", "port"], ["— Port —", "port"], [" (port)", "port"], ["Port: ", "port"], ["(up)", "shown.up"], ["Up:", "shown.up"],
+    ]) {
+      assert.equal(commonCopy(common, copy), key, copy);
+    }
+    for (const fine of ["port", "Up", "Ports", "Remove", "{label}: {value}"]) assert.equal(commonCopy(common, fine), undefined, fine);
+  });
+
+  it("gives the loading spinner the shared text when a caller names none", () => {
+    const source = readFileSync(join(messagesRoot, "../src/components/ui/loading-spinner.tsx"), "utf8");
+    assert.match(source, /\{message \?\? tc\("loading"\)\}/);
+    assert.doesNotMatch(source, /message = /);
+  });
+
+  it("puts the colon, the star and the optional note on a label from one place", () => {
+    for (const [locale, catalog] of catalogs) {
+      const decorated: string[] = [];
+      for (const [file, keys] of catalog) {
+        for (const [path, value] of Object.entries(keys)) {
+          if (DECORATED_LABEL.test(value)) decorated.push(file.replace(/json$/, "") + path);
+        }
+      }
+      assert.deepEqual(decorated.sort(), Object.keys(OWN_DECORATIONS).sort(), locale);
+    }
+    for (const copy of [
+      "Server:", "VRF: ", "Name *", "MTU (optional)", "Interface (opt.)", "(Optional)", "(optional, {min}–{max})", "— Select —",
+      "端口：", "VLAN（可选）", "（可选，{min}–{max}）", "— 请选择 —",
+    ]) {
+      assert.match(copy, DECORATED_LABEL, copy);
+    }
+    for (const fine of ["Server", "Optional description", "{name}: {error}", "Rule number (auto-assigned)", "{min}–{max}", "separated by . or :"]) {
+      assert.doesNotMatch(fine, DECORATED_LABEL, fine);
+    }
+  });
+
+  it("puts a common word in brackets after a text with common.noted", () => {
+    const common = catalogs.get("en")?.get("common.json") ?? {};
+    const noted: string[] = [];
+    for (const [file, keys] of catalogs.get("en") ?? []) {
+      for (const [path, value] of Object.entries(keys)) {
+        if (file !== "common.json" && commonNote(common, value)) noted.push(file.replace(/json$/, "") + path);
+      }
+    }
+    assert.deepEqual(noted.sort(), Object.keys(OWN_NOTES).sort());
+    for (const copy of ["{name} (disabled)", "Not Set (Default)"]) assert.ok(commonNote(common, copy), copy);
+    for (const fine of ["Life ({min}–{max})", "Rule number (auto-assigned)", "Disabled"]) assert.equal(commonNote(common, fine), undefined, fine);
+  });
+
+  it("types no colon, bracket or star beside a translated text", () => {
+    const srcRoot = join(messagesRoot, "../src");
+    const typed: string[] = [];
+    for (const file of walkFiles(srcRoot, ".tsx")) {
+      const name = file.slice(srcRoot.length + 1);
+      for (const text of typedDecorations(readFileSync(file, "utf8"))) typed.push(`${name} ${text}`);
+    }
+    // Names and values of the router's own config, not translated.
+    assert.deepEqual(typed.sort(), [
+      "components/config/config-diff-commands.tsx {key}:",
+      "components/load-balancing/HAProxyFields.tsx {name}:",
+    ]);
+    for (const copy of [
+      '<p>{t("a")}: <b>x</b></p>', "<p>{label}: {name}</p>", "<p>{LABELS[key] ?? key}:</p>", "<p>{t(`types.${x}`)}：</p>", '<p>{t.rich("a", { b })}:</p>',
+      '<p><span>{t("a")}</span>:</p>', '<p>{t("a")}{": "}{x}</p>', '<p>{t("a") + ": "}</p>', "<p>{label}<i>: {x}</i></p>", '<p title={`${t("a")}: ${x}`} />',
+      '<p>({t("a")})</p>', '<p>{x} ({t("a")})</p>', '<p>{x && ` (${t("a")})`}</p>', '<p>{t("a")}{x && " *"}</p>', "<p>{label} *</p>",
+      "<p>{`${label}: ${x}`}</p>", "<p>{`${LABELS[k]}: ${x}`}</p>", "<p>{label}<b>:</b> {x}</p>", '<p>{r ? " *" : ""}</p>', '<p>{r && "*"}</p>', '<p title={`${t("a")} *`} />',
+      "<p>{x} ({label})</p>", '<p>{t("a")} (optional)</p>',
+      '<p>{o && " (optional)"}</p>', '<p>{o ? "(optional)" : ""}</p>', '<p title={`${t("a")} (optional)`} />', '<p>{t("a") + ":"}</p>', '<p>{t("a")}{":"}</p>', '<p>{r ? "*" : ""}</p>',
+    ]) {
+      assert.equal(typedDecorations(copy).length, 1, copy);
+    }
+    for (const fine of [
+      '<p>{tc("inlineLabel", { label })} {x}</p>', '<p>{t("a")} <span className="text-destructive">*</span></p>', "<p>({x})</p>", "<p>{address}<span>:{port}</span></p>", "<p>{`${host}:${port}`}</p>",
+      '<p>{x ?? "*"}</p>', '<p>{required && <span className="text-destructive"> *</span>}</p>',
+    ]) {
+      assert.deepEqual(typedDecorations(fine), [], fine);
+    }
+  });
+
+  it("words a default value one way", () => {
+    const worded: string[] = [];
+    for (const [file, keys] of catalogs.get("en") ?? []) {
+      for (const [path, value] of Object.entries(keys)) {
+        if (DEFAULT_VALUE.test(value)) worded.push(file.replace(/json$/, "") + path);
+      }
+    }
+    assert.deepEqual(worded.sort(), ["common.defaultPlaceholder", ...Object.keys(OWN_DEFAULTS)].sort());
+    for (const copy of [
+      "{value} (default)", "{value} MB (default)", "Default ({value})", "Default: {action}", "(default: {value}s)",
+      "1 (default)", "Default (100 Mbps)", "Default: 1", "Hostname (default)",
+    ]) {
+      assert.match(copy, DEFAULT_VALUE);
+    }
+    for (const fine of ["{min}–{max} (default {value})", "Default route", "Set the default action of the {chain} chain to {action}?"]) {
+      assert.doesNotMatch(fine, DEFAULT_VALUE);
+    }
+  });
+
+  it("words a number outside its range one way", () => {
+    const worded = new Set<string>();
+    for (const catalog of catalogs.values()) {
+      for (const [file, keys] of catalog) {
+        for (const [path, value] of Object.entries(keys)) {
+          if (RANGE_COPY.test(value) || RANGE_WORDING.test(value)) worded.add(file.replace(/json$/, "") + path);
+        }
+      }
+    }
+    assert.deepEqual([...worded].sort(), Object.keys(OWN_RANGES).sort());
+  });
+
+  it("finds a range error however it is typed", () => {
+    for (const copy of [
+      "Port must be a whole number from {min} to {max}.", "Hold time must be a whole number from {min} to {max} seconds",
+      "{label} must be a whole number from {min} to {max}", "{where}: {field} must be a whole number from {min} to {max}",
+      "Port must be a whole number from 1 to 65535", "端口必须是 {min} 到 {max} 之间的整数", "{label} 必须为 {min} 到 {max} 之间的整数",
+    ]) {
+      assert.match(copy, RANGE_COPY, copy);
+    }
+    for (const copy of [
+      "MTU must be between {min} and {max}", "Port must be between 1 and 65535", "Peer {name}: port must be between {low} and {high}",
+      "TTL must be {min}-{max}", "The mask of {prefix} must be {min} to {max}", "Distance must be an integer between {min} and {max}",
+      "{name}: hold time must be a number from {min} to {max} seconds", "{field}: {value} is not a number from {min} to {max}",
+      "GE {value} is not a whole number from {min} to {max}.", "Enter a rule number from {min} to {max}",
+      "Enter a whole number of minutes from {min} to {max}", "{value} is not a rule number: enter a whole number from {min} to {max}.",
+      "端口必须介于 {min} 和 {max} 之间", "端口必须在 {min} 到 {max} 之间", "端口必须是 {min} 到 {max} 之间的数字",
+      "{value} 不是有效的规则编号：请输入 {min} 到 {max} 之间的整数。", "{field}：{value} 不是 {min} 到 {max} 之间的数字",
+    ]) {
+      assert.match(copy, RANGE_WORDING, copy);
+    }
+    for (const fine of [
+      "Peer {name}: port must be a whole number from {min} to {max}", "{field}: {value} must be a whole number from {min} to {max}",
+      "Table must be main or a number from {min} to {max}", "The key must be 1 to {max} ASCII characters", "IGMP version must be {min} or {max}",
+      "Mark must be a number or range from {min} to {max}", "Area ID must be a number from {min} to {max} or an IPv4 address",
+      "The SID must be {keywords} or a whole number from {min} to {max}.", "对等体 {name}：端口必须是 {min} 到 {max} 之间的整数",
+      "区域 ID 必须是 {min} 到 {max} 之间的数字或 IPv4 地址", "{min}–{max}",
+    ]) {
+      assert.doesNotMatch(fine, RANGE_COPY, fine);
+      assert.doesNotMatch(fine, RANGE_WORDING, fine);
     }
   });
 
@@ -436,7 +720,7 @@ describe("message catalogs", () => {
     for (const suffix of [".tsx", ".ts"]) {
       for (const file of walkFiles(srcRoot, suffix)) {
         if (file.endsWith(".test.ts") || file.endsWith(".test.tsx")) continue;
-        const hits = proseParenPlurals(readFileSync(file, "utf8"));
+        const hits = proseParenPlurals(withoutComments(readFileSync(file, "utf8"), file));
         for (const hit of hits) hacks.push(`${file} ${hit}`);
       }
     }
@@ -467,7 +751,6 @@ describe("message catalogs", () => {
     assert.equal(pluralProblems("{ips} ips").length, 0);
     assert.ok(pluralProblems("{hours}s").includes("bolt:hours"));
     assert.equal(pluralProblems("{seconds}s").length, 0);
-    assert.equal(canonicalize("Add interface"), canonicalize("Add Interface"));
     assert.deepEqual(proseParenPlurals("<span>Route(s)</span>"), ["Route(s)"]);
     assert.deepEqual(proseParenPlurals("<span>\nRoute(s)\n</span>"), ["Route(s)"]);
     assert.deepEqual(proseParenPlurals("<p>\nDelete the selected\nroute(s) now\n</p>"), ["route(s)"]);
@@ -502,7 +785,6 @@ describe("message catalogs", () => {
     assert.deepEqual(proseParenPlurals("<Row onChange={handle(s)} />\nif (sources.includes(s)) {"), []);
     assert.deepEqual(proseParenPlurals("<Row onChange={(s) => pick(s)} />\nif (sources.includes(s)) {"), []);
     assert.deepEqual(proseParenPlurals("`${m}:${String(s).padStart(2, \"0\")}`"), []);
-    assert.deepEqual(proseParenPlurals("// remove the old row(s)"), []);
   });
 
   it("does not use a singular branch a language never selects", () => {

@@ -11,120 +11,110 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { snmpService, SNMPListenAddress } from "@/lib/api/snmp";
-import { isValidIP } from "./SNMPMultiValueField";
+import { Loader2 } from "lucide-react";
+import { snmpService, SNMPCapabilities, SNMPListenAddress } from "@/lib/api/snmp";
+import {
+  normalizeListenAddressDraft,
+  snmpListenAddressDraft,
+  snmpListenAddressProblem,
+  snmpListenAddressSaveOps,
+  type SNMPListenAddressDraft,
+} from "@/lib/api/snmp-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
-interface SNMPListenAddressModalProps {
+interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  existing: SNMPListenAddress | null;
+  /** null for Add. */
+  entry: SNMPListenAddress | null;
+  /** The configured listen addresses (Add rejects a taken one). */
   existingAddresses: string[];
-  defaultPort: string;
+  capabilities: SNMPCapabilities;
   onSuccess: () => void;
 }
 
-export function SNMPListenAddressModal({
-  open,
-  onOpenChange,
-  existing,
-  existingAddresses,
-  defaultPort,
-  onSuccess,
-}: SNMPListenAddressModalProps) {
+export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddresses, capabilities, onSuccess }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
-  const isEdit = existing !== null;
-  const [address, setAddress] = useState(existing?.address ?? "");
-  const [port, setPort] = useState(existing?.port ?? "");
-
-  const [submitting, setSubmitting] = useState(false);
+  const isEdit = entry !== null;
+  const { default_port } = capabilities.features.listen_address;
+  const [draft, setDraft] = useState<SNMPListenAddressDraft>(() => snmpListenAddressDraft(entry));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const update = (patch: Partial<SNMPListenAddressDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const issue = snmpListenAddressProblem(entry, draft, existingAddresses, capabilities);
+  const problemText = ({ problem, params }: NonNullable<typeof issue>) =>
+    problem === "portRange" ? tc("rangeError", { field: tc("port"), ...params }) : t(`listen.errors.${problem}`, params);
+  const hasChanges = snmpListenAddressSaveOps(entry, normalizeListenAddressDraft(draft)).length > 0;
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
   const handleSubmit = async () => {
-    const addr = address.trim();
-    if (!addr) {
-      setError(t("listen.addressRequired"));
-      return;
-    }
-    if (!isValidIP(addr)) {
-      setError(t("validation.invalidIp"));
-      return;
-    }
-    if (!isEdit && existingAddresses.includes(addr)) {
-      setError(t("listen.exists", { address: addr }));
-      return;
-    }
-    setSubmitting(true);
+    if (issue || !hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await snmpService.saveListenAddress(existing, { address: addr, port });
+      await snmpService.saveListenAddress(entry, normalizeListenAddressDraft(draft));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, t("listen.saveFailed")));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("listen.editTitle") : t("listen.addTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("listen.description")}
-          </DialogDescription>
+          <DialogDescription>{t("listen.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={saving} className="space-y-4 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="listen-address">{t("listen.ipAddress")}</Label>
             <Input
               id="listen-address"
               placeholder={t("listen.addressPlaceholder")}
-              value={address}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setError(null);
-              }}
+              value={draft.address}
+              onChange={(e) => update({ address: e.target.value })}
               disabled={isEdit}
               className={isEdit ? "font-mono bg-muted" : "font-mono"}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="listen-port">{t("content.port")}</Label>
-            <Input
-              id="listen-port"
-              type="number"
-              min={1}
-              max={65535}
-              placeholder={t("general.defaultValue", { value: defaultPort })}
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("listen.portHelp", { port: defaultPort })}
-            </p>
-          </div>
-        </div>
+          <NumberField
+            id="listen-port"
+            className="space-y-1.5"
+            label={tc("port")}
+            range={capabilities.ranges.listen_port}
+            placeholder={tc("defaultPlaceholder", { value: default_port })}
+            value={draft.port}
+            onChange={(port) => update({ port })}
+          />
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={issue ? problemText(issue) : error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>
         </DialogFooter>

@@ -1,24 +1,60 @@
 """
 Router Advertisement Batch Builder
 
-VyOS 1.5 adds:
-  - captive-portal per interface
-  - base-interface per RA prefix (DHCPv6-PD support)
+Generates VyOS set/delete operations for ``service router-advert``.
+
+The 1.5-only leaves (interface ``captive-portal``, prefix ``base-interface``)
+go through ``_versioned_path``: the mapper allowlist decides, and a leaf this
+device lacks raises ``ValueError``.
 """
 
-from typing import Dict, Any
-from vyos_mappers import CommandMapperRegistry
+from typing import Any, Dict, List, cast
+
 from vyos_builders.base import BatchBuilder
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.router_advert import RouterAdvertMapper
+
+CAPTIVE_PORTAL = "captive-portal"
+PREFIX_BASE_INTERFACE = "prefix base-interface"
 
 
 class RouterAdvertBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("router_advert", version)
+        self.m = cast(RouterAdvertMapper, CommandMapperRegistry.get_mapper("router_advert", version))
+
+    def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
+        """Path for a leaf only one VyOS version has; ValueError elsewhere."""
+        self.m.require_node(node)
+        return getattr(self.m, method)(*args)
+
+    def get_capabilities(self) -> Dict[str, Any]:
+        """Version-only leaves, value lists, ranges and defaults, read from the mapper."""
+        m = self.m
+        nodes = m.versioned_nodes()
+        return {
+            "version": self.version,
+            "features": {
+                "captive_portal": CAPTIVE_PORTAL in nodes,
+                "prefix_base_interface": PREFIX_BASE_INTERFACE in nodes,
+            },
+            "values": {
+                "preferences": m.preference_values(),
+                "lifetime_keywords": m.lifetime_keywords(),
+                "nat64_prefix_lengths": m.nat64_prefix_lengths(),
+                "max_name_servers": m.max_name_servers(),
+            },
+            "ranges": m.ranges(),
+            "defaults": m.defaults(),
+        }
 
     # ========================================================================
     # Interface lifecycle
     # ========================================================================
+
+    def delete_router_advert(self) -> "RouterAdvertBatchBuilder":
+        """The whole ``service router-advert`` node (deleting the last interface leaves it bare)."""
+        return self.add_delete(self.m.get_router_advert_path())
 
     def set_interface(self, interface: str) -> "RouterAdvertBatchBuilder":
         return self.add_set(self.m.get_interface_path(interface))
@@ -30,17 +66,21 @@ class RouterAdvertBatchBuilder(BatchBuilder):
     # Interface-level attribute operations
     # ========================================================================
 
-    def set_interface_auto_ignore(self, interface: str, prefix: str) -> "RouterAdvertBatchBuilder":
-        return self.add_set(self.m.get_interface_auto_ignore(interface, prefix))
+    def set_interface_auto_ignore(self, interface: str, auto_ignore: str) -> "RouterAdvertBatchBuilder":
+        return self.add_set(self.m.get_interface_auto_ignore(interface, auto_ignore))
 
-    def delete_interface_auto_ignore(self, interface: str, prefix: str) -> "RouterAdvertBatchBuilder":
-        return self.add_delete(self.m.get_interface_auto_ignore(interface, prefix))
+    def delete_interface_auto_ignore(self, interface: str, auto_ignore: str) -> "RouterAdvertBatchBuilder":
+        return self.add_delete(self.m.get_interface_auto_ignore(interface, auto_ignore))
 
     def set_interface_captive_portal(self, interface: str, value: str) -> "RouterAdvertBatchBuilder":
-        return self.add_set(self.m.get_interface_captive_portal(interface, value))
+        return self.add_set(
+            self._versioned_path(CAPTIVE_PORTAL, "get_interface_captive_portal", interface, value)
+        )
 
     def delete_interface_captive_portal(self, interface: str) -> "RouterAdvertBatchBuilder":
-        return self.add_delete(self.m.get_interface_captive_portal_path(interface))
+        return self.add_delete(
+            self._versioned_path(CAPTIVE_PORTAL, "get_interface_captive_portal_path", interface)
+        )
 
     def set_interface_default_lifetime(self, interface: str, value: str) -> "RouterAdvertBatchBuilder":
         return self.add_set(self.m.get_interface_default_lifetime(interface, value))
@@ -65,6 +105,10 @@ class RouterAdvertBatchBuilder(BatchBuilder):
 
     def delete_interface_hop_limit(self, interface: str) -> "RouterAdvertBatchBuilder":
         return self.add_delete(self.m.get_interface_hop_limit_path(interface))
+
+    def delete_interface_interval(self, interface: str) -> "RouterAdvertBatchBuilder":
+        """``interval`` itself: deleting both leaves leaves the bare node."""
+        return self.add_delete(self.m.get_interface_interval_path(interface))
 
     def set_interface_interval_max(self, interface: str, value: str) -> "RouterAdvertBatchBuilder":
         return self.add_set(self.m.get_interface_interval_max(interface, value))
@@ -149,10 +193,14 @@ class RouterAdvertBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_prefix_path(interface, prefix))
 
     def set_prefix_base_interface(self, interface: str, prefix: str, value: str) -> "RouterAdvertBatchBuilder":
-        return self.add_set(self.m.get_prefix_base_interface(interface, prefix, value))
+        return self.add_set(
+            self._versioned_path(PREFIX_BASE_INTERFACE, "get_prefix_base_interface", interface, prefix, value)
+        )
 
     def delete_prefix_base_interface(self, interface: str, prefix: str) -> "RouterAdvertBatchBuilder":
-        return self.add_delete(self.m.get_prefix_base_interface_path(interface, prefix))
+        return self.add_delete(
+            self._versioned_path(PREFIX_BASE_INTERFACE, "get_prefix_base_interface_path", interface, prefix)
+        )
 
     def set_prefix_decrement_lifetime(self, interface: str, prefix: str) -> "RouterAdvertBatchBuilder":
         return self.add_set(self.m.get_prefix_decrement_lifetime(interface, prefix))
@@ -234,53 +282,3 @@ class RouterAdvertBatchBuilder(BatchBuilder):
     def delete_route_valid_lifetime(self, interface: str, route: str) -> "RouterAdvertBatchBuilder":
         return self.add_delete(self.m.get_route_valid_lifetime_path(interface, route))
 
-    # ========================================================================
-    # Capabilities
-    # ========================================================================
-
-    def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
-        return {
-            "version": self.version,
-            "features": {
-                "interface": {"supported": True, "description": "RA listener interface"},
-                "auto_ignore": {"supported": True, "description": "IPv6 prefixes excluded from RAs (use with ::/64 wildcard)"},
-                "captive_portal": {"supported": "captive-portal" in self.m.versioned_interface_nodes(), "description": "Captive portal API endpoint (1.5+)"},
-                "default_lifetime": {"supported": True, "description": "Default router lifetime (0 or 4-9000 seconds)"},
-                "default_preference": {"supported": True, "description": "Default router preference (low/medium/high)"},
-                "dnssl": {"supported": True, "description": "DNS search list domains"},
-                "hop_limit": {"supported": True, "description": "IP hop count for outgoing packets (0-255)"},
-                "interval_max": {"supported": True, "description": "Maximum RA interval (4-1800 seconds)"},
-                "interval_min": {"supported": True, "description": "Minimum RA interval (3-1350 seconds)"},
-                "link_mtu": {"supported": True, "description": "Link MTU in RAs (1280-9000)"},
-                "managed_flag": {"supported": True, "description": "M-flag: hosts use DHCPv6 for address autoconfiguration"},
-                "name_server": {"supported": True, "description": "RDNSS IPv6 addresses"},
-                "name_server_lifetime": {"supported": True, "description": "RDNSS entry lifetime (0 or 1-7200 seconds)"},
-                "nat64prefix": {"supported": True, "description": "NAT64 prefix advertised in RAs"},
-                "nat64prefix_valid_lifetime": {"supported": True, "description": "NAT64 prefix valid lifetime (4-65528 seconds or infinity)"},
-                "no_send_advert": {"supported": True, "description": "Suppress sending router advertisements"},
-                "no_send_interval": {"supported": True, "description": "Suppress Advertisement Interval option in RAs"},
-                "other_config_flag": {"supported": True, "description": "O-flag: hosts use DHCPv6 for other configuration"},
-                "prefix": {"supported": True, "description": "IPv6 prefix advertised in RAs"},
-                "prefix_base_interface": {"supported": "base-interface" in self.m.versioned_prefix_nodes(), "description": "Combine prefix with address of interface (DHCPv6-PD, 1.5+)"},
-                "prefix_decrement_lifetime": {"supported": True, "description": "Decrement prefix lifetime since last RA (use with DHCPv6-PD)"},
-                "prefix_deprecate_prefix": {"supported": True, "description": "Deprecate prefix on shutdown"},
-                "prefix_no_autonomous_flag": {"supported": True, "description": "Prefix not usable for SLAAC"},
-                "prefix_no_on_link_flag": {"supported": True, "description": "Prefix not usable for on-link determination"},
-                "prefix_preferred_lifetime": {"supported": True, "description": "Prefix preferred lifetime (seconds or infinity)"},
-                "prefix_valid_lifetime": {"supported": True, "description": "Prefix valid lifetime (seconds or infinity)"},
-                "reachable_time": {"supported": True, "description": "Neighbor reachability time in RAs (0 or 1-3600000 ms)"},
-                "retrans_timer": {"supported": True, "description": "NS retransmission interval (0 or 1-4294967295 ms)"},
-                "route": {"supported": True, "description": "IPv6 route advertised in RAs"},
-                "route_no_remove_route": {"supported": True, "description": "Do not withdraw route with zero lifetime on shutdown"},
-                "route_preference": {"supported": True, "description": "Advertised route preference (low/medium/high)"},
-                "route_valid_lifetime": {"supported": True, "description": "Route valid lifetime (seconds or infinity)"},
-                "source_address": {"supported": True, "description": "Source IPv6 addresses for RAs (useful with VRRP)"},
-            },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
-            },
-        }

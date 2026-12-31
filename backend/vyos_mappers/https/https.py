@@ -1,15 +1,27 @@
 """HTTPS Service Command Mapper.
 
 The shared class holds the 1.4 command tree. The 1.5 subclass moves debug and
-strict under ``api rest`` and CORS under ``api graphql cors``.
+strict under ``api rest`` and CORS under ``api graphql cors``, and adds
+``certificates verify-client`` and ``api rest authentication``.
 """
-from typing import Any, Dict, FrozenSet, List
-from ..base import BaseFeatureMapper
+from typing import Any, Dict, List, Tuple
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "https"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "port": {"min": 1, "max": 65535},
+    # Megabytes.
+    "request_body_size_limit": {"min": 1, "max": 256},
+    # The two token leaves: api graphql authentication, and api rest
+    # authentication on 1.5. Seconds, then bytes.
+    "token_expiration": {"min": 60, "max": 31536000},
+    "secret_length": {"min": 16, "max": 65535},
+}
 
-class HTTPSMapper(BaseFeatureMapper):
+
+class HTTPSMapper(VersionedNodeMapper):
     """Shared HTTPS commands. 1.5-only path methods live on the subclass."""
 
     # service https tls-version allowed values (same on both labs).
@@ -21,30 +33,38 @@ class HTTPSMapper(BaseFeatureMapper):
     # service https api graphql authentication type allowed values (both labs).
     _GRAPHQL_AUTH_TYPES = ("key", "token")
 
-    # Leaves only 1.5 has, mapped to the path method the subclass defines.
-    _VERSIONED_NODES = {
-        "api rest": "get_api_rest",
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "certificates verify-client": (
+            "get_certificates_verify_client",
+            "get_certificates_verify_client_delete",
+        ),
+        "api rest": ("get_api_rest",),
+        "api rest authentication": (
+            "get_api_rest_auth_expiration",
+            "get_api_rest_auth_expiration_delete",
+            "get_api_rest_auth_secret_length",
+            "get_api_rest_auth_secret_length_delete",
+            "get_api_rest_auth_oidc_issuer",
+            "get_api_rest_auth_oidc_issuer_delete",
+            "get_api_rest_auth_oidc_audience",
+            "get_api_rest_auth_oidc_audience_delete",
+            "get_api_rest_auth_oidc_jwks_url",
+            "get_api_rest_auth_oidc_jwks_url_delete",
+        ),
     }
 
     # ========================================================================
     # Core
     # ========================================================================
 
-    def versioned_nodes(self) -> FrozenSet[str]:
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
-
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_https_config
 
         return parse_https_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def tls_versions(self) -> List[str]:
         return list(self._TLS_VERSIONS)
@@ -53,8 +73,16 @@ class HTTPSMapper(BaseFeatureMapper):
         """TLS versions the lab uses when tls-version is unset (both labs)."""
         return list(self._TLS_VERSION_DEFAULTS)
 
+    def defaults(self) -> Dict[str, int]:
+        """The value the device uses while the leaf is unset (both labs)."""
+        return {"port": 443, "request_body_size_limit": 1, "token_expiration": 3600, "secret_length": 32}
+
     def graphql_auth_types(self) -> List[str]:
         return list(self._GRAPHQL_AUTH_TYPES)
+
+    def verify_client_modes(self) -> List[str]:
+        """Values of ``certificates verify-client``: none on 1.4, which lacks the leaf."""
+        return []
 
     def cors_scope(self) -> str:
         """Parent of the CORS node: ``api`` on 1.4."""
@@ -65,7 +93,7 @@ class HTTPSMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_https_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Listen address (multi-value)

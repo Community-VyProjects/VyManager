@@ -10,12 +10,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { MASKED_SECRET, TelegrafSplunk, serviceMonitoringService } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
+import { Loader2 } from "lucide-react";
+import { TelegrafSplunk, serviceMonitoringService } from "@/lib/api/service-monitoring";
+import { caughtMessage } from "@/lib/api-error";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafSplunkModalProps {
   open: boolean;
@@ -39,18 +42,19 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(token);
     // url and token are required by the lab's verify.
     if (!url.trim()) {
       setError(t("common.fieldRequired", { field: t("common.url") }));
       return;
     }
-    if (!token && !tokenStored) {
+    if (!secret && !tokenStored) {
       setError(t("common.fieldRequired", { field: t("telegraf.token") }));
       return;
     }
-    // The mask is never sent, so a typed mask would set nothing.
-    if (token === MASKED_SECRET) {
-      setError(t("common.secretIsMask", { field: t("telegraf.token") }));
+    const mask = secretMaskProblem(null, secret);
+    if (mask) {
+      setError(tc(mask, { field: t("telegraf.token") }));
       return;
     }
     setSubmitting(true);
@@ -59,13 +63,13 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
       await serviceMonitoringService.saveTelegrafSplunk(original, {
         url: url.trim(),
         authentication: {
-          token: token || null,
+          token: secret || null,
           insecure,
         },
       });
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -78,7 +82,7 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
           <DialogTitle>{t("telegraf.configureOutput", { name: "Splunk" })}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
           <div className="space-y-2">
             <Label htmlFor="splunk-url">{t("common.url")}</Label>
             <Input
@@ -90,10 +94,8 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
           </div>
           <div className="space-y-2">
             <Label htmlFor="splunk-token">{t("telegraf.token")}</Label>
-            <Input
+            <SecretInput
               id="splunk-token"
-              type="password"
-              autoComplete="new-password"
               placeholder={tokenStored ? t("common.secretKeep") : t("telegraf.splunk.tokenPlaceholder")}
               value={token}
               onChange={(e) => setToken(e.target.value)}
@@ -109,14 +111,9 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
               {t("telegraf.splunk.skipTlsVerify")}
             </Label>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

@@ -6,13 +6,17 @@ This keeps the codebase organized and maintainable as it grows.
 """
 
 from .base import BaseFeatureMapper, CommandMapperRegistry
-from .interfaces import EthernetInterfaceMapper, DummyInterfaceMapper, BondingInterfaceMapper, BridgeInterfaceMapper, GeneveInterfaceMapper, InputInterfaceMapper, L2TPv3InterfaceMapper, LoopbackInterfaceMapper, MacsecInterfaceMapper, OpenvpnInterfaceMapper, PppoeInterfaceMapper, SstpcInterfaceMapper, VtiInterfaceMapper
+from .interfaces import EthernetInterfaceMapper, DummyInterfaceMapper, BondingInterfaceMapper, BridgeInterfaceMapper, GeneveInterfaceMapper, InputInterfaceMapper, L2TPv3InterfaceMapper, LoopbackInterfaceMapper, MacsecInterfaceMapper, OpenvpnInterfaceMapper, PppoeInterfaceMapper, SstpcInterfaceMapper, TunnelInterfaceMapper, VtiInterfaceMapper, VxlanInterfaceMapper
 from .interfaces.ethernet_versions import get_ethernet_mapper
 from .interfaces.dummy_versions import get_dummy_mapper
 from .interfaces.bonding_versions import get_bonding_mapper
 from .interfaces.bridge_versions import get_bridge_mapper
 from .interfaces.geneve_versions import get_geneve_mapper
+from .interfaces.tunnel_versions import get_tunnel_mapper
+from .interfaces.vti_versions import get_vti_mapper
+from .interfaces.vxlan_versions import get_vxlan_mapper
 from .interfaces.l2tpv3_versions import get_l2tpv3_mapper
+from .interfaces.loopback_versions import get_loopback_mapper
 from .interfaces.macsec_versions import get_macsec_mapper
 from .interfaces.openvpn_versions import get_openvpn_mapper
 from .interfaces.pppoe_versions import get_pppoe_mapper
@@ -22,7 +26,7 @@ from .interfaces.vpp_versions import get_vpp_mapper
 from .interfaces.wireless_versions import get_wireless_mapper
 from .interfaces.wwan_versions import get_wwan_mapper
 from .interfaces.catalog_versions import get_interface_catalog_mapper
-from .firewall import FirewallGroupsMapper, FirewallFamilyMapper, BridgeFirewallMapper, FlowtablesMapper, FirewallZonesMapper
+from .firewall import FirewallGroupsMapper, FirewallFamilyMapper, BridgeFirewallMapper, FlowtablesMapper, FirewallZonesMapper, FirewallStatisticsMapper
 from .firewall.groups_versions import get_firewall_groups_mapper
 from .firewall.family_versions import get_firewall_ipv4_mapper, get_firewall_ipv6_mapper
 from .firewall.zones_versions import get_firewall_zones_mapper
@@ -47,7 +51,7 @@ from .route.route_versions import get_route_mapper
 from .as_path_list import AsPathListMapper
 from .community_list import CommunityListMapper
 from .extcommunity_list import ExtCommunityListMapper
-from .large_community_list import LargeCommunityListMapper
+from .large_community_list import LargeCommunityListMapper, get_large_community_list_mapper
 from .firewall_global_options import FirewallGlobalOptionsMapper
 from .firewall_global_options.firewall_global_options_versions import get_firewall_global_options_mapper
 from .wireguard import WireGuardMapper
@@ -64,14 +68,12 @@ from .ospf import OspfMapper
 from .ospf.ospf_versions import get_ospf_mapper
 from .ospfv3 import Ospfv3Mapper
 from .vrf import VrfMapper
-from .vrf import VrfOspfMapper, VrfOspfv3Mapper, VrfIsisMapper, VrfBgpMapper
 from .vrf.vrf_versions import get_vrf_mapper
-from .vrf.vrf_isis_versions import get_vrf_isis_mapper
-from .vrf.vrf_bgp_versions import get_vrf_bgp_mapper
-from .system.performance_versions import get_system_performance_mapper
-from .system.system_mapper import SystemMapper
+from .system.system import SystemMapper
 from .system.system_versions import get_system_mapper
+from .system.connections import SystemConnectionsMapper
 from .system.updates import SystemUpdatesMapper
+from .system.environment import SystemEnvironmentMapper
 from .power import PowerMapper
 from .high_availability import HighAvailabilityMapper
 from .high_availability.high_availability_versions import get_high_availability_mapper
@@ -81,16 +83,12 @@ from .isis.isis_versions import get_isis_mapper
 from .openfabric import OpenfabricMapper
 from .openfabric.openfabric_versions import get_openfabric_mapper
 from .mpls import MplsMapper
-from .mpls.mpls_versions import get_mpls_mapper
 from .ipsec import IPSecMapper
 from .ipsec.ipsec_versions import get_ipsec_mapper
 from .l2tp import L2TPMapper
 from .l2tp.l2tp_versions import get_l2tp_mapper
 from .pki import PKIMapper
 from .pki.pki_versions import get_pki_mapper
-from .tunnel import TunnelMapper
-from .vxlan import VxlanMapper
-from .vxlan.vxlan_versions import get_vxlan_mapper
 from .nhrp import NhrpMapper
 from .nhrp.nhrp_versions import get_nhrp_mapper
 from .pim import PimMapper
@@ -105,9 +103,7 @@ from .traffic_engineering import TrafficEngineeringMapper
 from .traffic_engineering.traffic_engineering_versions import get_traffic_engineering_mapper
 from .broadcast_relay import BroadcastRelayMapper
 from .dhcp_relay import DHCPRelayMapper
-from .dhcp_relay.dhcp_relay_versions import get_dhcp_relay_mapper
 from .dhcpv6_relay import DHCPv6RelayMapper
-from .dhcpv6_relay.dhcpv6_relay_versions import get_dhcpv6_relay_mapper
 from .config_sync import ConfigSyncMapper
 from .config_sync.config_sync_versions import get_config_sync_mapper
 from .container import ContainerMapper
@@ -123,7 +119,6 @@ from .dns_dynamic import DNSDynamicMapper
 from .dns_dynamic.dns_dynamic_versions import get_dns_dynamic_mapper
 from .webproxy import WebProxyMapper
 from .event_handler import EventHandlerMapper
-from .event_handler.event_handler_versions import get_event_handler_mapper
 from .https import HTTPSMapper
 from .https.https_versions import get_https_mapper
 from .ipoe_server import IPoEServerMapper
@@ -132,16 +127,14 @@ from .pppoe_server import PPPoEServerMapper
 from .pppoe_server.pppoe_server_versions import get_pppoe_server_mapper
 from .lldp import LLDPMapper
 from .lldp.lldp_versions import get_lldp_mapper
+from .mdns import MdnsMapper
 from .ndp_proxy import NdpProxyMapper
-from .ndp_proxy.ndp_proxy_versions import get_ndp_proxy_mapper
 from .ntp import NTPMapper
 from .ntp.ntp_versions import get_ntp_mapper
 from .snmp import SNMPMapper
-from .snmp.snmp_versions import get_snmp_mapper
 from .ssh import SSHMapper
 from .ssh.ssh_versions import get_ssh_mapper
 from .tftp_server import TFTPServerMapper
-from .tftp_server.tftp_server_versions import get_tftp_server_mapper
 from .qos import QoSMapper
 from .qos.qos_versions import get_qos_mapper
 from .service_monitoring import ServiceMonitoringMapper
@@ -151,7 +144,6 @@ from .router_advert.router_advert_versions import get_router_advert_mapper
 from .salt_minion import SaltMinionMapper
 from .salt_minion.salt_minion_versions import get_salt_minion_mapper
 from .sla import SLAMapper
-from .sla.sla_versions import get_sla_mapper
 from .suricata.suricata_versions import get_suricata_mapper
 
 # Auto-register all mappers
@@ -169,8 +161,8 @@ CommandMapperRegistry.register_feature("interface_geneve", get_geneve_mapper)
 CommandMapperRegistry.register_feature("interface_input", InputInterfaceMapper)
 # L2TPv3 uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_l2tpv3", get_l2tpv3_mapper)
-# Loopback uses the shared class (no version differences)
-CommandMapperRegistry.register_feature("interface_loopback", LoopbackInterfaceMapper)
+# Loopback uses factory for version-specific mappers
+CommandMapperRegistry.register_feature("interface_loopback", get_loopback_mapper)
 # MACsec uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_macsec", get_macsec_mapper)
 # OpenVPN uses factory for version-specific mappers
@@ -184,8 +176,12 @@ CommandMapperRegistry.register_feature("interface_sstpc", SstpcInterfaceMapper)
 # Virtual-ethernet uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_virtual_ethernet", get_virtual_ethernet_mapper)
 CommandMapperRegistry.register_feature("interface_vpp", get_vpp_mapper)
-# VTI uses the shared class (no version differences)
-CommandMapperRegistry.register_feature("interface_vti", VtiInterfaceMapper)
+# Tunnel uses factory for version-specific mappers
+CommandMapperRegistry.register_feature("interface_tunnel", get_tunnel_mapper)
+# VTI uses factory for version-specific mappers
+CommandMapperRegistry.register_feature("interface_vti", get_vti_mapper)
+# VXLAN uses factory for version-specific mappers
+CommandMapperRegistry.register_feature("interface_vxlan", get_vxlan_mapper)
 # Wireless uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_wireless", get_wireless_mapper)
 # WWAN uses factory for version-specific mappers
@@ -218,12 +214,11 @@ CommandMapperRegistry.register_feature("prefix_list", PrefixListMapper)
 CommandMapperRegistry.register_feature("local_route", get_local_route_mapper)
 # Route uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("route", get_route_mapper)
-# AS Path List uses direct class (no version differences)
+# Policy list families share PolicyListMapper (no version differences)
 CommandMapperRegistry.register_feature("as_path_list", AsPathListMapper)
-# Community-list families share PolicyListMapper (no version differences)
 CommandMapperRegistry.register_feature("community_list", CommunityListMapper)
 CommandMapperRegistry.register_feature("extcommunity_list", ExtCommunityListMapper)
-CommandMapperRegistry.register_feature("large_community_list", LargeCommunityListMapper)
+CommandMapperRegistry.register_feature("large_community_list", get_large_community_list_mapper)
 # Firewall Global Options uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("firewall_global_options", get_firewall_global_options_mapper)
 # WireGuard uses factory for version-specific mappers
@@ -234,6 +229,8 @@ CommandMapperRegistry.register_feature("firewall_bridge", get_bridge_firewall_ma
 CommandMapperRegistry.register_feature("firewall_flowtables", FlowtablesMapper)
 # Firewall Zones uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("firewall_zones", get_firewall_zones_mapper)
+# Op-mode show firewall statistics; both versions have it
+CommandMapperRegistry.register_feature("firewall_statistics", FirewallStatisticsMapper)
 # Babel uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("babel", get_babel_mapper)
 # BFD uses the shared class (no version differences)
@@ -250,17 +247,15 @@ CommandMapperRegistry.register_feature("ospf", get_ospf_mapper)
 CommandMapperRegistry.register_feature("ospfv3", Ospfv3Mapper)
 # VRF uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("vrf", get_vrf_mapper)
-# VRF sub-mappers. OSPF takes version so redistribute nhrp can raise on 1.4.
-CommandMapperRegistry.register_feature("vrf_ospf", VrfOspfMapper)
-CommandMapperRegistry.register_feature("vrf_ospfv3", lambda v: VrfOspfv3Mapper())
-# VRF IS-IS and BGP use factories for version-specific mappers
-CommandMapperRegistry.register_feature("vrf_isis", get_vrf_isis_mapper)
-CommandMapperRegistry.register_feature("vrf_bgp", get_vrf_bgp_mapper)
-CommandMapperRegistry.register_feature("system_performance", get_system_performance_mapper)
+# VRF OSPF, OSPFv3, IS-IS and BGP have no mapper: their ops run the global builders.
 # System general mapper (hostname, login, syslog, conntrack, etc.)
 CommandMapperRegistry.register_feature("system", get_system_mapper)
+# Op-mode show system connections; both versions have it
+CommandMapperRegistry.register_feature("system_connections", SystemConnectionsMapper)
 # Op-mode show system updates; both versions have it
 CommandMapperRegistry.register_feature("system_updates", SystemUpdatesMapper)
+# Op-mode show environment sensors; both versions have it
+CommandMapperRegistry.register_feature("system_environment", SystemEnvironmentMapper)
 # Op-mode reboot, poweroff and show reboot; both versions have them
 CommandMapperRegistry.register_feature("power", PowerMapper)
 # High Availability uses factory for version-specific mappers
@@ -271,18 +266,14 @@ CommandMapperRegistry.register_feature("load_balancing", get_load_balancing_mapp
 CommandMapperRegistry.register_feature("isis", get_isis_mapper)
 # OpenFabric uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("openfabric", get_openfabric_mapper)
-# MPLS uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("mpls", get_mpls_mapper)
+# MPLS uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("mpls", MplsMapper)
 # IPSec uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("ipsec", get_ipsec_mapper)
 # L2TP uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("l2tp", get_l2tp_mapper)
 # PKI uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("pki", get_pki_mapper)
-# Tunnel uses the shared class (no version differences)
-CommandMapperRegistry.register_feature("tunnel", TunnelMapper)
-# VXLAN uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("vxlan", get_vxlan_mapper)
 # NHRP uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("nhrp", get_nhrp_mapper)
 # PIM uses the shared class (no version differences)
@@ -301,10 +292,10 @@ CommandMapperRegistry.register_feature("segment_routing", get_segment_routing_ma
 CommandMapperRegistry.register_feature("traffic_engineering", get_traffic_engineering_mapper)
 # Broadcast Relay uses the shared class (no version differences)
 CommandMapperRegistry.register_feature("broadcast_relay", BroadcastRelayMapper)
-# DHCP Relay uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("dhcp_relay", get_dhcp_relay_mapper)
-# DHCPv6 Relay uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("dhcpv6_relay", get_dhcpv6_relay_mapper)
+# DHCP Relay uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("dhcp_relay", DHCPRelayMapper)
+# DHCPv6 Relay uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("dhcpv6_relay", DHCPv6RelayMapper)
 # Config-Sync uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("config_sync", get_config_sync_mapper)
 # Container uses factory for version-specific mappers
@@ -317,11 +308,12 @@ CommandMapperRegistry.register_feature("console_server", ConsoleServerMapper)
 CommandMapperRegistry.register_feature("dhcpv6_server", get_dhcpv6_server_mapper)
 # DNS Forwarding uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("dns_forwarding", get_dns_forwarding_mapper)
-# DNS Dynamic uses factory for version-specific mappers
+# DNS Dynamic: shared class on 1.4, subclass on 1.5 (protocol list and password length differ)
 CommandMapperRegistry.register_feature("dns_dynamic", get_dns_dynamic_mapper)
 # Web Proxy uses the shared class (no version differences)
 CommandMapperRegistry.register_feature("webproxy", WebProxyMapper)
-CommandMapperRegistry.register_feature("event_handler", get_event_handler_mapper)
+# Event handler uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("event_handler", EventHandlerMapper)
 # HTTPS uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("https", get_https_mapper)
 # IPoE Server uses factory for version-specific mappers
@@ -330,16 +322,18 @@ CommandMapperRegistry.register_feature("ipoe_server", get_ipoe_server_mapper)
 CommandMapperRegistry.register_feature("pppoe_server", get_pppoe_server_mapper)
 # LLDP uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("lldp", get_lldp_mapper)
-# NDP Proxy uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("ndp_proxy", get_ndp_proxy_mapper)
+# mDNS repeater uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("mdns", MdnsMapper)
+# NDP Proxy uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("ndp_proxy", NdpProxyMapper)
 # NTP uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("ntp", get_ntp_mapper)
-# SNMP uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("snmp", get_snmp_mapper)
+# SNMP uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("snmp", SNMPMapper)
 # SSH uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("ssh", get_ssh_mapper)
-# TFTP server uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("tftp_server", get_tftp_server_mapper)
+# TFTP server uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("tftp_server", TFTPServerMapper)
 # QoS uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("qos", get_qos_mapper)
 # Service Monitoring uses factory for version-specific mappers
@@ -348,8 +342,8 @@ CommandMapperRegistry.register_feature("service_monitoring", get_service_monitor
 CommandMapperRegistry.register_feature("router_advert", get_router_advert_mapper)
 # Salt Minion uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("salt_minion", get_salt_minion_mapper)
-# SLA uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("sla", get_sla_mapper)
+# SLA uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("sla", SLAMapper)
 CommandMapperRegistry.register_feature("suricata", get_suricata_mapper)
 
 __all__ = [
@@ -357,6 +351,7 @@ __all__ = [
     "CommandMapperRegistry",
     "SystemMapper",
     "SystemUpdatesMapper",
+    "SystemEnvironmentMapper",
     "PowerMapper",
     "EthernetInterfaceMapper",
     "DummyInterfaceMapper",
@@ -382,6 +377,7 @@ __all__ = [
     "BridgeFirewallMapper",
     "FlowtablesMapper",
     "FirewallZonesMapper",
+    "FirewallStatisticsMapper",
     "BabelMapper",
     "BfdMapper",
     "BgpMapper",
@@ -390,10 +386,6 @@ __all__ = [
     "OspfMapper",
     "Ospfv3Mapper",
     "VrfMapper",
-    "VrfOspfMapper",
-    "VrfOspfv3Mapper",
-    "VrfIsisMapper",
-    "VrfBgpMapper",
     "HighAvailabilityMapper",
     "IsisMapper",
     "OpenfabricMapper",
@@ -401,9 +393,7 @@ __all__ = [
     "IPSecMapper",
     "L2TPMapper",
     "PKIMapper",
-    "TunnelMapper",
     "RipNgMapper",
-    "VxlanMapper",
     "NhrpMapper",
     "PimMapper",
     "Pim6Mapper",
@@ -421,6 +411,7 @@ __all__ = [
     "PppoeInterfaceMapper",
     "SstpcInterfaceMapper",
     "VtiInterfaceMapper",
+    "VxlanInterfaceMapper",
     "ContainerMapper",
     "ConfigSyncMapper",
     "ConntrackSyncMapper",
@@ -436,6 +427,7 @@ __all__ = [
     "IPoEServerMapper",
     "PPPoEServerMapper",
     "LLDPMapper",
+    "MdnsMapper",
     "NdpProxyMapper",
     "NTPMapper",
     "SNMPMapper",

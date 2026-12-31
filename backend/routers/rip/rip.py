@@ -15,6 +15,7 @@ from typing import List, Dict, Optional, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.rip import RipBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -142,9 +143,7 @@ async def get_rip_capabilities(request: Request):
         builder = RipBatchBuilder(version=service.get_version())
         capabilities = builder.get_capabilities()
 
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
 
         return capabilities
     except HTTPException:
@@ -194,7 +193,7 @@ async def rip_batch_configure(http_request: Request, body: RipBatchRequest):
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as e:
-            # The mapper raises ValueError for a redistribute source this version lacks.
+            # The builder and mapper raise ValueError for a value the lab refuses or a leaf this version lacks.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)

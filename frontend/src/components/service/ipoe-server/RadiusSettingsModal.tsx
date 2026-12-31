@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -12,67 +12,60 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
-import { ipoeServerService, IPoERadiusSettings } from "@/lib/api/ipoe-server";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Settings } from "lucide-react";
+import { ipoeServerService, IPoECapabilities, IPoERadiusSettings } from "@/lib/api/ipoe-server";
 import { radiusSettingsProblem, type IPoERadiusSettingsDraft } from "@/lib/api/ipoe-server-save-ops";
-import { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface RadiusSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: IPoECapabilities;
   currentSettings: IPoERadiusSettings;
 }
 
-export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSettings }: RadiusSettingsModalProps) {
+/** Mounted with a fresh key on every open, so the fields start from the settings on screen. */
+export function RadiusSettingsModal({ open, onOpenChange, onSuccess, capabilities, currentSettings }: RadiusSettingsModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    timeoutRange: t("radiusSettingsModal.timeout"),
+    maxTryRange: t("radiusSettingsModal.maxTry"),
+    interimIntervalRange: t("radiusSettingsModal.interimInterval"),
+    interimJitterRange: t("radiusSettingsModal.interimJitter"),
+    acctTimeoutRange: t("radiusSettingsModal.acctTimeout"),
+    daePortRange: t("radiusSettingsModal.daePort"),
+  };
 
-  const [sourceAddress, setSourceAddress] = useState("");
-  const [timeout, setTimeout] = useState("");
-  const [maxTry, setMaxTry] = useState("");
-  const [nasIdentifier, setNasIdentifier] = useState("");
-  const [nasIpAddress, setNasIpAddress] = useState("");
-  const [preallocateVif, setPreallocateVif] = useState(false);
-  const [acctInterval, setAcctInterval] = useState("");
-  const [acctJitter, setAcctJitter] = useState("");
-  const [acctTimeout, setAcctTimeout] = useState("");
-  const [daeServer, setDaeServer] = useState("");
-  const [daePort, setDaePort] = useState("");
+  const [sourceAddress, setSourceAddress] = useState(currentSettings.source_address || "");
+  const [radiusTimeout, setRadiusTimeout] = useState(currentSettings.timeout || "");
+  const [maxTry, setMaxTry] = useState(currentSettings.max_try || "");
+  const [nasIdentifier, setNasIdentifier] = useState(currentSettings.nas_identifier || "");
+  const [nasIpAddress, setNasIpAddress] = useState(currentSettings.nas_ip_address || "");
+  const [preallocateVif, setPreallocateVif] = useState(currentSettings.preallocate_vif || false);
+  const [acctInterval, setAcctInterval] = useState(currentSettings.accounting_interim_interval || "");
+  const [acctJitter, setAcctJitter] = useState(currentSettings.acct_interim_jitter || "");
+  const [acctTimeout, setAcctTimeout] = useState(currentSettings.acct_timeout || "");
+  const [daeServer, setDaeServer] = useState(currentSettings.dynamic_author?.server || "");
+  const [daePort, setDaePort] = useState(currentSettings.dynamic_author?.port || "");
   // Blank keeps the stored key; the loaded mask is never put in the field.
   const [daeKey, setDaeKey] = useState("");
-  const [rateLimitEnable, setRateLimitEnable] = useState(false);
-  const [rateLimitAttribute, setRateLimitAttribute] = useState("");
-  const [rateLimitVendor, setRateLimitVendor] = useState("");
-  const [rateLimitMultiplier, setRateLimitMultiplier] = useState("");
+  const [rateLimitEnable, setRateLimitEnable] = useState(currentSettings.rate_limit?.enable || false);
+  const [rateLimitAttribute, setRateLimitAttribute] = useState(currentSettings.rate_limit?.attribute || "");
+  const [rateLimitVendor, setRateLimitVendor] = useState(currentSettings.rate_limit?.vendor || "");
+  const [rateLimitMultiplier, setRateLimitMultiplier] = useState(currentSettings.rate_limit?.multiplier || "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setSourceAddress(currentSettings.source_address || "");
-      setTimeout(currentSettings.timeout || "");
-      setMaxTry(currentSettings.max_try || "");
-      setNasIdentifier(currentSettings.nas_identifier || "");
-      setNasIpAddress(currentSettings.nas_ip_address || "");
-      setPreallocateVif(currentSettings.preallocate_vif || false);
-      setAcctInterval(currentSettings.accounting_interim_interval || "");
-      setAcctJitter(currentSettings.acct_interim_jitter || "");
-      setAcctTimeout(currentSettings.acct_timeout || "");
-      setDaeServer(currentSettings.dynamic_author?.server || "");
-      setDaePort(currentSettings.dynamic_author?.port || "");
-      setDaeKey("");
-      setRateLimitEnable(currentSettings.rate_limit?.enable || false);
-      setRateLimitAttribute(currentSettings.rate_limit?.attribute || "");
-      setRateLimitVendor(currentSettings.rate_limit?.vendor || "");
-      setRateLimitMultiplier(currentSettings.rate_limit?.multiplier || "");
-      setError(null);
-    }
-  }, [open, currentSettings]);
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -81,7 +74,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
   const handleSubmit = async () => {
     const draft: IPoERadiusSettingsDraft = {
       source_address: sourceAddress,
-      timeout,
+      timeout: radiusTimeout,
       max_try: maxTry,
       nas_identifier: nasIdentifier,
       nas_ip_address: nasIpAddress,
@@ -97,24 +90,24 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
       rate_limit_vendor: rateLimitVendor,
       rate_limit_multiplier: rateLimitMultiplier,
     };
-    const problem = radiusSettingsProblem(currentSettings, draft);
-    if (problem) {
-      setError(t(`radiusSettingsModal.${problem}`));
+    const issue = radiusSettingsProblem(currentSettings, draft, capabilities.ranges);
+    if (issue) {
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: t("radiusSettingsModal.daeKey") })
+        : issue.problem === "multiplierRange" ? tc("decimalRangeError", { field: t("radiusSettingsModal.multiplier"), ...issue.params })
+        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+        : t(`radiusSettingsModal.${issue.problem}`, issue.params));
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const result = await ipoeServerService.updateRadiusSettings(currentSettings, draft);
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("radiusSettingsModal.updateFailed"));
-      }
+      await ipoeServerService.updateRadiusSettings(currentSettings, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("radiusSettingsModal.updateFailed"));
+      setError(caughtMessage(err, t("radiusSettingsModal.updateFailed")));
     } finally {
       setLoading(false);
     }
@@ -131,70 +124,107 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
           <DialogDescription>{t("radiusSettingsModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.sourceAddress")}</Label>
-              <Input value={sourceAddress} onChange={(e) => setSourceAddress(e.target.value)} placeholder="10.0.0.1" />
+              <Label htmlFor="ipoe-radius-source-address">{tc("sourceAddress")}</Label>
+              <Input
+                id="ipoe-radius-source-address"
+                value={sourceAddress}
+                onChange={(e) => setSourceAddress(e.target.value)}
+                placeholder={t("examplePlaceholder", { example: "10.0.0.1" })}
+              />
             </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.timeout")}</Label>
-              <Input value={timeout} onChange={(e) => setTimeout(e.target.value)} placeholder="1-60" />
-            </div>
+            <NumberField
+              id="ipoe-radius-timeout"
+              label={t("radiusSettingsModal.timeout")}
+              value={radiusTimeout}
+              onChange={setRadiusTimeout}
+              range={capabilities.ranges.radius_timeout}
+            />
           </div>
           <div className="grid grid-cols-2 gap-4">
+            <NumberField
+              id="ipoe-radius-max-try"
+              label={t("radiusSettingsModal.maxTry")}
+              value={maxTry}
+              onChange={setMaxTry}
+              range={capabilities.ranges.radius_max_try}
+            />
             <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.maxTry")}</Label>
-              <Input value={maxTry} onChange={(e) => setMaxTry(e.target.value)} placeholder="1-20" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.nasIdentifier")}</Label>
-              <Input value={nasIdentifier} onChange={(e) => setNasIdentifier(e.target.value)} placeholder="vyos-ipoe" />
+              <Label htmlFor="ipoe-radius-nas-identifier">{t("radiusSettingsModal.nasIdentifier")}</Label>
+              <Input
+                id="ipoe-radius-nas-identifier"
+                value={nasIdentifier}
+                onChange={(e) => setNasIdentifier(e.target.value)}
+                placeholder={t("examplePlaceholder", { example: "vyos-ipoe" })}
+              />
             </div>
           </div>
           <div className="space-y-2">
-            <Label>{t("radiusSettingsModal.nasIpAddress")}</Label>
-            <Input value={nasIpAddress} onChange={(e) => setNasIpAddress(e.target.value)} placeholder="10.0.0.1" />
+            <Label htmlFor="ipoe-radius-nas-ip">{t("radiusSettingsModal.nasIpAddress")}</Label>
+            <Input
+              id="ipoe-radius-nas-ip"
+              value={nasIpAddress}
+              onChange={(e) => setNasIpAddress(e.target.value)}
+              placeholder={t("examplePlaceholder", { example: "10.0.0.1" })}
+            />
           </div>
           <div className="flex items-center gap-2">
-            <Checkbox id="preallocate-vif" checked={preallocateVif} onCheckedChange={(v) => setPreallocateVif(!!v)} />
-            <Label htmlFor="preallocate-vif" className="cursor-pointer">{t("radiusSettingsModal.preallocateVif")}</Label>
+            <Checkbox id="ipoe-radius-preallocate-vif" checked={preallocateVif} onCheckedChange={(v) => setPreallocateVif(!!v)} />
+            <Label htmlFor="ipoe-radius-preallocate-vif" className="cursor-pointer">{t("radiusSettingsModal.preallocateVif")}</Label>
           </div>
 
           <Separator />
           <h4 className="text-sm font-medium">{t("radiusSettingsModal.accounting")}</h4>
           <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.interimInterval")}</Label>
-              <Input value={acctInterval} onChange={(e) => setAcctInterval(e.target.value)} placeholder="1-3600" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.interimJitter")}</Label>
-              <Input value={acctJitter} onChange={(e) => setAcctJitter(e.target.value)} placeholder="1-60" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.acctTimeout")}</Label>
-              <Input value={acctTimeout} onChange={(e) => setAcctTimeout(e.target.value)} placeholder="0-60" />
-            </div>
+            <NumberField
+              id="ipoe-radius-interim-interval"
+              label={t("radiusSettingsModal.interimInterval")}
+              value={acctInterval}
+              onChange={setAcctInterval}
+              range={capabilities.ranges.radius_acct_interim_interval}
+            />
+            <NumberField
+              id="ipoe-radius-interim-jitter"
+              label={t("radiusSettingsModal.interimJitter")}
+              value={acctJitter}
+              onChange={setAcctJitter}
+              range={capabilities.ranges.radius_acct_interim_jitter}
+            />
+            <NumberField
+              id="ipoe-radius-acct-timeout"
+              label={t("radiusSettingsModal.acctTimeout")}
+              value={acctTimeout}
+              onChange={setAcctTimeout}
+              range={capabilities.ranges.radius_acct_timeout}
+            />
           </div>
 
           <Separator />
           <h4 className="text-sm font-medium">{t("radiusSettingsModal.dynamicAuthorization")}</h4>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.daeServer")}</Label>
-              <Input value={daeServer} onChange={(e) => setDaeServer(e.target.value)} placeholder="10.0.0.100" />
+              <Label htmlFor="ipoe-radius-dae-server">{t("radiusSettingsModal.daeServer")}</Label>
+              <Input
+                id="ipoe-radius-dae-server"
+                value={daeServer}
+                onChange={(e) => setDaeServer(e.target.value)}
+                placeholder={t("examplePlaceholder", { example: "10.0.0.100" })}
+              />
             </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.daePort")}</Label>
-              <Input value={daePort} onChange={(e) => setDaePort(e.target.value)} placeholder="1700" />
-            </div>
+            <NumberField
+              id="ipoe-radius-dae-port"
+              label={t("radiusSettingsModal.daePort")}
+              value={daePort}
+              onChange={setDaePort}
+              range={capabilities.ranges.port}
+            />
           </div>
           <div className="space-y-2">
-            <Label>{t("radiusSettingsModal.daeKey")}</Label>
-            <Input
-              type="password"
-              autoComplete="new-password"
+            <Label htmlFor="ipoe-radius-dae-key">{t("radiusSettingsModal.daeKey")}</Label>
+            <SecretInput
+              id="ipoe-radius-dae-key"
               value={daeKey}
               onChange={(e) => setDaeKey(e.target.value)}
               placeholder={currentSettings.dynamic_author?.key && daeServer.trim() ? t("leaveBlankToKeep") : t("radiusSettingsModal.daeKeyEnter")}
@@ -204,32 +234,39 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
           <Separator />
           <h4 className="text-sm font-medium">{t("radiusSettingsModal.rateLimiting")}</h4>
           <div className="flex items-center gap-2">
-            <Checkbox id="rate-limit-enable" checked={rateLimitEnable} onCheckedChange={(v) => setRateLimitEnable(!!v)} />
-            <Label htmlFor="rate-limit-enable" className="cursor-pointer">{t("radiusSettingsModal.enableRateLimiting")}</Label>
+            <Checkbox id="ipoe-radius-rate-limit-enable" checked={rateLimitEnable} onCheckedChange={(v) => setRateLimitEnable(!!v)} />
+            <Label htmlFor="ipoe-radius-rate-limit-enable" className="cursor-pointer">{t("radiusSettingsModal.enableRateLimiting")}</Label>
           </div>
           <div className="grid grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.attribute")}</Label>
-              {/* eslint-disable-next-line vymanager/no-untranslated-text -- RADIUS attribute name */}
-              <Input value={rateLimitAttribute} onChange={(e) => setRateLimitAttribute(e.target.value)} placeholder="Filter-Id" />
+              <Label htmlFor="ipoe-radius-rate-limit-attribute">{t("radiusSettingsModal.attribute")}</Label>
+              <Input
+                id="ipoe-radius-rate-limit-attribute"
+                value={rateLimitAttribute}
+                onChange={(e) => setRateLimitAttribute(e.target.value)}
+                placeholder={t("examplePlaceholder", { example: "Filter-Id" })}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.vendor")}</Label>
-              <Input value={rateLimitVendor} onChange={(e) => setRateLimitVendor(e.target.value)} />
+              <Label htmlFor="ipoe-radius-rate-limit-vendor">{t("radiusSettingsModal.vendor")}</Label>
+              <Input
+                id="ipoe-radius-rate-limit-vendor"
+                value={rateLimitVendor}
+                onChange={(e) => setRateLimitVendor(e.target.value)}
+              />
             </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettingsModal.multiplier")}</Label>
-              <Input value={rateLimitMultiplier} onChange={(e) => setRateLimitMultiplier(e.target.value)} placeholder="0.001-1000" />
-            </div>
+            <NumberField
+              id="ipoe-radius-rate-limit-multiplier"
+              label={t("radiusSettingsModal.multiplier")}
+              value={rateLimitMultiplier}
+              onChange={setRateLimitMultiplier}
+              range={capabilities.ranges.radius_rate_limit_multiplier}
+              decimal
+            />
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

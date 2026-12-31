@@ -1,19 +1,13 @@
 {
   "page": {
     "loadFailed": "Failed to load NAT66 configuration",
-    "accessDenied": "Access Denied",
-    "accessDeniedMessage": "You do not have permission to view NAT66 configurations. Please contact your administrator for access.",
     "subtitle": "IPv6-to-IPv6 Network Address Translation",
     "addRule": "Add Rule",
     "tabSource": "Source",
     "tabDestination": "Destination",
     "searchPlaceholder": "Search rules...",
-    "loadingRules": "Loading NAT66 rules...",
-    "errorLoading": "Error Loading Configuration",
-    "tryAgain": "Try Again",
     "ruleNumber": "Rule #",
     "sourcePrefix": "Source Prefix",
-    "sourceAddress": "Source Address",
     "srcPort": "Src Port",
     "destPrefix": "Dest Prefix",
     "destAddress": "Dest Address",
@@ -26,8 +20,6 @@
     "noRules": "No {type, select, source {source} other {destination}} NAT66 rules",
     "tryAdjustingSearch": "Try adjusting your search",
     "addRuleToStart": "Add a rule to get started",
-    "any": "any",
-    "protocolAll": "all",
     "exclude": "Exclude",
     "log": "Log",
     "noMembers": "No members found",
@@ -35,9 +27,11 @@
       "net": "net",
       "addr": "addr",
       "mac": "mac",
-      "domain": "domain",
-      "port": "port"
-    }
+      "domain": "domain"
+    },
+    "editRule": "Edit rule {number}",
+    "deleteRule": "Delete rule {number}",
+    "ruleNumbersExhausted": "Every rule number from {min} to {max} is in use"
   },
   "ruleDialog": {
     "editTitle": "Edit {type, select, source {Source} other {Destination}} Rule {number}",
@@ -47,8 +41,6 @@
     "ruleNumberAuto": "Rule Number (Auto-assigned)",
     "descriptionPlaceholder": "Optional description for this rule",
     "tabBasic": "Basic",
-    "tabSource": "Source",
-    "tabDestination": "Destination",
     "tabAdvanced": "Advanced",
     "outboundInterface": "Outbound Interface",
     "inboundInterface": "Inbound Interface",
@@ -58,11 +50,8 @@
     "translationAddress": "Translation Address",
     "translationPort": "Translation Port",
     "translationPortPlaceholder": "e.g., 8080",
-    "protocol": "Protocol",
-    "sourcePrefix": "Source Prefix",
-    "sourceAddress": "Source Address",
     "sourcePort": "Source Port",
-    "sourcePortPlaceholder": "e.g., 80, 443, 1024-65535",
+    "sourcePortPlaceholder": "e.g., 80,443,1024-65535",
     "destinationPrefix": "Destination Prefix",
     "destinationAddress": "Destination Address",
     "ipv6AddressGroup": "IPv6 Address Group",
@@ -71,7 +60,7 @@
     "macGroup": "MAC Group",
     "destinationPort": "Destination Port",
     "portGroup": "Port Group",
-    "destinationPortPlaceholder": "e.g., 80, 443, 8080",
+    "destinationPortPlaceholder": "e.g., 80,443,8080",
     "ruleFlags": "Rule Flags",
     "disableRule": "Disable this rule",
     "excludeFromNat": "Exclude from NAT",
@@ -79,13 +68,12 @@
     "createRule": "Create Rule",
     "translationRequired": "A rule needs a translation address unless it is an exclude rule",
     "oneAddressGroup": "Only one address, network or domain group can be set per side",
-    "groupsLoadFailed": "Failed to load firewall groups"
+    "portListInvalid": "A port must be a list of ports, port ranges or service names",
+    "portInvalid": "Translation port must be a port or port range"
   },
   "deleteDialog": {
-    "deleteFailed": "Delete failed",
     "title": "Delete {type, select, source {Source} other {Destination}} Rule {number}",
     "message": "This will permanently delete Rule {number}. Remaining rules will be renumbered starting from 100.",
-    "messageWithDescription": "This will permanently delete Rule {number} ({description}). Remaining rules will be renumbered starting from 100.",
-    "deleteRule": "Delete Rule"
+    "messageWithDescription": "This will permanently delete Rule {number} ({description}). Remaining rules will be renumbered starting from 100."
   }
 }

@@ -11,21 +11,23 @@ import {
   Pencil,
   CheckCircle2,
   Ban,
-  Loader2,
   AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
   Settings2,
+  Trash2,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { dhcpv6RelayService, DHCPv6RelayConfig } from "@/lib/api/dhcpv6-relay";
+import { dhcpv6RelayService, DHCPv6RelayCapabilities, DHCPv6RelayConfig } from "@/lib/api/dhcpv6-relay";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { DHCPv6RelayModal } from "./DHCPv6RelayModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
-function isConfigured(config: DHCPv6RelayConfig): boolean {
-  return config.listen_interfaces.length > 0 || config.upstream_interfaces.length > 0;
-}
+type ConfirmKind = "disable" | "enable" | "delete";
 
 export function DHCPv6RelayContent() {
   const t = useTranslations("dhcpv6Relay");
@@ -34,65 +36,102 @@ export function DHCPv6RelayContent() {
   const hasWritePermission = canWrite(FeatureGroup.DHCPV6_RELAY);
 
   const [config, setConfig] = useState<DHCPv6RelayConfig | null>(null);
+  const [capabilities, setCapabilities] = useState<DHCPv6RelayCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [disableLoading, setDisableLoading] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await dhcpv6RelayService.getConfig(refresh);
-      setConfig(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmKind, setConfirmKind] = useState<ConfirmKind | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const [loads] = useState(() => new Loads());
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      const overtaken = loads.begin();
+      try {
+        const [caps, cfg] = await Promise.all([
+          dhcpv6RelayService.getCapabilities(),
+          dhcpv6RelayService.getConfig(refresh),
+        ]);
+        if (overtaken()) return;
+        setCapabilities(caps);
+        setConfig(cfg);
+        setError(null);
+      } catch (err) {
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
+      } finally {
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [t, loads],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
 
-  const handleToggleDisable = async () => {
-    if (!config || !hasWritePermission) return;
-    setDisableLoading(true);
-    setError(null);
-    const result = await dhcpv6RelayService.setDisabled(!config.disabled);
-    if (!result.success) {
-      setError(result.error ?? t("content.statusFailed"));
-    } else {
-      await loadData(true);
-    }
-    setDisableLoading(false);
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  const writeBusy = refreshing;
+
+  const openModal = () => {
+    setModalKey((key) => key + 1);
+    setModalOpen(true);
+  };
+
+  const openConfirm = (kind: ConfirmKind) => {
+    if (!hasWritePermission) return;
+    setConfirmKind(kind);
+    setConfirm({
+      title: t(`confirm.${kind}Title`),
+      description: t(`confirm.${kind}Description`),
+      confirmLabel:
+        kind === "delete" ? tc("delete") : kind === "disable" ? t("content.disableService") : t("content.enableService"),
+      failedMessage: kind === "delete" ? t("content.deleteFailed") : t("content.statusFailed"),
+      destructive: kind === "delete",
+      run: () => (kind === "delete" ? dhcpv6RelayService.deleteRelay() : dhcpv6RelayService.setDisabled(kind === "disable")),
+      onSuccess: () => void reload(),
+    });
+    setConfirmOpen(true);
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
-  if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+  if (!config || !capabilities) {
+    return <PageLoadFailed message={error} onRetry={retry} />;
   }
 
-  const configured = config ? isConfigured(config) : false;
+  const configured = config.configured;
+  const hopCount =
+    config.max_hop_count !== null
+      ? String(config.max_hop_count)
+      : tc("defaultPlaceholder", { value: String(capabilities.features.max_hop_count.default) });
+  const toggleKind: ConfirmKind = config.disabled ? "enable" : "disable";
+  // A refresh that no longer shows the state the confirm was opened for closes it.
+  const confirmSubjectPresent =
+    configured && (confirmKind === "delete" || (confirmKind === "enable") === config.disabled);
+  if (confirmOpen && !confirmSubjectPresent) setConfirmOpen(false);
 
   const statusBadge = !configured ? (
-    <Badge variant="secondary" className="bg-muted text-muted-foreground">{t("content.unconfigured")}</Badge>
-  ) : config?.disabled ? (
+    <Badge variant="secondary" className="bg-muted text-muted-foreground">{tc("notConfigured")}</Badge>
+  ) : config.disabled ? (
     <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 dark:text-amber-400">{tc("disabled")}</Badge>
   ) : (
     <Badge variant="secondary" className="bg-green-500/10 text-green-600 dark:text-green-500">{t("content.active")}</Badge>
@@ -125,30 +164,41 @@ export function DHCPv6RelayContent() {
             <div className="flex items-center gap-2">
               {hasWritePermission && configured && (
                 <Button
-                  variant={config?.disabled ? "default" : "outline"}
+                  variant={config.disabled ? "default" : "outline"}
                   size="sm"
-                  onClick={handleToggleDisable}
-                  disabled={disableLoading}
+                  onClick={() => openConfirm(toggleKind)}
+                  disabled={writeBusy}
                 >
-                  {disableLoading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-                  {config?.disabled ? t("content.enableService") : t("content.disableService")}
+                  {config.disabled ? t("content.enableService") : t("content.disableService")}
                 </Button>
               )}
               {hasWritePermission && (
-                <Button size="sm" onClick={() => setModalOpen(true)}>
+                <Button size="sm" onClick={openModal} disabled={writeBusy}>
                   <Pencil className="h-4 w-4 mr-2" />
                   {configured ? t("content.editConfiguration") : t("content.configure")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              {hasWritePermission && configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => openConfirm("delete")}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {tc("delete")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
           {/* Disabled warning banner */}
-          {configured && config?.disabled && (
+          {configured && config.disabled && (
             <div className="mb-4 flex items-center gap-3 p-3 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span className="text-sm font-medium">
@@ -159,8 +209,8 @@ export function DHCPv6RelayContent() {
                   variant="outline"
                   size="sm"
                   className="ml-auto border-amber-500/30 hover:bg-amber-500/10"
-                  onClick={handleToggleDisable}
-                  disabled={disableLoading}
+                  onClick={() => openConfirm("enable")}
+                  disabled={writeBusy}
                 >
                   {t("content.reenable")}
                 </Button>
@@ -168,10 +218,10 @@ export function DHCPv6RelayContent() {
             </div>
           )}
 
-          {/* Inline error (e.g. toggle failure) */}
-          {error && config && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 border border-destructive/20 text-destructive text-sm whitespace-pre-wrap font-mono">
-              {error}
+          {/* Refresh error while a loaded config is shown */}
+          {error && (
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -189,7 +239,7 @@ export function DHCPv6RelayContent() {
                   {t("content.emptyDescription")}
                 </p>
                 {hasWritePermission && (
-                  <Button onClick={() => setModalOpen(true)}>
+                  <Button onClick={openModal} disabled={writeBusy}>
                     <Pencil className="h-4 w-4 mr-2" />
                     {t("content.configureRelay")}
                   </Button>
@@ -202,31 +252,31 @@ export function DHCPv6RelayContent() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <StatCard
                   icon={
-                    config?.disabled
+                    config.disabled
                       ? <Ban className="h-4 w-4 text-amber-500" />
                       : <CheckCircle2 className="h-4 w-4 text-green-500" />
                   }
-                  iconBg={config?.disabled ? "bg-amber-500/10" : "bg-green-500/10"}
+                  iconBg={config.disabled ? "bg-amber-500/10" : "bg-green-500/10"}
                   label={t("content.serviceStatus")}
-                  value={config?.disabled ? tc("disabled") : t("content.active")}
+                  value={config.disabled ? tc("disabled") : t("content.active")}
                 />
                 <StatCard
                   icon={<Settings2 className="h-4 w-4 text-primary" />}
                   iconBg="bg-primary/10"
                   label={t("content.maxHopCount")}
-                  value={config?.max_hop_count != null ? String(config.max_hop_count) : t("content.defaultTen")}
+                  value={hopCount}
                 />
                 <StatCard
                   icon={<ArrowDownToLine className="h-4 w-4 text-primary" />}
                   iconBg="bg-primary/10"
                   label={t("content.listenInterfaces")}
-                  value={String(config?.listen_interfaces.length ?? 0)}
+                  value={String(config.listen_interfaces.length)}
                 />
                 <StatCard
                   icon={<ArrowUpFromLine className="h-4 w-4 text-primary" />}
                   iconBg="bg-primary/10"
                   label={t("content.upstreamInterfaces")}
-                  value={String(config?.upstream_interfaces.length ?? 0)}
+                  value={String(config.upstream_interfaces.length)}
                 />
               </div>
 
@@ -241,14 +291,12 @@ export function DHCPv6RelayContent() {
                     <dl className="space-y-2 text-sm">
                       <div className="flex justify-between">
                         <dt className="text-muted-foreground">{t("content.maxHopCount")}</dt>
-                        <dd className="font-mono font-medium">
-                          {config?.max_hop_count != null ? config.max_hop_count : t("defaultValue", { value: "10" })}
-                        </dd>
+                        <dd className="font-mono font-medium">{hopCount}</dd>
                       </div>
                       <div className="flex justify-between items-center">
                         <dt className="text-muted-foreground">{t("content.interfaceIdOption")}</dt>
                         <dd>
-                          {config?.use_interface_id_option ? (
+                          {config.use_interface_id_option ? (
                             <Badge variant="secondary" className="bg-green-500/10 text-green-600 dark:text-green-500 text-xs">
                               {tc("enabled")}
                             </Badge>
@@ -263,7 +311,7 @@ export function DHCPv6RelayContent() {
 
                 {/* Right column — Interfaces */}
                 <div className="space-y-4">
-                  {config && config.listen_interfaces.length > 0 && (
+                  {config.listen_interfaces.length > 0 && (
                     <DetailCard
                       title={t("content.listenInterfaces")}
                       icon={<ArrowDownToLine className="h-4 w-4 text-muted-foreground" />}
@@ -286,7 +334,7 @@ export function DHCPv6RelayContent() {
                     </DetailCard>
                   )}
 
-                  {config && config.upstream_interfaces.length > 0 && (
+                  {config.upstream_interfaces.length > 0 && (
                     <DetailCard
                       title={t("content.upstreamInterfaces")}
                       icon={<ArrowUpFromLine className="h-4 w-4 text-muted-foreground" />}
@@ -317,11 +365,15 @@ export function DHCPv6RelayContent() {
       </div>
 
       <DHCPv6RelayModal
+        key={modalKey}
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onSuccess={() => loadData(true)}
+        onOpenChange={setModalOpen}
         config={config}
+        capabilities={capabilities}
+        onSuccess={() => void reload()}
       />
+
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

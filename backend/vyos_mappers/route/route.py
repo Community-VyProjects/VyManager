@@ -10,9 +10,13 @@ exist only on 1.5; those paths live on
 ``hop-limit`` only under ``route6``.
 """
 
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from ..base import BaseFeatureMapper
+from vyos_builders.value_checks import choice, interface_names
+
+from ..base import VersionedNodeMapper
+from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
+from ..rule_tree import tree_set_paths
 
 FAMILIES = ("route", "route6")
 
@@ -26,18 +30,11 @@ COMPARE_OPS = ("eq", "gt", "lt")
 # `time weekdays` is one comma-separated value; both labs commit full day
 # names (1.4 rejects "Mon").
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-# `protocol` completes from /etc/protocols (the same list on both labs) minus
-# "ethernet" and "mptcp", which the ip-protocol validator rejects; the
-# validator also takes "all", "tcp_udp" and "icmpv6" (an icmpv6 match in
+# `protocol` takes the shared IP protocol names, ``all`` and ``tcp_udp``, and
+# also "icmpv6", which the ip-protocol validator accepts (an icmpv6 match in
 # route6 commits only with protocol icmpv6, not ipv6-icmp or 58).
-PROTOCOLS = (
-    "all", "tcp_udp", "icmpv6", "ip", "hopopt", "icmp", "igmp", "ggp", "ipencap", "st", "tcp", "egp", "igp",
-    "pup", "udp", "hmp", "xns-idp", "rdp", "iso-tp4", "dccp", "xtp", "ddp", "idpr-cmtp", "ipv6",
-    "ipv6-route", "ipv6-frag", "idrp", "rsvp", "gre", "esp", "ah", "skip", "ipv6-icmp",
-    "ipv6-nonxt", "ipv6-opts", "rspf", "vmtp", "eigrp", "ospf", "ax.25", "ipip", "etherip",
-    "encap", "pim", "ipcomp", "vrrp", "l2tp", "isis", "sctp", "fc", "mobility-header", "udplite",
-    "mpls-in-ip", "manet", "hip", "shim6", "wesp", "rohc",
-)
+PROTOCOLS = (*PROTOCOL_KEYWORDS, "icmpv6", *IP_PROTOCOLS)
+
 ICMP_TYPE_NAMES = (
     "echo-reply", "destination-unreachable", "source-quench", "redirect", "echo-request",
     "router-advertisement", "router-solicitation", "time-exceeded", "parameter-problem",
@@ -60,8 +57,31 @@ ICMPV6_TYPES = (
 )
 IPSEC_LEAVES = ("match-ipsec", "match-none")
 
+# Lab syntax bounds. 1.5 narrows ``limit_rate``.
+RANGES: Dict[str, Dict[str, int]] = {
+    "rule": {"min": 1, "max": 999999},
+    "protocol": {"min": 0, "max": 255},
+    "ttl": {"min": 0, "max": 255},
+    "icmp_code": {"min": 0, "max": 255},
+    "icmp_type": {"min": 0, "max": 255},
+    "icmpv6_type": {"min": 0, "max": 255},
+    "packet_length": {"min": 1, "max": 65535},
+    "dscp": {"min": 0, "max": 63},
+    "mark": {"min": 0, "max": 2147483647},
+    "connection_mark": {"min": 0, "max": 2147483647},
+    "limit_burst": {"min": 0, "max": 4294967295},
+    "limit_rate": {"min": 0, "max": 4294967295},
+    "recent_count": {"min": 1, "max": 255},
+    "recent_time": {"min": 0, "max": 4294967295},
+    "set_connection_mark": {"min": 0, "max": 2147483647},
+    "set_dscp": {"min": 0, "max": 63},
+    "set_mark": {"min": 1, "max": 2147483647},
+    "set_table": {"min": 1, "max": 200},
+    "set_tcp_mss": {"min": 500, "max": 1460},
+}
 
-class RouteMapper(BaseFeatureMapper):
+
+class RouteMapper(VersionedNodeMapper):
     """Policy route paths shared by VyOS 1.4 and 1.5."""
 
     # Version-only CLI node -> every path method under it (on the subclass).
@@ -85,27 +105,7 @@ class RouteMapper(BaseFeatureMapper):
             "get_set_vrf_path",
         ),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Policy route nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"policy route {node} is not supported on this device")
+    _NODE_LABEL = "policy route {node}"
 
     # ========================================================================
     # Value lists
@@ -154,11 +154,6 @@ class RouteMapper(BaseFeatureMapper):
         """``geoip country-code`` exists only on 1.5."""
         return ()
 
-    def _require_value(self, kind: str, value: str, allowed: Tuple[str, ...]) -> str:
-        if value not in allowed:
-            raise ValueError(f"policy route {kind} {value} is not supported on this device")
-        return value
-
     # ========================================================================
     # Config read
     # ========================================================================
@@ -168,7 +163,10 @@ class RouteMapper(BaseFeatureMapper):
 
         return parse_route_config(self, full_config)
 
-    def rule_trees(self, full_config: Dict[str, Any], policy_type: str, name: str) -> Optional[Dict[int, Any]]:
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def rule_trees(self, full_config: Dict[str, Any], policy_type: str, name: str) -> Optional[Dict[str, Any]]:
         """Raw rule subtrees of one policy (reorder), or None when the policy is absent."""
         from .config_parse import rule_trees
 
@@ -177,32 +175,14 @@ class RouteMapper(BaseFeatureMapper):
 
     def rule_tree_paths(self, policy_type: str, name: str, rule: str, tree: Any) -> List[List[str]]:
         """Set paths that recreate a rule from its config subtree (reorder)."""
-        paths: List[List[str]] = []
-
-        def walk(prefix: List[str], node: Any) -> None:
-            if isinstance(node, dict):
-                if not node and prefix:
-                    paths.append(prefix)
-                for key, child in node.items():
-                    walk(prefix + [str(key)], child)
-            elif isinstance(node, list):
-                for item in node:
-                    paths.append(prefix + [str(item)])
-            elif node is not None:
-                paths.append(prefix + [str(node)])
-
-        base = self.get_rule_path(policy_type, name, rule)
-        walk([], tree if isinstance(tree, dict) else {})
-        return [base] + [base + path for path in paths]
+        return tree_set_paths(self.get_rule_path(policy_type, name, rule), tree)
 
     # ========================================================================
     # Policy
     # ========================================================================
 
     def get_policy_path(self, policy_type: str, name: str) -> List[str]:
-        if policy_type not in FAMILIES:
-            raise ValueError(f"policy {policy_type} is not a policy route family")
-        return ["policy", policy_type, name]
+        return ["policy", choice("policy route family", policy_type, FAMILIES), name]
 
     def get_policy_description(self, policy_type: str, name: str, value: str) -> List[str]:
         return self.get_policy_path(policy_type, name) + ["description", value]
@@ -216,7 +196,7 @@ class RouteMapper(BaseFeatureMapper):
 
     def get_interface_policy(self, policy_type: str, name: str, interface: str) -> List[str]:
         """One value of the ``multi:`` interface leaf (set or delete)."""
-        return self.get_policy_path(policy_type, name) + ["interface", interface]
+        return self.get_policy_path(policy_type, name) + ["interface", interface_names("interface", interface)]
 
     # ========================================================================
     # Rule
@@ -230,9 +210,10 @@ class RouteMapper(BaseFeatureMapper):
 
     def _family_rule(self, policy_type: str, name: str, rule: str, family: str) -> List[str]:
         """Rule path for a leaf only one family has (icmp/ttl vs icmpv6/hop-limit)."""
+        path = self.get_rule_path(policy_type, name, rule)
         if policy_type != family:
             raise ValueError(f"this match is not available in policy {policy_type}")
-        return self.get_rule_path(policy_type, name, rule)
+        return path
 
     def get_rule_description(self, policy_type: str, name: str, rule: str, value: str) -> List[str]:
         return self._rule(policy_type, name, rule) + ["description", value]
@@ -546,17 +527,17 @@ class RouteMapper(BaseFeatureMapper):
 
     def get_match_tcp_flag(self, policy_type: str, name: str, rule: str, flag: str) -> List[str]:
         """``tcp flags <flag>``: a valueless flag; set and delete share the path."""
-        flag = self._require_value("tcp flag", flag, self.tcp_flag_values())
+        flag = choice("tcp flag", flag, self.tcp_flag_values())
         return self._rule(policy_type, name, rule) + ["tcp", "flags", flag]
 
     def get_match_tcp_flag_not(self, policy_type: str, name: str, rule: str, flag: str) -> List[str]:
         """``tcp flags not <flag>``: a valueless flag; set and delete share the path."""
-        flag = self._require_value("tcp flag", flag, self.tcp_flag_values())
+        flag = choice("tcp flag", flag, self.tcp_flag_values())
         return self._rule(policy_type, name, rule) + ["tcp", "flags", "not", flag]
 
     def get_match_fragment(self, policy_type: str, name: str, rule: str, leaf: str) -> List[str]:
         """A ``fragment`` child flag; set and delete share the path."""
-        leaf = self._require_value("fragment", leaf, self.fragment_values())
+        leaf = choice("fragment", leaf, self.fragment_values())
         return self._rule(policy_type, name, rule) + ["fragment", leaf]
 
     def get_match_fragment_path(self, policy_type: str, name: str, rule: str) -> List[str]:
@@ -564,29 +545,29 @@ class RouteMapper(BaseFeatureMapper):
 
     def get_match_ipsec(self, policy_type: str, name: str, rule: str, leaf: str) -> List[str]:
         """An ``ipsec`` child flag; set and delete share the path."""
-        leaf = self._require_value("ipsec", leaf, self.ipsec_values())
+        leaf = choice("ipsec", leaf, self.ipsec_values())
         return self._rule(policy_type, name, rule) + ["ipsec", leaf]
 
     def get_match_ipsec_path(self, policy_type: str, name: str, rule: str) -> List[str]:
         return self._rule(policy_type, name, rule) + ["ipsec"]
 
     def get_match_ttl(self, policy_type: str, name: str, rule: str, op: str, value: str) -> List[str]:
-        op = self._require_value("ttl", op, self.compare_op_values())
+        op = choice("ttl", op, self.compare_op_values())
         return self._family_rule(policy_type, name, rule, "route") + ["ttl", op, value]
 
     def get_match_ttl_path(self, policy_type: str, name: str, rule: str, op: str) -> List[str]:
-        op = self._require_value("ttl", op, self.compare_op_values())
+        op = choice("ttl", op, self.compare_op_values())
         return self._family_rule(policy_type, name, rule, "route") + ["ttl", op]
 
     def get_match_ttl_node_path(self, policy_type: str, name: str, rule: str) -> List[str]:
         return self._family_rule(policy_type, name, rule, "route") + ["ttl"]
 
     def get_match_hop_limit(self, policy_type: str, name: str, rule: str, op: str, value: str) -> List[str]:
-        op = self._require_value("hop-limit", op, self.compare_op_values())
+        op = choice("hop-limit", op, self.compare_op_values())
         return self._family_rule(policy_type, name, rule, "route6") + ["hop-limit", op, value]
 
     def get_match_hop_limit_path(self, policy_type: str, name: str, rule: str, op: str) -> List[str]:
-        op = self._require_value("hop-limit", op, self.compare_op_values())
+        op = choice("hop-limit", op, self.compare_op_values())
         return self._family_rule(policy_type, name, rule, "route6") + ["hop-limit", op]
 
     def get_match_hop_limit_node_path(self, policy_type: str, name: str, rule: str) -> List[str]:

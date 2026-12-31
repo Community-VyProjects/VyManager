@@ -1,0 +1,422 @@
+/**
+ * Every OpenFabric emit and save check. The screens build drafts, run the
+ * `*Problem` check and post the `*Ops` result through `openfabricService`.
+ *
+ * Lab rules (1.5; 1.4 has no `protocols openfabric`): a commit needs `net`,
+ * at least one domain, an interface in every domain and an address family on
+ * every interface. So a first domain carries `set_net`, every new domain
+ * carries its first interface, and removing the last domain, interface or
+ * address family is a save check; the whole protocol goes with
+ * `delete_openfabric`. md5 and plaintext passwords are exclusive: a type
+ * switch deletes the old one and sets the new one in one batch.
+ */
+import type {
+  BatchOperation,
+  OpenfabricCapabilities,
+  OpenfabricConfig,
+  OpenfabricDomainConfig,
+  OpenfabricInterfaceConfig,
+  OpenfabricRangeKey,
+} from "./openfabric";
+import { rangeProblem } from "./pim-save-ops";
+import { wholeText } from "../validators/number-range";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
+import {
+  flag,
+  leaf,
+  MASKED_SECRET,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+} from "../save-ops";
+
+/** The password modes `domain-password` and an interface `password` take. */
+export const PASSWORD_TYPES = ["md5", "plaintext"] as const;
+
+type Caps = Pick<OpenfabricCapabilities, "ranges" | "patterns">;
+
+// ============================================================================
+// Drafts and the one normalizer the checks and the emit both read
+// ============================================================================
+
+/** The interface form's raw field values. `passwordType` "" = none. */
+export interface OpenfabricInterfaceDraft {
+  name: string;
+  ipv4: boolean;
+  ipv6: boolean;
+  csnpInterval: string;
+  helloInterval: string;
+  helloMultiplier: string;
+  psnpInterval: string;
+  metric: string;
+  passive: boolean;
+  passwordType: string;
+  password: string;
+}
+
+/** The domain form's raw field values. `net` and `firstInterface` are read only on a create. */
+export interface OpenfabricDomainDraft {
+  name: string;
+  net: string;
+  fabricTier: string;
+  logAdjacencyChanges: boolean;
+  purgeOriginator: boolean;
+  setOverloadBit: boolean;
+  lspGenInterval: string;
+  lspRefreshInterval: string;
+  maxLspLifetime: string;
+  spfInterval: string;
+  passwordType: string;
+  password: string;
+  firstInterface: OpenfabricInterfaceDraft;
+}
+
+function passwordTypeText(value: string): string {
+  const trimmed = text(value);
+  return (PASSWORD_TYPES as readonly string[]).includes(trimmed) ? trimmed : "";
+}
+
+export function interfaceDraftFromConfig(iface: OpenfabricInterfaceConfig | null): OpenfabricInterfaceDraft {
+  return {
+    name: iface?.name ?? "",
+    ipv4: iface?.address_family_ipv4 ?? false,
+    ipv6: iface?.address_family_ipv6 ?? false,
+    csnpInterval: text(iface?.csnp_interval),
+    helloInterval: text(iface?.hello_interval),
+    helloMultiplier: text(iface?.hello_multiplier),
+    psnpInterval: text(iface?.psnp_interval),
+    metric: text(iface?.metric),
+    passive: iface?.passive ?? false,
+    passwordType: iface?.password_type ?? "",
+    password: iface?.password_type ? (iface.password_value ?? MASKED_SECRET) : "",
+  };
+}
+
+export function domainDraftFromConfig(domain: OpenfabricDomainConfig | null): OpenfabricDomainDraft {
+  return {
+    name: domain?.name ?? "",
+    net: "",
+    fabricTier: text(domain?.fabric_tier),
+    logAdjacencyChanges: domain?.log_adjacency_changes ?? false,
+    purgeOriginator: domain?.purge_originator ?? false,
+    setOverloadBit: domain?.set_overload_bit ?? false,
+    lspGenInterval: text(domain?.lsp_gen_interval),
+    lspRefreshInterval: text(domain?.lsp_refresh_interval),
+    maxLspLifetime: text(domain?.max_lsp_lifetime),
+    spfInterval: text(domain?.spf_interval),
+    passwordType: domain?.domain_password_type ?? "",
+    password: domain?.domain_password_type ? (domain.domain_password_value ?? MASKED_SECRET) : "",
+    firstInterface: interfaceDraftFromConfig(null),
+  };
+}
+
+function normalizeInterface(draft: OpenfabricInterfaceDraft): OpenfabricInterfaceDraft {
+  const passwordType = passwordTypeText(draft.passwordType);
+  return {
+    name: text(draft.name),
+    ipv4: draft.ipv4,
+    ipv6: draft.ipv6,
+    csnpInterval: wholeText(draft.csnpInterval),
+    helloInterval: wholeText(draft.helloInterval),
+    helloMultiplier: wholeText(draft.helloMultiplier),
+    psnpInterval: wholeText(draft.psnpInterval),
+    metric: wholeText(draft.metric),
+    passive: draft.passive,
+    passwordType,
+    password: passwordType ? secretText(draft.password) : "",
+  };
+}
+
+function normalizeDomain(draft: OpenfabricDomainDraft): OpenfabricDomainDraft {
+  const passwordType = passwordTypeText(draft.passwordType);
+  return {
+    name: text(draft.name),
+    net: text(draft.net),
+    fabricTier: wholeText(draft.fabricTier),
+    logAdjacencyChanges: draft.logAdjacencyChanges,
+    purgeOriginator: draft.purgeOriginator,
+    setOverloadBit: draft.setOverloadBit,
+    lspGenInterval: wholeText(draft.lspGenInterval),
+    lspRefreshInterval: wholeText(draft.lspRefreshInterval),
+    maxLspLifetime: wholeText(draft.maxLspLifetime),
+    spfInterval: wholeText(draft.spfInterval),
+    passwordType,
+    password: passwordType ? secretText(draft.password) : "",
+    firstInterface: normalizeInterface(draft.firstInterface),
+  };
+}
+
+// ============================================================================
+// Save checks
+// ============================================================================
+
+export type OpenfabricProblemKey =
+  | "nameRequired"
+  | "nameComma"
+  | "nameExists"
+  | "netRequired"
+  | "netInvalid"
+  | "fabricTierRange"
+  | "lspGenIntervalRange"
+  | "lspRefreshIntervalRange"
+  | "maxLspLifetimeRange"
+  | "spfIntervalRange"
+  | "interfaceRequired"
+  | "addressFamilyRequired"
+  | "csnpIntervalRange"
+  | "helloIntervalRange"
+  | "helloMultiplierRange"
+  | "psnpIntervalRange"
+  | "metricRange"
+  | "passwordRequired"
+  | "domainPasswordRemove";
+
+/** A keyed error: a range key carries the served min and max, any other is a `validation` message. */
+export type OpenfabricProblem<K extends string = OpenfabricProblemKey> = SaveIssue<K>;
+
+/** The domain and interface forms also have a password, whose mask texts are the `common` ones. */
+export type OpenfabricFormProblemKey = OpenfabricProblemKey | SecretMaskProblem;
+
+/** A new protocol needs `net` in the same batch as its first domain. */
+export function openfabricNeedsNet(config: Pick<OpenfabricConfig, "enabled" | "net">): boolean {
+  return !config.enabled || !config.net;
+}
+
+/** The served lab regex, matched on the whole value. */
+export function isNet(value: string, caps: Pick<Caps, "patterns">): boolean {
+  return new RegExp(`^(?:${caps.patterns.net})$`).test(value);
+}
+
+function netProblem(net: string, caps: Caps): OpenfabricProblem | null {
+  if (!net) return saveIssue("netRequired");
+  if (!isNet(net, caps)) return saveIssue("netInvalid");
+  return null;
+}
+
+/**
+ * md5 and plaintext are exclusive. The mask stands for the stored password,
+ * so it only means "keep" on the stored type; a new or switched type needs
+ * typed text. `removable` is false for a domain: removing a domain password
+ * alone fails at FRR apply on 1.5.
+ */
+function passwordProblem(
+  beforeType: string | null | undefined,
+  afterType: string,
+  password: string,
+  removable: boolean,
+): OpenfabricProblem<OpenfabricFormProblemKey> | null {
+  const before = beforeType ?? "";
+  if (!afterType) return before && !removable ? saveIssue("domainPasswordRemove") : null;
+  if (!password) return saveIssue("passwordRequired");
+  // The mask stands for the password of the stored type only, but the field still shows it after a type switch.
+  const mask = secretMaskProblem(afterType === before ? MASKED_SECRET : null, password, !!before);
+  return mask && saveIssue(mask);
+}
+
+type RangeField<D> = [keyof D & string, OpenfabricRangeKey, OpenfabricProblemKey];
+
+const DOMAIN_RANGES: RangeField<OpenfabricDomainDraft>[] = [
+  ["lspGenInterval", "lsp_gen_interval", "lspGenIntervalRange"],
+  ["lspRefreshInterval", "lsp_refresh_interval", "lspRefreshIntervalRange"],
+  ["maxLspLifetime", "max_lsp_lifetime", "maxLspLifetimeRange"],
+  ["spfInterval", "spf_interval", "spfIntervalRange"],
+];
+
+const INTERFACE_RANGES: RangeField<OpenfabricInterfaceDraft>[] = [
+  ["metric", "metric", "metricRange"],
+  ["csnpInterval", "csnp_interval", "csnpIntervalRange"],
+  ["helloInterval", "hello_interval", "helloIntervalRange"],
+  ["helloMultiplier", "hello_multiplier", "helloMultiplierRange"],
+  ["psnpInterval", "psnp_interval", "psnpIntervalRange"],
+];
+
+function rangesProblem<D>(fields: RangeField<D>[], draft: D, caps: Caps): OpenfabricProblem | null {
+  return first(
+    ...fields.map(([field, rangeKey, key]) =>
+      rangeProblem<OpenfabricRangeKey, OpenfabricProblemKey>(caps, rangeKey, key, String(draft[field as keyof D])),
+    ),
+  );
+}
+
+/**
+ * Blocks an interface save the lab would reject. `original` null is an Add:
+ * the picker already leaves out interfaces any domain uses. An interface
+ * needs at least one address family (also when it is the last one removed).
+ */
+export function openfabricInterfaceProblem(
+  original: OpenfabricInterfaceConfig | null,
+  draft: OpenfabricInterfaceDraft,
+  caps: Caps,
+): OpenfabricProblem<OpenfabricFormProblemKey> | null {
+  const d = normalizeInterface(draft);
+  if (!original && !d.name) return saveIssue("interfaceRequired");
+  if (!d.ipv4 && !d.ipv6) return saveIssue("addressFamilyRequired");
+  return first(
+    rangesProblem(INTERFACE_RANGES, d, caps),
+    passwordProblem(original?.password_type, d.passwordType, d.password, true),
+  );
+}
+
+/**
+ * Blocks a domain save the lab would reject. A create checks the name (set,
+ * no comma: the batch splits values on commas; not configured yet), the NET
+ * when the protocol is new, and the first interface.
+ */
+export function openfabricDomainProblem(
+  config: OpenfabricConfig,
+  original: OpenfabricDomainConfig | null,
+  draft: OpenfabricDomainDraft,
+  caps: Caps,
+): OpenfabricProblem<OpenfabricFormProblemKey> | null {
+  const d = normalizeDomain(draft);
+  if (!original) {
+    if (!d.name) return saveIssue("nameRequired");
+    if (d.name.includes(",")) return saveIssue("nameComma");
+    if (config.domains.some((domain) => text(domain.name) === d.name)) return saveIssue("nameExists");
+    if (openfabricNeedsNet(config)) {
+      const net = netProblem(d.net, caps);
+      if (net) return net;
+    }
+  }
+  return first(
+    rangeProblem<OpenfabricRangeKey, OpenfabricProblemKey>(caps, "fabric_tier", "fabricTierRange", d.fabricTier),
+    rangesProblem(DOMAIN_RANGES, d, caps),
+    passwordProblem(original?.domain_password_type, d.passwordType, d.password, false),
+    original ? null : openfabricInterfaceProblem(null, d.firstInterface, caps),
+  );
+}
+
+/** Changing the NET of a configured protocol; clearing it is not allowed. */
+export function openfabricNetProblem(net: string, caps: Caps): OpenfabricProblem | null {
+  return netProblem(text(net), caps);
+}
+
+export type OpenfabricDeleteProblemKey = "lastDomain" | "lastInterface";
+
+/** The last domain cannot go alone (remove OpenFabric instead). */
+export function openfabricDeleteDomainProblem(config: OpenfabricConfig): OpenfabricDeleteProblemKey | null {
+  return config.domains.length <= 1 ? "lastDomain" : null;
+}
+
+/** The last interface of a domain cannot go alone (delete the domain instead). */
+export function openfabricDeleteInterfaceProblem(
+  domain: OpenfabricDomainConfig,
+): OpenfabricDeleteProblemKey | null {
+  return domain.interfaces.length <= 1 ? "lastInterface" : null;
+}
+
+// ============================================================================
+// Emits
+// ============================================================================
+
+/**
+ * Same type with the mask: keep. Same type with new text: the set replaces
+ * it. A type switch: delete the old mode and set the new one in one batch.
+ * None: delete (the domain check blocks that case before the emit).
+ */
+function passwordOps(
+  ops: BatchOperation[],
+  setPrefix: string,
+  deleteOp: string,
+  target: string,
+  beforeType: string | null | undefined,
+  afterType: string,
+  password: string,
+): void {
+  const before = beforeType ?? "";
+  if (!afterType) {
+    if (before) ops.push({ op: deleteOp, value: target });
+    return;
+  }
+  if (before && before !== afterType) ops.push({ op: deleteOp, value: target });
+  requiredSecretLeaf(ops, `${setPrefix}${afterType}`, password, target);
+}
+
+/** The ops that turn `original` (null for an Add) into `draft` under `domain`. */
+export function openfabricInterfaceOps(
+  domain: string,
+  original: OpenfabricInterfaceConfig | null,
+  draft: OpenfabricInterfaceDraft,
+): BatchOperation[] {
+  const d = normalizeInterface(draft);
+  const before = normalizeInterface(interfaceDraftFromConfig(original));
+  const target = `${domain},${original?.name ?? d.name}`;
+  const ops: BatchOperation[] = [];
+
+  if (!original) ops.push({ op: "set_domain_interface", value: target });
+  flag(ops, "set_domain_interface_address_family_ipv4", "delete_domain_interface_address_family_ipv4",
+    before.ipv4, d.ipv4, target);
+  flag(ops, "set_domain_interface_address_family_ipv6", "delete_domain_interface_address_family_ipv6",
+    before.ipv6, d.ipv6, target);
+  leaf(ops, "set_domain_interface_metric", "delete_domain_interface_metric", before.metric, d.metric, target);
+  flag(ops, "set_domain_interface_passive", "delete_domain_interface_passive", before.passive, d.passive, target);
+  leaf(ops, "set_domain_interface_csnp_interval", "delete_domain_interface_csnp_interval",
+    before.csnpInterval, d.csnpInterval, target);
+  leaf(ops, "set_domain_interface_hello_interval", "delete_domain_interface_hello_interval",
+    before.helloInterval, d.helloInterval, target);
+  leaf(ops, "set_domain_interface_hello_multiplier", "delete_domain_interface_hello_multiplier",
+    before.helloMultiplier, d.helloMultiplier, target);
+  leaf(ops, "set_domain_interface_psnp_interval", "delete_domain_interface_psnp_interval",
+    before.psnpInterval, d.psnpInterval, target);
+  passwordOps(ops, "set_domain_interface_password_", "delete_domain_interface_password",
+    target, original?.password_type, d.passwordType, d.password);
+  return ops;
+}
+
+/**
+ * The ops that turn `original` (null for an Add) into `draft`. An Add also
+ * sets the NET when the protocol is new and adds the first interface, all
+ * in one batch, because the lab commits none of them alone.
+ */
+export function openfabricDomainOps(
+  config: OpenfabricConfig,
+  original: OpenfabricDomainConfig | null,
+  draft: OpenfabricDomainDraft,
+): BatchOperation[] {
+  const d = normalizeDomain(draft);
+  const before = normalizeDomain(domainDraftFromConfig(original));
+  const name = original?.name ?? d.name;
+  const ops: BatchOperation[] = [];
+
+  if (!original) {
+    if (openfabricNeedsNet(config)) ops.push({ op: "set_net", value: d.net });
+    ops.push({ op: "set_domain", value: name });
+  }
+  leaf(ops, "set_domain_fabric_tier", "delete_domain_fabric_tier", before.fabricTier, d.fabricTier, name);
+  flag(ops, "set_domain_log_adjacency_changes", "delete_domain_log_adjacency_changes",
+    before.logAdjacencyChanges, d.logAdjacencyChanges, name);
+  flag(ops, "set_domain_purge_originator", "delete_domain_purge_originator", before.purgeOriginator, d.purgeOriginator, name);
+  flag(ops, "set_domain_set_overload_bit", "delete_domain_set_overload_bit", before.setOverloadBit, d.setOverloadBit, name);
+  leaf(ops, "set_domain_lsp_gen_interval", "delete_domain_lsp_gen_interval", before.lspGenInterval, d.lspGenInterval, name);
+  leaf(ops, "set_domain_lsp_refresh_interval", "delete_domain_lsp_refresh_interval",
+    before.lspRefreshInterval, d.lspRefreshInterval, name);
+  leaf(ops, "set_domain_max_lsp_lifetime", "delete_domain_max_lsp_lifetime", before.maxLspLifetime, d.maxLspLifetime, name);
+  leaf(ops, "set_domain_spf_interval", "delete_domain_spf_interval", before.spfInterval, d.spfInterval, name);
+  passwordOps(ops, "set_domain_password_", "delete_domain_password",
+    name, original?.domain_password_type, d.passwordType, d.password);
+  if (!original) ops.push(...openfabricInterfaceOps(name, null, d.firstInterface));
+  return ops;
+}
+
+/** `net` is a single-value leaf: the set replaces it. An unchanged NET posts nothing. */
+export function openfabricNetOps(original: Pick<OpenfabricConfig, "net">, net: string): BatchOperation[] {
+  const ops: BatchOperation[] = [];
+  requiredLeaf(ops, "set_net", original.net, net);
+  return ops;
+}
+
+export function openfabricDeleteDomainOps(name: string): BatchOperation[] {
+  return [{ op: "delete_domain", value: name }];
+}
+
+export function openfabricDeleteInterfaceOps(domain: string, name: string): BatchOperation[] {
+  return [{ op: "delete_domain_interface", value: `${domain},${name}` }];
+}
+
+/** `delete protocols openfabric`: the NET, every domain and every interface. */
+export function openfabricRemoveOps(): BatchOperation[] {
+  return [{ op: "delete_openfabric" }];
+}

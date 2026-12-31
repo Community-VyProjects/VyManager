@@ -2,42 +2,99 @@
 L2TPv3 Interface Command Mapper
 
 Handles L2TPv3 (Layer 2 Tunnel Protocol Version 3) interface commands.
-Provides both command path generation (for writes) and config parsing (for reads).
+Command paths live here; the config walk is ``l2tpv3_config_parse``.
 """
 
-from typing import FrozenSet, List, Dict, Any
-from ..base import BaseFeatureMapper
+from typing import Any, Dict, List, Tuple
+
+from vyos_builders.value_checks import interface_name
+
+from ..base import VersionedNodeMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
+
+# The lab tag regex for `interfaces l2tpv3 <name>` (same on 1.4 and 1.5).
+L2TPV3_NAME_PATTERN = r"l2tpeth[0-9]+"
+
+# Numeric bounds from the lab validators (same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 68, "max": 16000},
+    "tunnel_id": {"min": 1, "max": 429496729},
+    "peer_tunnel_id": {"min": 1, "max": 429496729},
+    "session_id": {"min": 1, "max": 429496729},
+    "peer_session_id": {"min": 1, "max": 429496729},
+    "destination_port": {"min": 1, "max": 65535},
+    "source_port": {"min": 1, "max": 65535},
+    "adjust_mss": ADJUST_MSS_RANGE,
+    "arp_cache_timeout": {"min": 1, "max": 86400},
+    "base_reachable_time": {"min": 1, "max": 86400},
+    "dup_addr_detect_transmits": DAD_TRANSMITS_RANGE,
+}
 
 
-class L2TPv3InterfaceMapper(BaseFeatureMapper):
+class L2TPv3InterfaceMapper(VersionedNodeMapper):
     """L2TPv3 interface mapper with all L2TPv3 interface operations."""
+
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "ipv6_address_interface_identifier": (
+            "get_ipv6_address_interface_identifier",
+            "get_ipv6_address_interface_identifier_path",
+        ),
+    }
+    _NODE_LABEL = "l2tpv3 {node}"
 
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_type = "l2tpv3"
-
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
-        """1.5-only l2tpv3 leaves this device has.
-
-        IPv6 address interface-identifier lives on the 1.5 subclass as a
-        path method. Capabilities and builders read this set instead of the
-        version string.
-        """
-        nodes = []
-        if callable(getattr(self, "get_ipv6_address_interface_identifier", None)):
-            nodes.append("ipv6_address_interface_identifier")
-        return frozenset(nodes)
-
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
-            raise ValueError(f"l2tpv3 {node} is not supported on this device")
 
     # ========================================================================
     # Internal helpers
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
+
+    # ========================================================================
+    # Value lists (lab ``allowed:`` / ``val_help`` values, same on 1.4 and 1.5)
+    # ========================================================================
+
+    def encapsulation_values(self) -> List[str]:
+        return ["udp", "ip"]
+
+    def source_validation_values(self) -> List[str]:
+        return ["strict", "loose", "disable"]
+
+    def ipv6_accept_dad_values(self) -> List[str]:
+        return ["0", "1", "2"]
+
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults (same on 1.4 and 1.5)."""
+        return {
+            "mtu": "1488",
+            "encapsulation": "udp",
+            "destination_port": "5000",
+            "source_port": "5000",
+        }
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
+
+    # ========================================================================
+    # Config Parsing (for READ operations)
+    # ========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .l2tpv3_config_parse import parse_config as parse_l2tpv3_config
+
+        return parse_l2tpv3_config(self, full_config)
 
     # ========================================================================
     # Command Path Methods (for WRITE operations)
@@ -54,9 +111,6 @@ class L2TPv3InterfaceMapper(BaseFeatureMapper):
 
     def get_address(self, interface: str, address: str) -> List[str]:
         return self._base(interface) + ["address", address]
-
-    def get_address_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["address"]
 
     def get_mtu(self, interface: str, mtu: str) -> List[str]:
         return self._base(interface) + ["mtu", mtu]
@@ -218,122 +272,17 @@ class L2TPv3InterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["ipv6", "source-validation"]
 
     # --- Mirror ---
+    def get_mirror_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror"]
+
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", destination]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", destination)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]
 
     def get_mirror_egress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", destination]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", destination)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
-
-    # ========================================================================
-    # Config Parsing Methods (for READ operations)
-    # ========================================================================
-
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single L2TPv3 interface configuration from VyOS."""
-        addresses = []
-        if "address" in config:
-            addr = config["address"]
-            if isinstance(addr, list):
-                addresses = addr
-            elif isinstance(addr, str):
-                addresses = [addr]
-
-        ip_config = config.get("ip", {}) or {}
-        ipv6_config = config.get("ipv6", {}) or {}
-        ipv6_addr_config = ipv6_config.get("address", {}) or {}
-        mirror_config = config.get("mirror", {}) or {}
-
-        # IPv6 EUI-64 prefixes
-        eui64 = ipv6_addr_config.get("eui64")
-        if isinstance(eui64, str):
-            eui64 = [eui64]
-        elif not isinstance(eui64, list):
-            eui64 = []
-
-        result = {
-            "name": name,
-            "type": self.interface_type,
-            "addresses": addresses,
-            "description": config.get("description"),
-            "vrf": config.get("vrf"),
-            "mtu": config.get("mtu"),
-            "disable": "disable" in config or None,
-            # L2TPv3-specific tunnel settings
-            "remote": config.get("remote"),
-            "source_address": config.get("source-address"),
-            "tunnel_id": config.get("tunnel-id"),
-            "peer_tunnel_id": config.get("peer-tunnel-id"),
-            "session_id": config.get("session-id"),
-            "peer_session_id": config.get("peer-session-id"),
-            "encapsulation": config.get("encapsulation"),
-            "destination_port": config.get("destination-port"),
-            "source_port": config.get("source-port"),
-            # IP settings
-            "ip_adjust_mss": ip_config.get("adjust-mss"),
-            "ip_arp_cache_timeout": ip_config.get("arp-cache-timeout"),
-            "ip_disable_arp_filter": "disable-arp-filter" in ip_config or None,
-            "ip_disable_forwarding": "disable-forwarding" in ip_config or None,
-            "ip_enable_arp_accept": "enable-arp-accept" in ip_config or None,
-            "ip_enable_arp_announce": "enable-arp-announce" in ip_config or None,
-            "ip_enable_arp_ignore": "enable-arp-ignore" in ip_config or None,
-            "ip_enable_directed_broadcast": "enable-directed-broadcast" in ip_config or None,
-            "ip_enable_proxy_arp": "enable-proxy-arp" in ip_config or None,
-            "ip_proxy_arp_pvlan": "proxy-arp-pvlan" in ip_config or None,
-            "ip_source_validation": ip_config.get("source-validation"),
-            # IPv6 settings
-            "ipv6_accept_dad": ipv6_config.get("accept-dad"),
-            "ipv6_address_autoconf": "autoconf" in ipv6_addr_config or None,
-            "ipv6_address_eui64": eui64,
-            "ipv6_address_interface_identifier": ipv6_addr_config.get("interface-identifier"),
-            "ipv6_address_no_default_link_local": "no-default-link-local" in ipv6_addr_config or None,
-            "ipv6_adjust_mss": ipv6_config.get("adjust-mss"),
-            "ipv6_base_reachable_time": ipv6_config.get("base-reachable-time"),
-            "ipv6_disable_forwarding": "disable-forwarding" in ipv6_config or None,
-            "ipv6_dup_addr_detect_transmits": ipv6_config.get("dup-addr-detect-transmits"),
-            "ipv6_source_validation": ipv6_config.get("source-validation"),
-            # Mirror
-            "mirror_ingress": mirror_config.get("ingress"),
-            "mirror_egress": mirror_config.get("egress"),
-        }
-
-        # Normalize boolean flags: False -> None
-        for key in [
-            "disable", "ip_disable_arp_filter", "ip_disable_forwarding",
-            "ip_enable_arp_accept", "ip_enable_arp_announce", "ip_enable_arp_ignore",
-            "ip_enable_directed_broadcast", "ip_enable_proxy_arp", "ip_proxy_arp_pvlan",
-            "ipv6_address_autoconf", "ipv6_address_no_default_link_local",
-            "ipv6_disable_forwarding",
-        ]:
-            if result[key] is False:
-                result[key] = None
-
-        return result
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all L2TPv3 interfaces."""
-        interfaces = []
-        by_vrf: Dict[str, int] = {}
-
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-
-            interface = self.parse_single_interface(iface_name, iface_config)
-            interfaces.append(interface)
-
-            if interface.get("vrf"):
-                vrf = interface["vrf"]
-                by_vrf[vrf] = by_vrf.get(vrf, 0) + 1
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-            "by_type": {self.interface_type: len(interfaces)},
-            "by_vrf": by_vrf,
-        }

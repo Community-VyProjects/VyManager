@@ -22,12 +22,10 @@ under ``from __future__ import annotations``.
 
 import ast
 import symtable
-from pathlib import Path
 
 from tests.annotation_names import annotation_names
+from tests.backend_sources import backend_sources
 
-BACKEND = Path(__file__).resolve().parents[1]
-_SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__"}
 _FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 _DEF_NODES = (*_FUNCTION_NODES, ast.ClassDef)
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
@@ -752,10 +750,7 @@ def test_module_and_class_assignments_are_not_function_locals():
 
 
 def test_no_unused_locals_in_backend():
-    offenders = []
-    for path in sorted(BACKEND.rglob("*.py")):
-        rel = path.relative_to(BACKEND)
-        if _SKIP_DIRS.intersection(rel.parts):
-            continue
-        offenders += [f"{rel}:{o}" for o in unused_locals(path.read_text())]
+    offenders = [
+        f"{name}:{o}" for name, source in backend_sources(with_tests=True) for o in unused_locals(source)
+    ]
     assert offenders == []

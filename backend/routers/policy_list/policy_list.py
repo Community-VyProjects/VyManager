@@ -1,46 +1,53 @@
-"""Policy list router parameterized by community-list family."""
+"""Policy list router parameterized by list family (as-path and community lists)."""
 
-from typing import Annotated, Any, Dict, List, Literal, Optional, cast
+from typing import Any, Dict, List, Optional, cast
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import AfterValidator, BaseModel, Field, create_model
+from pydantic import BaseModel, Field, create_model, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import resolve_batch_method
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
+from rule_number_field import rule_number_field, rule_order_field
 from session_vyos_service import get_session_vyos_service
+from vyos_builders.as_path_list.as_path_list_batch_builder import AsPathListBatchBuilder
 from vyos_builders.community_list.community_list_batch_builder import CommunityListBatchBuilder
 from vyos_builders.extcommunity_list.extcommunity_list_batch_builder import ExtCommunityListBatchBuilder
 from vyos_builders.large_community_list.large_community_list_batch_builder import LargeCommunityListBatchBuilder
+from vyos_builders.value_checks import choice
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMapper
+from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, RANGES, PolicyListMapper
+from vyos_mappers.rule_tree import reorder_moves
 import inspect
 import logging
 
 logger = logging.getLogger(__name__)
 
+RuleOrderField = rule_order_field("rule number", RANGES["rule"])
+# A list op may send 0 for "no rule".
+ListRuleNumberField = rule_number_field("rule number", {**RANGES["rule"], "min": 0})
+
 KIND_FEATURE = {
+    "as-path-list": FeatureGroup.BGP_AS_PATH,
     "community-list": FeatureGroup.BGP_COMMUNITY,
     "extcommunity-list": FeatureGroup.BGP_EXTENDED_COMMUNITY,
     "large-community-list": FeatureGroup.BGP_LARGE_COMMUNITY,
 }
 
 KIND_BUILDER = {
+    "as-path-list": AsPathListBatchBuilder,
     "community-list": CommunityListBatchBuilder,
     "extcommunity-list": ExtCommunityListBatchBuilder,
     "large-community-list": LargeCommunityListBatchBuilder,
 }
 
 
-RULE_NUMBER_MIN = 1
-RULE_NUMBER_MAX = 65535
-
-
 class PolicyListRule(BaseModel):
-    rule_number: int
+    rule_number: str
     description: Optional[str] = None
-    action: Literal["permit", "deny"] = "permit"
+    action: Optional[str] = None
     regex: Optional[str] = None
 
 
@@ -55,43 +62,25 @@ class PolicyListBatchOperation(BaseModel):
     value: Optional[str] = Field(None, description="Operation value")
 
 
+def _not_blank(value: str) -> str:
+    if not value.strip():
+        raise ValueError("name must not be blank")
+    return value
+
+
 class PolicyListBatchRequest(BaseModel):
     name: str = Field(..., min_length=1, description="List name")
-    rule_number: Optional[int] = Field(
-        None,
-        ge=0,
-        le=RULE_NUMBER_MAX,
-        description="Rule number for rule ops; omitted or 0 for list ops",
-    )
+    _name_not_blank = field_validator("name")(_not_blank)
+    rule_number: Optional[ListRuleNumberField] = Field(None, description="Rule number for rule ops; omitted or 0 for list ops")
     operations: List[PolicyListBatchOperation]
 
 
-class ReorderRuleItem(BaseModel):
-    old_number: int = Field(..., ge=RULE_NUMBER_MIN, le=RULE_NUMBER_MAX, description="Original rule number")
-    new_number: Optional[int] = Field(
-        None,
-        ge=RULE_NUMBER_MIN,
-        le=RULE_NUMBER_MAX,
-        description="New rule number after reorder; None = delete-only",
-    )
-    rule_data: PolicyListRule = Field(..., description="Complete rule configuration")
-
-
-def _unique_rule_numbers(rules: List[ReorderRuleItem]) -> List[ReorderRuleItem]:
-    old_numbers = [rule.old_number for rule in rules]
-    if len(old_numbers) != len(set(old_numbers)):
-        raise ValueError("duplicate old_number")
-    new_numbers = [rule.new_number for rule in rules if rule.new_number is not None]
-    if len(new_numbers) != len(set(new_numbers)):
-        raise ValueError("duplicate new_number")
-    return rules
-
-
-ReorderRules = Annotated[List[ReorderRuleItem], AfterValidator(_unique_rule_numbers)]
-
-
 class PolicyListReorderRequest(BaseModel):
-    rules: ReorderRules = Field(..., min_length=1, description="List of rules with new order")
+    """New order of a list's rules; each listed number takes the next sorted slot."""
+    name: str = Field(..., min_length=1, description="List name")
+    rule_numbers: RuleOrderField = Field(..., min_length=1)
+
+    _name_not_blank = field_validator("name")(_not_blank)
 
 
 class VyOSResponse(BaseModel):
@@ -101,12 +90,10 @@ class VyOSResponse(BaseModel):
 
 
 def build_router(kind: str) -> APIRouter:
-    if kind not in POLICY_LIST_KINDS:
-        raise ValueError(f"unsupported policy list kind: {kind}")
+    choice("policy list kind", kind, POLICY_LIST_KINDS)
     spec = KIND_SPEC[kind]
     feature = KIND_FEATURE[kind]
     lists_field = spec["lists_field"]
-    name_field = spec["name_field"]
     ident = spec["ident"]
     label = spec["label"]
 
@@ -114,13 +101,6 @@ def build_router(kind: str) -> APIRouter:
         f"{ident}_Config",
         **{lists_field: (List[PolicyList], []), "total": (int, 0)},
     )
-    name_fields: Dict[str, Any] = {name_field: (str, Field(..., min_length=1, description=f"{label} name"))}
-    ReorderModel = create_model(
-        f"{ident}_ReorderRequest",
-        __base__=PolicyListReorderRequest,
-        **name_fields,
-    )
-
     router = APIRouter(prefix=f"/vyos/{kind}", tags=[kind])
 
     @router.get("/capabilities", operation_id=f"get_{ident}_capabilities")
@@ -131,9 +111,7 @@ def build_router(kind: str) -> APIRouter:
             version = service.get_version()
             builder = KIND_BUILDER[kind](version=version)
             capabilities = builder.get_capabilities()
-            if hasattr(request.state, "instance") and request.state.instance:
-                capabilities["instance_name"] = request.state.instance.get("name")
-                capabilities["instance_id"] = request.state.instance.get("id")
+            add_instance_identity(capabilities, request)
             return capabilities
         except HTTPException:
             raise
@@ -161,21 +139,25 @@ def build_router(kind: str) -> APIRouter:
         try:
             service = get_session_vyos_service(http_request)
             builder = KIND_BUILDER[kind](version=service.get_version())
-            for operation in body.operations:
-                method = resolve_batch_method(builder, operation.op)
-                params = list(inspect.signature(method).parameters)
-                args = [body.name]
-                if "rule" in params:
-                    if not body.rule_number:
-                        raise HTTPException(status_code=400, detail=f"Operation {operation.op} requires rule_number")
-                    args.append(str(body.rule_number))
-                if len(params) > len(args):
-                    if not operation.value or not operation.value.strip():
-                        raise HTTPException(status_code=400, detail=f"Operation {operation.op} requires a value")
-                    args.append(operation.value)
-                elif operation.value:
-                    raise HTTPException(status_code=400, detail=f"Operation {operation.op} takes no value")
-                method(*args)
+            try:
+                for operation in body.operations:
+                    method = resolve_batch_method(builder, operation.op)
+                    params = list(inspect.signature(method).parameters)
+                    args = [body.name]
+                    if "rule" in params:
+                        if not (body.rule_number or "").strip("0"):
+                            raise HTTPException(status_code=400, detail=f"Operation {operation.op} requires rule_number")
+                        args.append(body.rule_number)
+                    if len(params) > len(args):
+                        if not operation.value or not operation.value.strip():
+                            raise HTTPException(status_code=400, detail=f"Operation {operation.op} requires a value")
+                        args.append(operation.value)
+                    elif operation.value:
+                        raise HTTPException(status_code=400, detail=f"Operation {operation.op} takes no value")
+                    method(*args)
+            except ValueError as exc:
+                # The builder raises ValueError for a name or value the lab rejects.
+                raise HTTPException(status_code=400, detail=str(exc))
             response = await run_in_threadpool(service.execute_batch, builder)
             return VyOSResponse(
                 success=response.status == 200,
@@ -188,30 +170,41 @@ def build_router(kind: str) -> APIRouter:
             logger.exception("Unhandled error")
             raise HTTPException(status_code=500, detail="Internal server error")
 
+    @router.post("/reorder", operation_id=f"reorder_{ident}_rules")
     async def reorder_rules(http_request: Request, body: PolicyListReorderRequest):
+        """Renumber a list's rules in one commit.
+
+        The listed rules must be exactly the list's rules. Each moved rule is
+        deleted and recreated from its own config subtree under its new number,
+        so no leaf is dropped.
+        """
         await require_write_permission(http_request, feature)
         try:
             service = get_session_vyos_service(http_request)
-            builder = KIND_BUILDER[kind](version=service.get_version())
-            list_name = getattr(body, name_field)
-            rules_to_delete = sorted([r.old_number for r in body.rules], reverse=True)
-            for old_number in rules_to_delete:
-                builder.delete_rule(list_name, str(old_number))
-            for rule_item in body.rules:
-                new_number = rule_item.new_number
-                if new_number is None:
-                    continue
-                rule_data = rule_item.rule_data
-                builder.set_rule(list_name, str(new_number))
-                builder.set_rule_action(list_name, str(new_number), rule_data.action)
-                if rule_data.description:
-                    builder.set_rule_description(list_name, str(new_number), rule_data.description)
-                if rule_data.regex:
-                    builder.set_rule_regex(list_name, str(new_number), rule_data.regex)
+            version = service.get_version()
+            mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper(ident, version))
+            builder = KIND_BUILDER[kind](version=version)
+
+            full_config = await run_in_threadpool(service.get_full_config, refresh=True)
+            trees = mapper.rule_trees(full_config or {}, body.name)
+            if trees is None:
+                raise HTTPException(status_code=404, detail=f"{label} {body.name} not found")
+
+            try:
+                moves = reorder_moves(trees, body.rule_numbers)
+                for old, _ in moves:
+                    builder.delete_rule(body.name, old)
+                for old, new in moves:
+                    builder.restore_rule(body.name, new, trees[old])
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            if builder.is_empty():
+                return VyOSResponse(success=True, data={"message": "Rules reordered"})
+
             response = await run_in_threadpool(service.execute_batch, builder)
             return VyOSResponse(
                 success=response.status == 200,
-                data={"message": f"Successfully reordered {len(body.rules)} rules in {label} {list_name}"} if response.status == 200 else None,
+                data={"message": "Rules reordered"} if response.status == 200 else None,
                 error=response.error if response.error else None,
             )
         except HTTPException:
@@ -219,10 +212,5 @@ def build_router(kind: str) -> APIRouter:
         except Exception:
             logger.exception("Unhandled error")
             raise HTTPException(status_code=500, detail="Internal server error")
-
-    # The request model carries the per-kind name field, so it is built at
-    # runtime; FastAPI reads the annotation when the route is registered.
-    reorder_rules.__annotations__["body"] = ReorderModel
-    router.post("/reorder", operation_id=f"reorder_{ident}_rules")(reorder_rules)
 
     return router

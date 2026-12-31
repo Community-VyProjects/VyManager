@@ -2,26 +2,43 @@
 System Configuration Endpoints
 
 API endpoints for managing VyOS system configuration:
-  - GET  /vyos/system/capabilities  — version-aware feature flags
-  - GET  /vyos/system/config        — full system config (all subsections)
-  - POST /vyos/system/batch         — atomic batch operations
-  - GET  /vyos/system/info          — instance/connection info (legacy)
+  - GET  /vyos/system/capabilities          — version flags, value lists, ranges
+  - GET  /vyos/system/config                — full system config (all subsections)
+  - POST /vyos/system/batch                 — atomic batch operations
+  - POST /vyos/system/conntrack/reorder     — renumber conntrack ignore/timeout rules
+  - GET  /vyos/system/config/archive-files  — backups at a commit-archive location
+  - GET  /vyos/system/config/archive-diff   — running config vs one backup
+  - POST /vyos/system/config/restore        — load one backup
+  - GET  /vyos/system/info                  — instance/connection info (legacy)
+
+Commit-archive locations are shown masked (``scheme://user:***@host/path``);
+the archive routes and the location delete op take the masked or the real
+form and resolve it against the device's locations.
 """
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
-from typing import Optional, Dict, List, Any
-import inspect
+from pydantic import BaseModel, Field, field_validator
+from typing import Optional, Dict, List, Any, Literal, Tuple, cast
+import re
+import unicodedata
+from urllib.parse import quote, unquote
 import logging
 
-from routers.config.config import deep_diff
-from session_vyos_service import get_session_vyos_service
-from fastapi_permissions import require_read_permission, require_write_permission
+from routers.config.config import shown_changes
+from rule_number_field import rule_order_field
+from session_vyos_service import get_live_vyos_service, get_session_vyos_service
+from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.system.archive_location import mask_archive_location, resolve_archive_location
+from vyos_mappers.system.system import RANGES, SystemMapper
 from vyos_builders.system import SystemBatchBuilder
+from vyos_builders.system.system_batch_builder import GLOBAL_ITEM
 from utils.archive_url import (
+    ArchiveError,
+    ArchiveFileTooLarge,
     list_archive_files as _list_archive_files,
     fetch_archive_file_content,
     transform_archive_to_load_url,
@@ -30,11 +47,170 @@ from utils.archive_url import (
 from utils.ssh import SshHostKeyRejected
 from org_scope import independent_org_conn
 from utils.vyos_config_parser import parse_vyos_config
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_item_batch_op
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/system", tags=["system"])
+
+ConntrackOrderField = rule_order_field("conntrack rule number", RANGES["conntrack_rule"])
+
+# A config.boot of a large router is a few MB; anything far above that is not a
+# backup the diff should parse. The archive fetch stops reading at this size.
+MAX_ARCHIVE_DIFF_BYTES = 16 * 1024 * 1024
+# No VyOS config nests anywhere near this deep; a deeper backup is refused
+# before the diff and the response encoder walk it recursively.
+MAX_ARCHIVE_DIFF_DEPTH = 64
+# The diff hides secrets by looking up the whole path of every node and of
+# every value, each part of it and each character. A backup is not our own
+# data, so that work is bounded before it starts. A node or a value costs
+# about as much as four parts however short its path is, and is counted so. A
+# config with fifty thousand leaves has less than a million parts by this
+# count and a few million characters in its paths and values.
+MAX_ARCHIVE_DIFF_PATH_PARTS = 2_000_000
+_ENTRY_PARTS = 4
+MAX_ARCHIVE_DIFF_PATH_CHARS = 24_000_000
+# Text is normalized a slice at a time while its length is counted, so that no
+# single call runs long and the counting can stop.
+_READ_SLICE_CHARS = 4096
+# What a router answers when it cannot load a backup may quote the URL it was
+# told to load, with the login in it. A proxy's error page is answered the
+# same way, so the text does not say the load failed.
+RESTORE_ERROR_WITHHELD = (
+    "The restore was answered with an error. It is not shown, because it may hold the archive login."
+)
+
+
+def _read_length(text: str, most: int) -> int:
+    """The length of ``text`` as the masking reads it, NFKC-normalized; counted until it passes ``most``.
+
+    One character can stand for eighteen, so the written length says little.
+    """
+    if text.isascii():
+        return len(text)
+    length = 0
+    for start in range(0, len(text), _READ_SLICE_CHARS):
+        length += len(unicodedata.normalize("NFKC", text[start:start + _READ_SLICE_CHARS]))
+        if length > most:
+            break
+    return length
+
+
+def _tree_size(tree: Any) -> Tuple[int, int, int]:
+    """(deepest nesting, path parts, path characters) of a config tree.
+
+    The parts and the characters are those of the full path of every node and
+    of every value, added up: a name is counted once for each node and value
+    under it, a value of a multi leaf like any other. Each node and value adds
+    ``_ENTRY_PARTS`` for itself. The characters are counted as the masking
+    reads them. The counting stops where the parts or the characters pass their
+    limit: what it returns is then over that limit, not the size. Iterative, so
+    any depth is safe; only blocks and lists that hold something wait on the
+    stack, values and valueless nodes are counted where they are met.
+    """
+    deepest = parts = chars = 0
+    # A block or a list with the number of parts and of characters of the path to it.
+    stack = [(tree, 0, 0)]
+
+    def within() -> bool:
+        return parts <= MAX_ARCHIVE_DIFF_PATH_PARTS and chars <= MAX_ARCHIVE_DIFF_PATH_CHARS
+
+    while stack and within():
+        node, depth, length = stack.pop()
+        if isinstance(node, dict):
+            deepest = max(deepest, depth + 1)
+            children = ((child, depth + 1, length, name) for name, child in node.items())
+        else:
+            children = ((item, depth, length, None) for item in node)
+        for child, below, here, name in children:
+            if name is not None:
+                here += _read_length(str(name), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
+                parts += below + _ENTRY_PARTS
+                chars += here
+            elif isinstance(child, dict):
+                # The parser gives a node that is there twice as a list of its blocks.
+                parts += below + _ENTRY_PARTS
+                chars += here
+            if isinstance(child, (dict, list)):
+                if child:
+                    stack.append((child, below, here))
+                elif isinstance(child, dict):
+                    deepest = max(deepest, below + 1)
+            else:
+                parts += below + 1 + _ENTRY_PARTS
+                chars += here + _read_length(str(child), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
+            if not within():
+                break
+    return deepest, parts, chars
+
+
+# What a login is written in when every reader of a URL ends it at the same
+# place: RFC 3986's userinfo. Anything else ("/", a backslash, "?", "#", "@",
+# a space, a character that is not ASCII) is cut or respelled by one of them.
+_PLAIN_LOGIN = re.compile(r"[A-Za-z0-9\-._~!$&'()*+,;=%]*(:[A-Za-z0-9\-._~!$&'()*+,;=%:]*)?", re.ASCII)
+
+
+def _load_error(error: str, location: str) -> str:
+    """A router's error of a failed load from ``location`` as clients are shown it.
+
+    VyOS 1.4 quotes the URL it could not load, and an HTTP error quotes the
+    URL that was asked for in the end: after a redirect, with the path
+    normalized and percent-encoded its own way, and cut where the reply was.
+    No rewriting finds every form. So for a location with a login, an error
+    naming any URL, or holding the login's secret in any spelling, is
+    withheld. The secret is the password, or the user name when the login is
+    a token alone (``mask_archive_location``).
+
+    The login is what the masking hides: everything up to the last ``@``.
+    The router's readers of a URL end it elsewhere when it holds more than a
+    plain login does, and parts of the secret are then the host, the port
+    and the path they ask for. Every error of such a location is withheld.
+    """
+    rest = location.partition("://")[2]
+    if "@" not in rest:
+        return error
+    login = rest.rpartition("@")[0]
+    if not _PLAIN_LOGIN.fullmatch(login):
+        return RESTORE_ERROR_WITHHELD
+    username, colon, password = login.partition(":")
+    secret = password if colon else username
+    spellings = {secret, unquote(secret), quote(secret), quote(secret, safe="")} if secret else set()
+    if "://" in error or any(spelling in text for spelling in spellings for text in (error, unquote(error))):
+        return RESTORE_ERROR_WITHHELD
+    return error
+
+
+def _diff_backup_against_running(content: str, full_config: Dict[str, Any], version: str) -> JSONResponse:
+    """Strict-parse a backup file and diff it against the running config, the secrets hidden.
+
+    CPU-bound; the handler runs it in the threadpool. It returns the response
+    already written, because FastAPI would encode a dict on the event loop and
+    the diff of a large backup is a large one. Raises ValueError for text
+    that is not well formed, and for a tree no VyOS config has: blocks nested
+    deeper than ``MAX_ARCHIVE_DIFF_DEPTH``, more nodes or more text in their
+    paths than the diff is given time for.
+    """
+    try:
+        backup_config = parse_vyos_config(content, strict=True)
+    except RecursionError:
+        raise ValueError("blocks are nested too deeply") from None
+    deepest, parts, chars = _tree_size(backup_config)
+    if deepest > MAX_ARCHIVE_DIFF_DEPTH:
+        raise ValueError("blocks are nested too deeply")
+    if parts > MAX_ARCHIVE_DIFF_PATH_PARTS:
+        raise ValueError("it has too many nodes")
+    if chars > MAX_ARCHIVE_DIFF_PATH_CHARS:
+        raise ValueError("its names and values are too long")
+    return JSONResponse(shown_changes(backup_config, full_config, version))
+
+
+def _resolve_location(service: Any, full_config: Dict[str, Any], given: str) -> str:
+    """The device's real archive location ``given`` names (masked or real); HTTP 400 otherwise."""
+    mapper = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", service.get_version()))
+    try:
+        return resolve_archive_location(given, mapper.archive_locations(full_config.get("system", {}) or {}))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 # =============================================================================
@@ -55,6 +231,14 @@ class SystemInfo(BaseModel):
 class LoginSshKey(BaseModel):
     key_name: str
     key_type: Optional[str] = None
+    options: Optional[str] = None
+
+
+class LoginOtp(BaseModel):
+    key: Optional[str] = None  # "***" when stored; never the secret
+    rate_limit: Optional[int] = None
+    rate_time: Optional[int] = None
+    window_size: Optional[int] = None
 
 
 class LoginUser(BaseModel):
@@ -62,6 +246,11 @@ class LoginUser(BaseModel):
     full_name: Optional[str] = None
     has_password: bool = False
     ssh_keys: List[LoginSshKey] = Field(default_factory=list)
+    disabled: bool = False
+    home_directory: Optional[str] = None
+    otp: Optional[LoginOtp] = None
+    principals: List[str] = Field(default_factory=list)  # 1.5 only
+    operator_groups: List[str] = Field(default_factory=list)  # 1.5 only
 
 
 class LoginBanners(BaseModel):
@@ -69,11 +258,16 @@ class LoginBanners(BaseModel):
     post_login: Optional[str] = None
 
 
+class OperatorGroup(BaseModel):
+    name: str
+    allow: List[str] = Field(default_factory=list)
+
+
 class LoginConfig(BaseModel):
     users: List[LoginUser] = Field(default_factory=list)
     timeout: Optional[int] = None
     banners: LoginBanners = Field(default_factory=LoginBanners)
-    operator_groups: List[str] = Field(default_factory=list)
+    operator_groups: List[OperatorGroup] = Field(default_factory=list)
 
 
 class SyslogFacility(BaseModel):
@@ -81,11 +275,23 @@ class SyslogFacility(BaseModel):
     level: str
 
 
+class SyslogRemoteTls(BaseModel):
+    """1.5 only. Present whenever the ``tls`` node is, a bare one included."""
+    auth_mode: Optional[str] = None
+    ca_certificate: Optional[str] = None
+    certificate: Optional[str] = None
+    permitted_peers: List[str] = Field(default_factory=list)
+
+
 class SyslogRemoteHost(BaseModel):
     host: str
     facilities: List[SyslogFacility] = Field(default_factory=list)
     port: Optional[int] = None
     protocol: Optional[str] = None
+    source_address: Optional[str] = None
+    # 1.5 only
+    vrf: Optional[str] = None
+    tls: Optional[SyslogRemoteTls] = None
     format_include_timezone: bool = False
     format_octet_counted: bool = False
 
@@ -93,6 +299,8 @@ class SyslogRemoteHost(BaseModel):
 class SyslogFileEntry(BaseModel):
     filename: str
     facilities: List[SyslogFacility] = Field(default_factory=list)
+    archive_file: Optional[int] = None
+    archive_size: Optional[int] = None
 
 
 class SyslogUserEntry(BaseModel):
@@ -109,6 +317,7 @@ class SyslogConfig(BaseModel):
     # 1.4 only
     files: List[SyslogFileEntry] = Field(default_factory=list)
     users: List[SyslogUserEntry] = Field(default_factory=list)
+    vrf: Optional[str] = None
 
 
 class ConntrackConfig(BaseModel):
@@ -119,6 +328,7 @@ class ConntrackConfig(BaseModel):
     tcp_loose: Optional[str] = None
     tcp_half_open_connections: Optional[int] = None
     tcp_max_retrans: Optional[int] = None
+    flow_accounting: bool = False
 
 
 class ConfigManagement(BaseModel):
@@ -135,7 +345,6 @@ class StaticHostEntry(BaseModel):
 class ConsoleDevice(BaseModel):
     device: str
     speed: Optional[str] = None
-    powersave: bool = False
 
 
 class SysctlParameter(BaseModel):
@@ -146,6 +355,8 @@ class SysctlParameter(BaseModel):
 class WatchdogConfig(BaseModel):
     timeout: Optional[int] = None
     reboot_timeout: Optional[int] = None
+    shutdown_timeout: Optional[int] = None
+    module: Optional[str] = None
 
 
 class SyslogMarker(BaseModel):
@@ -154,27 +365,34 @@ class SyslogMarker(BaseModel):
 
 
 class RadiusServer(BaseModel):
+    """The required ``key`` is a secret and is never returned."""
     server: str
     port: Optional[int] = None
+    priority: Optional[int] = None
     timeout: Optional[int] = None
+    disable: bool = False
 
 
 class RadiusConfig(BaseModel):
     servers: List[RadiusServer] = Field(default_factory=list)
-    source_address: Optional[str] = None
-    timeout: Optional[int] = None
+    security_mode: Optional[str] = None
+    source_addresses: List[str] = Field(default_factory=list)
+    vrf: Optional[str] = None
 
 
 class TacacsServer(BaseModel):
+    """The required ``key`` is a secret and is never returned."""
     server: str
     port: Optional[int] = None
-    timeout: Optional[int] = None
+    disable: bool = False
 
 
 class TacacsConfig(BaseModel):
     servers: List[TacacsServer] = Field(default_factory=list)
+    security_mode: Optional[str] = None
     source_address: Optional[str] = None
     timeout: Optional[int] = None
+    vrf: Optional[str] = None
 
 
 class ConntrackLogEntry(BaseModel):
@@ -184,11 +402,15 @@ class ConntrackLogEntry(BaseModel):
 
 class ConntrackLog(BaseModel):
     entries: List[ConntrackLogEntry] = Field(default_factory=list)
+    level: Optional[str] = None
+    queue_size: Optional[int] = None
+    timestamp: bool = False
 
 
 class ConntrackIgnoreRule(BaseModel):
-    rule_id: int
+    rule_id: str
     ip_version: str = "ipv4"
+    description: Optional[str] = None
     protocol: Optional[str] = None
     source_address: Optional[str] = None
     source_port: Optional[str] = None
@@ -220,35 +442,34 @@ class ConntrackGlobalTimeouts(BaseModel):
     udp: ConntrackUdpTimeouts = Field(default_factory=ConntrackUdpTimeouts)
 
 
-class ConntrackTimeoutRuleProtocol(BaseModel):
-    close: Optional[int] = None
-    close_wait: Optional[int] = None
-    established: Optional[int] = None
-    fin_wait: Optional[int] = None
-    last_ack: Optional[int] = None
-    syn_recv: Optional[int] = None
-    syn_sent: Optional[int] = None
-    time_wait: Optional[int] = None
-    other: Optional[int] = None
-    stream: Optional[int] = None
+class ConntrackRuleUdpTimeouts(BaseModel):
+    replied: Optional[int] = None
+    unreplied: Optional[int] = None
 
 
 class ConntrackTimeoutCustomRule(BaseModel):
-    rule_id: int
+    rule_id: str
     ip_version: str = "ipv4"
-    protocol: Optional[str] = None
+    description: Optional[str] = None
     source_address: Optional[str] = None
+    source_port: Optional[str] = None
     destination_address: Optional[str] = None
-    tcp: Optional[ConntrackTimeoutRuleProtocol] = None
-    udp: Optional[ConntrackTimeoutRuleProtocol] = None
+    destination_port: Optional[str] = None
+    inbound_interface: Optional[str] = None
+    tcp: Optional[ConntrackTcpTimeouts] = None
+    udp: Optional[ConntrackRuleUdpTimeouts] = None
 
 
 class IpSettings(BaseModel):
     arp_ndp_table_size: Optional[int] = None
     disable_forwarding: bool = False
+    import_tables: List[str] = Field(default_factory=list)
     multipath_ignore_unreachable: bool = False
     multipath_layer4_hashing: bool = False
     nht_no_resolve_via_default: bool = False
+    tcp_mss_base: Optional[int] = None
+    tcp_mss_floor: Optional[int] = None
+    tcp_mss_probing: Optional[str] = None
 
 
 class Ipv6Settings(BaseModel):
@@ -261,7 +482,6 @@ class Ipv6Settings(BaseModel):
 
 class LcdConfig(BaseModel):
     device: Optional[str] = None
-    address: Optional[str] = None
     model: Optional[str] = None
 
 
@@ -282,13 +502,23 @@ class KernelCpuOptions(BaseModel):
     rcu_no_cbs: Optional[str] = None
 
 
+class HugepageSize(BaseModel):
+    size: str
+    count: Optional[int] = None
+
+
 class KernelMemoryOptions(BaseModel):
     default_hugepage_size: Optional[str] = None
     disable_numa_balancing: bool = False
-    hugepage_size: Optional[str] = None
+    hugepage_sizes: List[HugepageSize] = Field(default_factory=list)
 
 
 class KernelOptions(BaseModel):
+    quiet: bool = False
+    disable_mitigations: bool = False
+    disable_power_saving: bool = False
+    debug_wireguard: bool = False
+    amd_pstate_driver: Optional[str] = None
     disable_hpet: bool = False
     disable_mce: bool = False
     disable_softlockup: bool = False
@@ -297,8 +527,9 @@ class KernelOptions(BaseModel):
 
 
 class ResourceLimits(BaseModel):
-    max_map_count: Optional[int] = None
-    shmmax: Optional[int] = None
+    """Each leaf takes a number or ``auto``."""
+    max_map_count: Optional[str] = None
+    shmmax: Optional[str] = None
 
 
 class HttpClientOptions(BaseModel):
@@ -319,7 +550,7 @@ class SystemOptions(BaseModel):
     disable_usb_autosuspend: bool = False
     reboot_on_panic: bool = False
     root_partition_auto_resize: bool = False
-    reboot_on_upgrade_failure: bool = False
+    reboot_on_upgrade_failure: Optional[int] = None
     resource_limits: Optional[ResourceLimits] = None
     kernel: Optional[KernelOptions] = None
     http_client: Optional[HttpClientOptions] = None
@@ -330,13 +561,15 @@ class ProxyConfig(BaseModel):
     url: Optional[str] = None
     port: Optional[int] = None
     username: Optional[str] = None
-    no_proxy: List[str] = Field(default_factory=list)
+    password: Optional[str] = None  # "***" when stored; never the secret
 
 
 class NetflowServer(BaseModel):
     server: str
     port: Optional[int] = None
+    # 1.5 only
     source_address: Optional[str] = None
+    source_interface: Optional[str] = None
 
 
 class NetflowTimeouts(BaseModel):
@@ -346,35 +579,57 @@ class NetflowTimeouts(BaseModel):
     max_active_life: Optional[int] = None
     tcp_fin: Optional[int] = None
     tcp_generic: Optional[int] = None
+    tcp_rst: Optional[int] = None
     udp: Optional[int] = None
 
 
 class NetflowConfig(BaseModel):
-    engine_id: Optional[int] = None
+    engine_id: Optional[str] = None
     max_flows: Optional[int] = None
     sampling_rate: Optional[int] = None
-    source_address: Optional[str] = None
     version: Optional[str] = None
     servers: List[NetflowServer] = Field(default_factory=list)
+    # 1.4 only
+    source_address: Optional[str] = None
     timeouts: Optional[NetflowTimeouts] = None
+    # 1.5 only
+    active_timeout: Optional[int] = None
+    inactive_timeout: Optional[int] = None
 
 
 class SflowServer(BaseModel):
     server: str
     port: Optional[int] = None
-    source_address: Optional[str] = None
 
 
-class SflowConfig(BaseModel):
+class FlowAccountingSflow(BaseModel):
+    """``flow-accounting sflow`` (1.4): the export leaves the 1.4 sFlow ops write."""
     agent_address: Optional[str] = None
     sampling_rate: Optional[int] = None
     servers: List[SflowServer] = Field(default_factory=list)
 
 
+class SflowConfig(BaseModel):
+    """``system sflow`` (both labs)."""
+    agent_address: Optional[str] = None
+    agent_interface: Optional[str] = None
+    drop_monitor_limit: Optional[int] = None
+    interfaces: List[str] = Field(default_factory=list)
+    polling: Optional[int] = None
+    sampling_rate: Optional[int] = None
+    servers: List[SflowServer] = Field(default_factory=list)
+    vrf: Optional[str] = None
+    # 1.5 only
+    enable_egress: bool = False
+
+
 class FlowAccountingConfig(BaseModel):
     interfaces: List[str] = Field(default_factory=list)
+    enable_egress: bool = False
+    vrf: Optional[str] = None
     netflow: Optional[NetflowConfig] = None
-    sflow: Optional[SflowConfig] = None
+    # 1.4 only
+    sflow: Optional[FlowAccountingSflow] = None
 
 
 class TaskSchedulerTask(BaseModel):
@@ -387,26 +642,20 @@ class TaskSchedulerTask(BaseModel):
 
 class UpdateCheckConfig(BaseModel):
     url: Optional[str] = None
-    auto_install: bool = False
-
-
-class FrrBmpTarget(BaseModel):
-    name: str
-    address: Optional[str] = None
-    port: Optional[int] = None
-
-
-class FrrBmpConfig(BaseModel):
-    targets: List[FrrBmpTarget] = Field(default_factory=list)
+    auto_check: bool = False
 
 
 class FrrConfig(BaseModel):
+    # 1.5 only
     profile: Optional[str] = None
-    bmp: Optional[FrrBmpConfig] = None
+    bmp: bool = False
+    descriptors: Optional[int] = None
+    irdp: bool = False
+    snmp: List[str] = Field(default_factory=list)
 
 
 class AccelerationConfig(BaseModel):
-    qat_devices: List[str] = Field(default_factory=list)
+    qat: bool = False
 
 
 class SystemConfig(BaseModel):
@@ -416,7 +665,7 @@ class SystemConfig(BaseModel):
     domain_search: List[str] = Field(default_factory=list)
     name_servers: List[str] = Field(default_factory=list)
     time_zone: Optional[str] = None
-    performance: Optional[str] = None
+    performance: List[str] = Field(default_factory=list)
     # Login
     login: LoginConfig = Field(default_factory=LoginConfig)
     max_login_session: Optional[int] = None
@@ -438,6 +687,7 @@ class SystemConfig(BaseModel):
     config_management: ConfigManagement = Field(default_factory=ConfigManagement)
     static_host_mapping: List[StaticHostEntry] = Field(default_factory=list)
     console_devices: List[ConsoleDevice] = Field(default_factory=list)
+    console_powersave: bool = False
     sysctl_parameters: List[SysctlParameter] = Field(default_factory=list)
     # Watchdog (1.5 only)
     watchdog: Optional[WatchdogConfig] = None
@@ -455,7 +705,7 @@ class SystemConfig(BaseModel):
     proxy: Optional[ProxyConfig] = None
     # Flow accounting
     flow_accounting: Optional[FlowAccountingConfig] = None
-    # sFlow standalone (1.5 top-level)
+    # sFlow (system sflow, both versions)
     sflow: Optional[SflowConfig] = None
     # Task scheduler
     task_scheduler: List[TaskSchedulerTask] = Field(default_factory=list)
@@ -474,16 +724,23 @@ class SystemBatchOperation(BaseModel):
     op: str = Field(..., description="Builder method name")
     value: Optional[str] = Field(
         None,
-        description=(
-            "Value for the operation. For methods needing two extra args, "
-            "use comma-separated: 'arg1,arg2'."
-        ),
+        description="The op's parameters after the first, comma-separated: 'arg1,arg2'.",
     )
 
 
 class SystemBatchRequest(BaseModel):
-    item_name: str = Field(..., description="Primary item identifier (hostname, username, IP, …)")
+    item_name: str = Field(
+        ...,
+        description=f"The first parameter of every op: an entry name, or '{GLOBAL_ITEM}' for a global op",
+    )
     operations: List[SystemBatchOperation]
+
+    @field_validator("item_name")
+    @classmethod
+    def _item_name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("item_name must not be blank")
+        return value
 
 
 class VyOSResponse(BaseModel):
@@ -492,217 +749,22 @@ class VyOSResponse(BaseModel):
     error: Optional[str] = None
 
 
-class GeneralSettingsRequest(BaseModel):
-    """Atomic update for all general system settings in one VyOS commit."""
-    hostname: Optional[str] = None
-    clear_hostname: bool = False
-    domain_name: Optional[str] = None
-    clear_domain_name: bool = False
-    time_zone: Optional[str] = None
-    clear_time_zone: bool = False
-    performance: Optional[str] = None
-    clear_performance: bool = False
-    name_servers_add: List[str] = Field(default_factory=list)
-    name_servers_remove: List[str] = Field(default_factory=list)
-
-
-class LoginSettingsRequest(BaseModel):
-    """Atomic update for login timeout and banners in one VyOS commit."""
-    timeout: Optional[int] = None
-    clear_timeout: bool = False
-    pre_login_banner: Optional[str] = None
-    clear_pre_login_banner: bool = False
-    post_login_banner: Optional[str] = None
-    clear_post_login_banner: bool = False
-
-
-class WatchdogSettingsRequest(BaseModel):
-    """Atomic update for watchdog timeout and reboot-timeout in one VyOS commit."""
-    timeout: Optional[int] = None
-    clear_timeout: bool = False
-    reboot_timeout: Optional[int] = None
-    clear_reboot_timeout: bool = False
-
-
 class ConfigRestoreRequest(BaseModel):
     """Request to restore config from an archive location."""
-    archive_location: str = Field(..., description="Archive URL (must be in device config)")
+    archive_location: str = Field(..., description="Archive URL as GET /config shows it (masked) or the real one")
     filename: str = Field(..., description="Backup filename to restore")
 
 
+class ConntrackReorderRequest(BaseModel):
+    """New order of one conntrack rule table: every configured rule number, once."""
+    table: Literal["ignore", "timeout"]
+    family: Literal["ipv4", "ipv6"]
+    order: ConntrackOrderField = Field(..., description="The configured rule numbers in the new order")
 
-# =============================================================================
-# Endpoint 0: General settings (single atomic commit)
-# =============================================================================
-
-
-@router.post("/general", response_model=VyOSResponse)
-async def update_general_settings(
-    http_request: Request,
-    body: GeneralSettingsRequest,
-) -> VyOSResponse:
-    """
-    Update all general system settings in a single VyOS commit.
-
-    Combines hostname, domain, timezone, performance, and name-server changes
-    that would otherwise require separate /batch calls (each needing a different
-    item_name) into one atomic operation.
-    """
-    await require_write_permission(http_request, FeatureGroup.SYSTEM)
-    try:
-        service = get_session_vyos_service(http_request)
-        version = service.get_version()
-        builder = SystemBatchBuilder(version=version)
-
-        if body.hostname:
-            builder.set_hostname(body.hostname)
-        elif body.clear_hostname:
-            builder.delete_hostname()
-
-        if body.domain_name:
-            builder.set_domain_name(body.domain_name)
-        elif body.clear_domain_name:
-            builder.delete_domain_name()
-
-        if body.time_zone:
-            builder.set_time_zone(body.time_zone)
-        elif body.clear_time_zone:
-            builder.delete_time_zone()
-
-        # Performance uses its own mapper but ops go into the same builder/commit
-        if body.performance:
-            perf_mapper = CommandMapperRegistry.get_mapper("system_performance", version)
-            builder.add_set(perf_mapper.get_performance_set_path(body.performance))
-        elif body.clear_performance:
-            perf_mapper = CommandMapperRegistry.get_mapper("system_performance", version)
-            builder.add_delete(perf_mapper.get_performance_delete_path())
-
-        for ns in body.name_servers_remove:
-            builder.delete_name_server(ns)
-        for ns in body.name_servers_add:
-            builder.add_name_server(ns)
-
-        if builder.is_empty():
-            return VyOSResponse(success=True, data={"message": "No changes to apply"})
-
-        response = await run_in_threadpool(service.execute_batch, builder)
-        return VyOSResponse(
-            success=response.status == 200,
-            data={"message": "General settings updated"},
-            error=response.error if response.error else None,
-        )
-    except HTTPException:
-        # Includes the 409 execute_batch raises while a commit-confirm is pending.
-        raise
-    except Exception:
-        logger.exception("Unhandled error in update_general_settings")
-        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 # =============================================================================
-# Endpoint 0b: Login settings (single atomic commit)
-# =============================================================================
-
-
-@router.post("/login-settings", response_model=VyOSResponse)
-async def update_login_settings(
-    http_request: Request,
-    body: LoginSettingsRequest,
-) -> VyOSResponse:
-    """
-    Update login timeout and banners in a single VyOS commit.
-
-    Combines timeout, pre-login banner, and post-login banner changes that
-    would otherwise require separate /batch calls (each needing a different
-    item_name) into one atomic operation.
-    """
-    await require_write_permission(http_request, FeatureGroup.SYSTEM)
-    try:
-        service = get_session_vyos_service(http_request)
-        version = service.get_version()
-        builder = SystemBatchBuilder(version=version)
-
-        if body.timeout is not None:
-            builder.set_login_timeout(str(body.timeout))
-        elif body.clear_timeout:
-            builder.delete_login_timeout()
-
-        if body.pre_login_banner is not None:
-            builder.set_pre_login_banner(body.pre_login_banner)
-        elif body.clear_pre_login_banner:
-            builder.delete_pre_login_banner()
-
-        if body.post_login_banner is not None:
-            builder.set_post_login_banner(body.post_login_banner)
-        elif body.clear_post_login_banner:
-            builder.delete_post_login_banner()
-
-        if builder.is_empty():
-            return VyOSResponse(success=True, data={"message": "No changes to apply"})
-
-        response = await run_in_threadpool(service.execute_batch, builder)
-        return VyOSResponse(
-            success=response.status == 200,
-            data={"message": "Login settings updated"},
-            error=response.error if response.error else None,
-        )
-    except HTTPException:
-        # Includes the 409 execute_batch raises while a commit-confirm is pending.
-        raise
-    except Exception:
-        logger.exception("Unhandled error in update_login_settings")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
-# =============================================================================
-# Endpoint 0c: Watchdog settings (single atomic commit)
-# =============================================================================
-
-
-@router.post("/watchdog-settings", response_model=VyOSResponse)
-async def update_watchdog_settings(
-    http_request: Request,
-    body: WatchdogSettingsRequest,
-) -> VyOSResponse:
-    """
-    Update watchdog timeout and reboot-timeout in a single VyOS commit.
-
-    Combines both timeout fields that would otherwise need separate /batch
-    calls (each needing a different item_name) into one atomic operation.
-    """
-    await require_write_permission(http_request, FeatureGroup.SYSTEM)
-    try:
-        service = get_session_vyos_service(http_request)
-        version = service.get_version()
-        builder = SystemBatchBuilder(version=version)
-
-        if body.timeout is not None:
-            builder.set_watchdog_timeout(str(body.timeout))
-        elif body.clear_timeout:
-            builder.delete_watchdog_timeout()
-
-        if body.reboot_timeout is not None:
-            builder.set_watchdog_reboot_timeout(str(body.reboot_timeout))
-
-        if builder.is_empty():
-            return VyOSResponse(success=True, data={"message": "No changes to apply"})
-
-        response = await run_in_threadpool(service.execute_batch, builder)
-        return VyOSResponse(
-            success=response.status == 200,
-            data={"message": "Watchdog settings updated"},
-            error=response.error if response.error else None,
-        )
-    except HTTPException:
-        # Includes the 409 execute_batch raises while a commit-confirm is pending.
-        raise
-    except Exception:
-        logger.exception("Unhandled error in update_watchdog_settings")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
-# =============================================================================
-# Endpoint 0d: List archive files
+# Endpoint 0a: List archive files
 # =============================================================================
 
 
@@ -715,32 +777,20 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        mapper = CommandMapperRegistry.get_mapper("system", service.get_version())
-        locations = mapper.parse_config_management(
-            full_config.get("system", {}) or {}
-        )["archive_locations"]
-
-        if archive_location not in locations:
-            raise HTTPException(
-                status_code=400,
-                detail="Archive location not found in device configuration",
-            )
-
-        # Use the value from device config (not user input) to break taint chain
-        validated_location = locations[locations.index(archive_location)]
-        instance = getattr(request.state, "instance", None)
-        if not instance or not instance.get("id"):
-            raise HTTPException(status_code=400, detail="No active instance")
+        # The device's own value (not user input) breaks the taint chain.
+        validated_location = _resolve_location(service, full_config, archive_location)
         files = await _list_archive_files(
             validated_location,
             open_conn=lambda: independent_org_conn(request),
-            instance_id=instance["id"],
+            instance_id=require_instance(request)["id"],
         )
-        return {"files": files, "archive_location": validated_location}
+        return {"files": files, "archive_location": mask_archive_location(validated_location)}
     except HTTPException:
         raise
+    except ArchiveError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SshHostKeyRejected as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception:
@@ -749,7 +799,7 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
 
 
 # =============================================================================
-# Endpoint 0e: Diff current config vs a remote archive backup
+# Endpoint 0b: Diff current config vs a remote archive backup
 # =============================================================================
 
 
@@ -770,52 +820,33 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
         if not validate_filename(filename):
             raise HTTPException(status_code=400, detail="Invalid filename format")
 
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        mapper = CommandMapperRegistry.get_mapper("system", service.get_version())
-        locations = mapper.parse_config_management(
-            full_config.get("system", {}) or {}
-        )["archive_locations"]
-
-        if archive_location not in locations:
-            raise HTTPException(
-                status_code=400,
-                detail="Archive location not found in device configuration",
-            )
-
-        validated_location = locations[locations.index(archive_location)]
+        validated_location = _resolve_location(service, full_config, archive_location)
 
         try:
-            instance = getattr(request.state, "instance", None)
-            if not instance or not instance.get("id"):
-                raise HTTPException(status_code=400, detail="No active instance")
             content = await fetch_archive_file_content(
                 validated_location,
                 filename,
+                max_bytes=MAX_ARCHIVE_DIFF_BYTES,
                 open_conn=lambda: independent_org_conn(request),
-                instance_id=instance["id"],
+                instance_id=require_instance(request)["id"],
             )
-        except ValueError as exc:
+        except ArchiveFileTooLarge:
+            raise HTTPException(status_code=413, detail="Backup file is too large to compare")
+        except ArchiveError as exc:
+            # Its text is fixed; any other error may quote the location and its password.
             raise HTTPException(status_code=400, detail=str(exc))
 
         try:
-            backup_config = parse_vyos_config(content)
-        except Exception as exc:
-            raise HTTPException(status_code=422, detail=f"Failed to parse backup file: {exc}")
-
-        added, removed, modified = deep_diff(backup_config, full_config)
-
-        return {
-            "has_changes": bool(added or removed or modified),
-            "added": added,
-            "removed": removed,
-            "modified": modified,
-            "summary": {
-                "added": len(added),
-                "removed": len(removed),
-                "modified": len(modified),
-            },
-        }
+            return await run_in_threadpool(
+                _diff_backup_against_running, content, full_config, service.get_version()
+            )
+        except ValueError as exc:
+            # Strict parse: a stray brace or an unclosed quote is refused
+            # instead of diffing a truncated tree. The message names only the
+            # fault, never file content.
+            raise HTTPException(status_code=400, detail=f"Backup file is not a valid VyOS config: {exc}")
     except HTTPException:
         raise
     except SshHostKeyRejected as exc:
@@ -826,7 +857,7 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
 
 
 # =============================================================================
-# Endpoint 0f: Restore config from archive
+# Endpoint 0c: Restore config from archive
 # =============================================================================
 
 
@@ -836,7 +867,7 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
     Restore configuration from a backup file at an archive location.
 
     Validates:
-      - archive_location is in device config
+      - archive_location (masked or real) names exactly one device location
       - filename matches allowed pattern (prevents path traversal)
 
     Uses VyOS config_file_load API with protocol-specific URL transformation.
@@ -852,34 +883,23 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
                 detail="Invalid filename format",
             )
 
-        service = get_session_vyos_service(http_request)
+        service = get_live_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        mapper = CommandMapperRegistry.get_mapper("system", service.get_version())
-        locations = mapper.parse_config_management(
-            full_config.get("system", {}) or {}
-        )["archive_locations"]
-
-        if body.archive_location not in locations:
-            raise HTTPException(
-                status_code=400,
-                detail="Archive location not found in device configuration",
-            )
-
-        # Use the value from device config (not user input) to break taint chain
-        validated_location = locations[locations.index(body.archive_location)]
+        # The device's own value (not user input) breaks the taint chain.
+        validated_location = _resolve_location(service, full_config, body.archive_location)
 
         try:
             load_url = transform_archive_to_load_url(
                 validated_location, body.filename
             )
-        except ValueError as exc:
+        except ArchiveError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.load_config_file, load_url)
         return VyOSResponse(
             success=response.status == 200,
             data=response.result if isinstance(response.result, dict) else None,
-            error=response.error if response.error else None,
+            error=_load_error(response.error, validated_location) if response.error else None,
         )
     except HTTPException:
         raise
@@ -900,26 +920,18 @@ async def get_system_capabilities(request: Request) -> Dict[str, Any]:
 
     The frontend uses this to:
     - Know which syslog model is active (local vs global, remote vs host)
-    - Know which features are 1.5-only (watchdog, wireless, operator-group)
-    - Show the correct performance profile options
+    - Know which version-only nodes this device has (``versioned_nodes``)
+    - Fill every fixed-value dropdown from the lab lists (``values``)
+    - Show the performance profiles and a single or multi picker
     - Show available conntrack modules
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
         service = get_session_vyos_service(request)
         version = service.get_version()
-        builder = SystemBatchBuilder(version=version)
-        caps = builder.get_capabilities()
-
-        # Merge performance capabilities
-        perf_mapper = CommandMapperRegistry.get_mapper("system_performance", version)
-        perf_options = perf_mapper.get_valid_performance_options()
-        caps["performance_options"] = [
-            {"value": v, "label": label, "description": desc}
-            for v, label, desc in perf_options
-        ]
-
-        return caps
+        return SystemBatchBuilder(version=version).get_capabilities()
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_system_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -935,16 +947,21 @@ async def get_system_config(request: Request, refresh: bool = False) -> SystemCo
     """
     Return full system configuration across all subsections.
 
-    Config is normalised for both VyOS 1.4 and 1.5 — the frontend does not
-    need to know the VyOS version to render the data.
+    Every leaf a batch op writes is returned under a stable key (secrets
+    excepted; archive locations masked). Leaves that sit in a different place
+    per version (the syslog targets, the flow-accounting interface list) are
+    read from this device's place; ``sflow`` is ``system sflow`` and
+    ``flow_accounting.sflow`` the 1.4-only ``flow-accounting sflow``.
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
         service = get_session_vyos_service(request)
         version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("system", version)
+        mapper = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", version))
         return SystemConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_system_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -963,19 +980,20 @@ async def system_batch_configure(
     """
     Execute a batch of system configuration operations atomically.
 
-    The ``item_name`` field identifies the primary item (hostname, username,
-    IP address, syslog facility, etc.).  Each operation's ``value`` field
-    provides one additional argument; for operations requiring two extra
-    arguments, encode them comma-separated: ``"facility,level"``.
+    Every op's first parameter is ``item_name`` (``SystemBatchBuilder``
+    documents which ops take an entry name and which take the global
+    placeholder); the op's ``value`` fills the rest, comma-separated, and
+    the last part keeps its commas.
 
-    Available operations mirror ``SystemBatchBuilder`` public methods.
-
-    Example — change hostname::
+    Example — set the host name and add a name server in one commit::
 
         POST /vyos/system/batch
         {
-            "item_name": "new-hostname",
-            "operations": [{"op": "set_hostname"}]
+            "item_name": "_",
+            "operations": [
+                {"op": "set_hostname", "value": "edge1"},
+                {"op": "add_name_server", "value": "192.0.2.53"}
+            ]
         }
 
     Example — add syslog remote host facility::
@@ -992,50 +1010,33 @@ async def system_batch_configure(
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         builder = SystemBatchBuilder(version=version)
+        operations = [(operation.op, operation.value) for operation in body.operations]
+
+        # A location delete names the location as the screen shows it (masked):
+        # map it onto the device's real value. Only then is the config read.
+        if any(op == "delete_commit_archive_location" and value for op, value in operations):
+            full_config = await run_in_threadpool(service.get_full_config, refresh=True)
+            operations = [
+                (op, _resolve_location(service, full_config, value))
+                if op == "delete_commit_archive_location" and value
+                else (op, value)
+                for op, value in operations
+            ]
 
         try:
-            for operation in body.operations:
-                method = resolve_batch_method(builder, operation.op)
-
-                sig = inspect.signature(method)
-                params = [p for p in sig.parameters.keys() if p != "self"]
-                n = len(params)
-
-                if n == 0:
-                    method()
-                elif n == 1:
-                    method(body.item_name)
-                elif n == 2:
-                    if operation.value is None:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation '{operation.op}' requires a value",
-                        )
-                    method(body.item_name, operation.value)
-                elif n >= 3:
-                    # Third (and beyond) args encoded as comma-separated in value
-                    if not operation.value:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation '{operation.op}' requires a comma-separated value",
-                        )
-                    extra = operation.value.split(",", n - 2)
-                    if len(extra) < n - 1:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation '{operation.op}' requires {n - 1} comma-separated values",
-                        )
-                    method(body.item_name, *extra[: n - 1])
+            for op, value in operations:
+                call_item_batch_op(builder, op, body.item_name, value, separator=",")
         except ValueError as e:
-            # The builder or the version mapper rejects the op (the 1.4
-            # remote-format guard). An empty batch stays a 500 below.
+            # The builder or the version mapper rejects the op (a node this
+            # device lacks, a value outside the lab list, a value that is not an
+            # address or interface name). An empty batch stays a 500 below.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)
 
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "System configuration updated"},
+            data={"message": "System configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
@@ -1043,6 +1044,50 @@ async def system_batch_configure(
         raise
     except Exception:
         logger.exception("Unhandled error in system_batch_configure")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+# =============================================================================
+# Endpoint 4: Conntrack rule reorder
+# =============================================================================
+
+
+@router.post("/conntrack/reorder", response_model=VyOSResponse)
+async def reorder_conntrack_rules(http_request: Request, body: ConntrackReorderRequest) -> VyOSResponse:
+    """
+    Renumber one conntrack rule table so its rules run in ``order``.
+
+    ``order`` lists every configured rule number of the table and family in
+    the new order (400 otherwise; 422 for a number listed twice or out of
+    range). The configured numbers, sorted, are handed out in that order;
+    each rule whose number changes is deleted and re-created from the
+    device's raw subtree in one commit, so children the screen does not show
+    survive. An unchanged order commits nothing.
+    """
+    await require_write_permission(http_request, FeatureGroup.SYSTEM)
+    try:
+        service = get_session_vyos_service(http_request)
+        builder = SystemBatchBuilder(version=service.get_version())
+        full_config = await run_in_threadpool(service.get_full_config, refresh=True)
+        rules = builder.mapper.conntrack_rules(full_config, body.table, body.family)
+        try:
+            changed = builder.reorder_conntrack_rules(body.table, body.family, rules, body.order)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not changed:
+            return VyOSResponse(success=True, data={"message": "Rule order unchanged"})
+
+        response = await run_in_threadpool(service.execute_batch, builder)
+        return VyOSResponse(
+            success=response.status == 200,
+            data={"message": "Conntrack rules reordered"} if response.status == 200 else None,
+            error=response.error if response.error else None,
+        )
+    except HTTPException:
+        # Includes the 409 execute_batch raises while a commit-confirm is pending.
+        raise
+    except Exception:
+        logger.exception("Unhandled error in reorder_conntrack_rules")
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -1056,8 +1101,8 @@ async def get_system_info(request: Request) -> SystemInfo:
     """Get system information about the active VyOS instance."""
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
-        service = get_session_vyos_service(request)
-        instance = request.state.instance
+        service = get_live_vyos_service(request)
+        instance = require_instance(request)
         version = service.get_version()
         hostname = service.config.hostname
 
@@ -1077,6 +1122,8 @@ async def get_system_info(request: Request) -> SystemInfo:
             connection_host=hostname,
             connected=connected,
         )
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_system_info")
         raise HTTPException(status_code=500, detail="Internal server error")

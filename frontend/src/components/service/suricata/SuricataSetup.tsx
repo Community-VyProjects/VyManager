@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,37 +11,42 @@ import type { InterfaceName } from "@/lib/api/show";
 import {
   blockers,
   buildSetupConfig,
-  isAddress,
+  type EveValues,
   type SuricataConfig,
-} from "@/lib/suricata-model";
-import { InterfacePicker, IssueList } from "./SuricataFields";
+  type SuricataIssue,
+} from "@/lib/api/suricata-save-ops";
+import { InterfacePicker, IssueList, useIssueText } from "./SuricataFields";
+import { isIPPrefix } from "@/lib/validators/ip-address";
 
 const PRIVATE_RANGES = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
 
 export function SuricataSetup({
   interfaces,
+  eve,
   hasWrite,
   saving,
   onSave,
 }: {
   interfaces: InterfaceName[];
+  eve: EveValues;
   hasWrite: boolean;
   saving: boolean;
   onSave: (config: SuricataConfig) => void;
 }) {
   const t = useTranslations("suricata");
   const tc = useTranslations("common");
+  const issueText = useIssueText();
   const [selected, setSelected] = useState<string[]>([]);
   const [prefixes, setPrefixes] = useState(PRIVATE_RANGES);
-  const [prefix, setPrefix] = useState("");
+  const [prefixDraft, setPrefixDraft] = useState("");
   const [prefixError, setPrefixError] = useState<string | null>(null);
   const [standard, setStandard] = useState(true);
   const [logging, setLogging] = useState(true);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<SuricataIssue | null>(null);
 
   function addPrefix() {
-    const value = prefix.trim();
-    if (!isAddress(value) || !value.includes("/")) {
+    const value = prefixDraft.trim();
+    if (!isIPPrefix(value)) {
       setPrefixError(t("prefixError"));
       return;
     }
@@ -49,7 +55,7 @@ export function SuricataSetup({
       return;
     }
     setPrefixes([...prefixes, value]);
-    setPrefix("");
+    setPrefixDraft("");
     setPrefixError(null);
   }
 
@@ -60,7 +66,7 @@ export function SuricataSetup({
       includeStandardVariables: standard,
       logAlerts: logging,
     });
-    const reasons = blockers(config);
+    const reasons = blockers(config, eve, null);
     if (reasons.length > 0) {
       setLocalError(reasons[0]);
       return;
@@ -105,9 +111,9 @@ export function SuricataSetup({
         </div>
         <div className="flex gap-2">
           <Input
-            value={prefix}
+            value={prefixDraft}
             onChange={(event) => {
-              setPrefix(event.target.value);
+              setPrefixDraft(event.target.value);
               setPrefixError(null);
             }}
             placeholder="192.0.2.0/24"
@@ -120,11 +126,11 @@ export function SuricataSetup({
               }
             }}
           />
-          <Button type="button" variant="outline" disabled={!hasWrite || saving || !prefix.trim()} onClick={addPrefix}>
+          <Button type="button" variant="outline" disabled={!hasWrite || saving || !prefixDraft.trim()} onClick={addPrefix}>
             {t("addPrefix")}
           </Button>
         </div>
-        {prefixError ? <p className="text-sm text-destructive">{prefixError}</p> : null}
+        <FormErrorLine message={prefixError} />
       </section>
 
       <section className="space-y-3" id="variables">
@@ -149,7 +155,7 @@ export function SuricataSetup({
         </label>
       </section>
 
-      {localError ? <IssueList items={[localError]} tone="block" /> : null}
+      {localError ? <IssueList items={[issueText(localError)]} tone="block" /> : null}
       {saveReason && hasWrite ? <p className="text-sm text-muted-foreground">{saveReason}</p> : null}
 
       <div className="flex items-center gap-3">

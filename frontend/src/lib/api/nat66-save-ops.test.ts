@@ -14,11 +14,12 @@ import {
   type NAT66DestinationRule,
   type NAT66SourceRule,
 } from "./nat66";
+import { caughtMessage } from "../api-error";
 
 const GROUP_TYPES = ["address-group", "domain-group", "mac-group", "network-group", "port-group"];
 
 const SOURCE_RULE: NAT66SourceRule = {
-  rule_number: 100,
+  rule_number: "100",
   description: "v6 out",
   disable: false,
   exclude: false,
@@ -31,7 +32,7 @@ const SOURCE_RULE: NAT66SourceRule = {
 };
 
 const DESTINATION_RULE: NAT66DestinationRule = {
-  rule_number: 7,
+  rule_number: "7",
   description: null,
   disable: true,
   exclude: false,
@@ -73,7 +74,7 @@ function destinationFields(rule: NAT66DestinationRule): NAT66RuleFields {
   };
 }
 
-type Sent = Array<[number, string, NAT66BatchOperation[]]>;
+type Sent = Array<[string, string, NAT66BatchOperation[]]>;
 
 function stubbed(): { service: typeof nat66Service; sent: Sent } {
   const sent: Sent = [];
@@ -102,6 +103,20 @@ describe("nat66RuleProblem", () => {
     assert.equal(nat66RuleProblem(two), "oneAddressGroup");
     const withMac = { ...fields, source: { ...fields.source, groups: { ...fields.source.groups, address_group: "T-A6" } } };
     assert.equal(nat66RuleProblem(withMac), null);
+  });
+
+  it("checks a changed description as the lab does: UTF-8 bytes, one line, no quote", () => {
+    const source = (description: string) => nat66RuleProblem({ ...sourceFields(SOURCE_RULE), description }, SOURCE_RULE);
+    const destination = (description: string) =>
+      nat66RuleProblem({ ...destinationFields(DESTINATION_RULE), description }, DESTINATION_RULE);
+    for (const check of [source, destination]) {
+      assert.equal(check("测".repeat(85)), null);
+      assert.deepEqual(check("测".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+      assert.deepEqual(check("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+      assert.deepEqual(check("a\nb"), { problem: "descriptionMultiline", params: {} });
+    }
+    const stored = { ...SOURCE_RULE, description: "it's" };
+    assert.equal(nat66RuleProblem(sourceFields(stored), stored), null);
   });
 });
 
@@ -197,22 +212,22 @@ describe("rule ops", () => {
 describe("service", () => {
   it("posts the emitted ops for create and update and skips an empty update", async () => {
     const { service, sent } = stubbed();
-    await service.createRule("destination", 9, destinationFields(DESTINATION_RULE), GROUP_TYPES);
+    await service.createRule("destination", "9", destinationFields(DESTINATION_RULE), GROUP_TYPES);
     await service.updateRule("source", SOURCE_RULE, sourceFields(SOURCE_RULE), GROUP_TYPES);
     await service.updateRule("source", SOURCE_RULE, { ...sourceFields(SOURCE_RULE), log: false }, GROUP_TYPES);
-    assert.deepEqual(sent[0][0], 9);
+    assert.deepEqual(sent[0][0], "9");
     assert.equal(sent[0][1], "destination");
     assert.deepEqual(sent[0][2][0], { op: "set_destination_rule" });
     assert.equal(sent.length, 3);
     assert.deepEqual(sent[1][2], []);
-    assert.deepEqual(sent[2], [100, "source", [{ op: "delete_source_rule_log" }]]);
+    assert.deepEqual(sent[2], ["100", "source", [{ op: "delete_source_rule_log" }]]);
   });
 
-  it("re-sends every remaining rule in full when deleting and compacting", async () => {
+  it("deletes one rule and renumbers the rest from 100 in one reorder", async () => {
     const service = Object.create(nat66Service) as typeof nat66Service;
     let posted: unknown = null;
     service.getConfig = async () => ({
-      source_rules: [SOURCE_RULE, { ...SOURCE_RULE, rule_number: 105 }],
+      source_rules: [SOURCE_RULE, { ...SOURCE_RULE, rule_number: "105" }],
       destination_rules: [],
       total: 2,
     });
@@ -220,40 +235,49 @@ describe("service", () => {
       posted = { ruleType, rules };
       return { success: true };
     };
-    await service.deleteAndCompactRules("source", 100);
-    const data = {
-      description: SOURCE_RULE.description,
-      disable: SOURCE_RULE.disable,
-      exclude: SOURCE_RULE.exclude,
-      log: SOURCE_RULE.log,
-      protocol: SOURCE_RULE.protocol,
-      source: SOURCE_RULE.source,
-      destination: SOURCE_RULE.destination,
-      translation: SOURCE_RULE.translation,
-      outbound_interface: SOURCE_RULE.outbound_interface,
-    };
+    await service.deleteAndCompactRules("source", "100");
     assert.deepEqual(posted, {
       ruleType: "source",
       rules: [
-        { old_number: 100, new_number: null, rule_data: null },
-        { old_number: 105, new_number: 100, rule_data: data },
+        { old_number: "100", new_number: null },
+        { old_number: "105", new_number: "100" },
       ],
     });
   });
 
-  it("throws the device error of a rejected batch or reorder as an ApiError", async () => {
+  it("sends a reorder as the numbers that change, and nothing when none does", async () => {
+    const { apiClient } = await import("./client");
+    const original = apiClient.post;
+    const posted: unknown[] = [];
+    apiClient.post = (async (path: string, body: unknown) => {
+      posted.push({ path, body });
+      return { success: true };
+    }) as typeof apiClient.post;
+    const moves = [{ old_number: "20", new_number: "10" }, { old_number: "30", new_number: "30" }];
+    try {
+      await nat66Service.reorderRules("destination", moves);
+      await nat66Service.reorderRules("destination", moves.slice(1));
+    } finally {
+      apiClient.post = original;
+    }
+    assert.deepEqual(posted, [
+      { path: "/vyos/nat66/reorder", body: { rule_type: "destination", rules: moves.slice(0, 1) } },
+    ]);
+  });
+
+  it("throws a rejected batch or reorder's device error where the dialogs' caughtMessage reads it", async () => {
     const { apiClient } = await import("./client");
     const original = apiClient.post;
     apiClient.post = (async () => ({ success: false, error: "Commit failed" })) as typeof apiClient.post;
     try {
       await assert.rejects(
-        nat66Service.batchConfigure(100, "source", [{ op: "delete_source_rule" }]),
-        (err: unknown) => !(err instanceof Error) && (err as { message: string }).message === "Commit failed",
+        nat66Service.batchConfigure("100", "source", [{ op: "delete_source_rule" }]),
+        (err: unknown) => caughtMessage(err, "fallback") === "Commit failed",
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
       await assert.rejects(
-        nat66Service.reorderRules("source", [{ old_number: 100, new_number: null, rule_data: null }]),
-        (err: unknown) => (err as { message: string }).message === "",
+        nat66Service.reorderRules("source", [{ old_number: "100", new_number: null }]),
+        (err: unknown) => caughtMessage(err, "fallback") === "fallback",
       );
     } finally {
       apiClient.post = original;

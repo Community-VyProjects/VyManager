@@ -47,16 +47,39 @@ PERMANENT_GLOBAL = {
         "only; loaded rows become the router's pending session, which every "
         "verified row on that router sees without user or instance ids, and "
         "the starter's name only when all those rows share the starter's org.",
+    "candidate_state.py":
+        "Write-through of the changes staged per router, keyed by the "
+        "router's host:port like commit_confirm_state.py and for the same "
+        "reason: instance rows of several orgs can share a router, and the "
+        "writes come from threadpool workers with no request context. It "
+        "reads and writes staged_changes only, through config_candidate.store; "
+        "a row sees a router's candidate only after its own credentials "
+        "worked against that router.",
+    "config_commits.py":
+        "The history of staged commits per router, keyed by the router's "
+        "host:port like candidate_state.py and for the same reason: instance "
+        "rows of several orgs can share a router. It reads and writes "
+        "config_commits only. An entry is read for the router of the "
+        "request's own verified instance row, needs read on the "
+        "configuration, holds no config secret (masked when written), and "
+        "names a committer or author only to their own organization.",
+    "utils/api_cert.py":
+        "Write-through of the certificate pinned for each instance's API, "
+        "keyed by the instance id and its endpoint. A pin is made inside a "
+        "TLS handshake, on a threadpool worker or the event loop, with no "
+        "request context, and all pins are loaded at startup, before any "
+        "request. Every write (a pin, a reset's delete) goes through one "
+        "ordered queue, so none overtakes another. It reads and writes "
+        "api_certificate_pins only. A pin is told or reset (routers/session) "
+        "only for an instance the caller's organization owns, checked on an "
+        "org-scoped connection first.",
     "rbac_permissions.py":
         "_acquire accepts a Pool on the short-lived /vyos permission "
         "path (the sanctioned request_scoped_conn design); flagged by "
         "the broadened .acquire( marker, reviewed as correct.",
-    "routers/console/console.py":
+    "stream_auth.py":
         "getattr(state, 'db_pool') presence check only - every actual "
-        "acquisition in the WS handler goes through ws_conn/ws_org_conn.",
-    "routers/monitoring/monitoring.py":
-        "getattr(state, 'db_pool') presence check only - acquisitions "
-        "go through ws_conn/ws_org_conn.",
+        "acquisition for a WebSocket goes through ws_conn/ws_org_conn.",
 }
 
 # Files not yet migrated to org-scoped connections. The conversion waves

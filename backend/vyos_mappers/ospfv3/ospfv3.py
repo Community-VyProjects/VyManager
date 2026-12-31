@@ -10,18 +10,40 @@ class holds every command and the registry returns it for both.
 """
 
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name, supported
+
 from ..base import BaseFeatureMapper
-from .config_parse import parse_config as parse_ospfv3_config
+
+# Lab syntax bounds (protocols ospfv3, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "area_id": {"min": 0, "max": 4294967295},
+    "reference_bandwidth": {"min": 1, "max": 4294967},
+    "metric": {"min": 0, "max": 16777214},
+    "distance": {"min": 1, "max": 255},
+    "grace_period": {"min": 5, "max": 1800},
+    "supported_grace_time": {"min": 10, "max": 1800},
+    "cost": {"min": 1, "max": 65535},
+    "dead_interval": {"min": 1, "max": 65535},
+    "hello_interval": {"min": 1, "max": 65535},
+    "ifmtu": {"min": 1, "max": 65535},
+    "retransmit_interval": {"min": 1, "max": 65535},
+    "transmit_delay": {"min": 1, "max": 65535},
+    "instance_id": {"min": 0, "max": 255},
+    "priority": {"min": 0, "max": 255},
+}
 
 
 class Ospfv3Mapper(BaseFeatureMapper):
     """All OSPFv3 commands (identical on VyOS 1.4 and 1.5)."""
 
-    def __init__(self, version: str):
-        super().__init__(version)
-
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_ospfv3_config
+
         return parse_ospfv3_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Allowed values (lab node.def lines, identical on 1.4 and 1.5)
@@ -52,9 +74,10 @@ class Ospfv3Mapper(BaseFeatureMapper):
         return ["protocols", "ospfv3", "area", area_id]
 
     def _interface(self, iface: str) -> List[str]:
-        return ["protocols", "ospfv3", "interface", iface]
+        return ["protocols", "ospfv3", "interface", interface_name("interface", iface)]
 
     def _redistribute(self, protocol: str) -> List[str]:
+        supported("redistribute", protocol, self.redistribute_protocol_list())
         return ["protocols", "ospfv3", "redistribute", protocol]
 
     # ========================================================================
@@ -91,6 +114,12 @@ class Ospfv3Mapper(BaseFeatureMapper):
 
     def get_area_type_nssa_default_information_originate(self, area_id: str) -> List[str]:
         return self._area(area_id) + ["area-type", "nssa", "default-information-originate"]
+
+    def get_area_type_stub_delete(self, area_id: str) -> List[str]:
+        return self._area(area_id) + ["area-type", "stub"]
+
+    def get_area_type_nssa_delete(self, area_id: str) -> List[str]:
+        return self._area(area_id) + ["area-type", "nssa"]
 
     def get_area_type_stub_no_summary_delete(self, area_id: str) -> List[str]:
         return self._area(area_id) + ["area-type", "stub", "no-summary"]

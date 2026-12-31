@@ -1,22 +1,14 @@
 {
-  "title": {
-    "edit": "编辑规则 {number} - 策略：{policyName}",
-    "create": "为策略 {policyName} 创建规则"
-  },
-  "description": {
-    "edit": "更新 {family} 策略规则",
-    "create": "向 {family} 策略添加新规则"
-  },
+  "editTitle": "编辑规则 #{number}",
+  "editDescription": "策略 {name} 的规则 {number}。",
+  "addDescription": "在策略 {name} 中添加新规则。",
   "examplePlaceholder": "例如 {example}",
-  "rangePlaceholder": "{min}-{max}",
   "errors": {
     "updateFailed": "更新规则失败",
-    "createFailed": "创建规则失败",
-    "groupsLoadFailed": "加载防火墙组失败",
-    "ruleNumberRequired": "规则编号为必填项",
-    "ruleNumberRange": "规则编号必须是 {min} 到 {max} 之间的整数",
-    "ruleNumberTaken": "该规则编号已在此策略中使用",
-    "descriptionTooLong": "描述最多 {max} 个字符",
+    "createFailed": "添加规则失败",
+    "ruleNumberRequired": "请输入规则编号",
+    "ruleNumberRange": "规则编号 {value} 必须是 {min} 到 {max} 之间的整数",
+    "ruleNumberTaken": "此策略中已存在规则 {rule}",
     "sourceGroupConflict": "源只能使用地址组、网络组和域名组中的一个",
     "destinationGroupConflict": "目标只能使用地址组、网络组和域名组中的一个",
     "protocolInvalid": "协议必须是列表中的名称或 {min} 到 {max} 之间的整数",
@@ -28,30 +20,21 @@
     "icmpNeedsProtocolIcmp": "ICMP 匹配需要协议为 icmp",
     "icmpv6NeedsProtocolIcmpv6": "ICMPv6 类型需要协议为 icmpv6",
     "icmpv6TypeInvalid": "ICMPv6 类型必须是列表中的名称或 {min} 到 {max} 之间的整数",
-    "icmpCodeRange": "ICMP 代码必须在 {min} 到 {max} 之间",
-    "icmpTypeRange": "ICMP 类型必须在 {min} 到 {max} 之间",
     "icmpTypeNameConflict": "ICMP 类型名称不能与 ICMP 类型或代码同时使用",
     "icmpCodeNeedsType": "ICMP 代码需要指定 ICMP 类型",
-    "ttlRange": "TTL 必须在 {min} 到 {max} 之间",
-    "hopLimitRange": "跳数限制必须在 {min} 到 {max} 之间",
     "tcpMssRange": "TCP MSS 必须是 {min} 到 {max} 之间的数字或范围",
     "packetLengthRange": "数据包长度 {value} 必须是 {min} 到 {max} 之间的数字或范围",
     "dscpRange": "DSCP {value} 必须是 {min} 到 {max} 之间的数字或范围",
     "markRange": "标记必须是 {min} 到 {max} 之间的数字或范围",
     "connectionMarkRange": "连接标记 {value} 必须是 {min} 到 {max} 之间的单个数字（不支持范围）",
     "negationNotAllowed": "{value}：此匹配项不支持前导 !",
-    "limitBurstRange": "突发限制必须在 {min} 到 {max} 之间",
     "limitRateInvalid": "速率限制需要 {min} 到 {max} 之间的数字和单位",
     "limitRateUnsupported": "此设备无法设置速率限制",
     "geoipCountryUnknown": "未知的 GeoIP 国家代码 {value}",
-    "geoipAsnRange": "GeoIP ASN {value} 必须在 {min} 到 {max} 之间",
+    "geoipAsnRange": "GeoIP ASN {value} 必须是 {min} 到 {max} 之间的整数",
     "geoipAsnCountryConflict": "每一侧只能使用 GeoIP ASN 或国家代码之一，不能同时使用",
     "weekdayInvalid": "未知的星期 {value}",
-    "setConnectionMarkRange": "设置的连接标记必须在 {min} 到 {max} 之间",
-    "setDscpRange": "设置的 DSCP 必须在 {min} 到 {max} 之间",
-    "setMarkRange": "设置的标记必须在 {min} 到 {max} 之间",
     "setTableRange": "路由表必须是 main 或 {min} 到 {max} 之间的数字",
-    "setTcpMssRange": "设置的 TCP MSS 必须在 {min} 到 {max} 之间",
     "setVrfTableConflict": "只能设置路由表或 VRF 之一，不能同时设置"
   },
   "tabs": {
@@ -61,8 +44,7 @@
     "set": "设置动作"
   },
   "basic": {
-    "ruleNumber": "规则编号 *",
-    "descriptionPlaceholder": "规则描述",
+    "ruleNumber": "规则编号",
     "action": "动作",
     "disable": "禁用此规则",
     "log": "为此规则启用日志"
@@ -74,8 +56,7 @@
   },
   "address": {
     "address": "地址",
-    "mac": "MAC 地址",
-    "port": "端口"
+    "mac": "MAC 地址"
   },
   "groups": {
     "addressGroupKind": "地址组、网络组或域名组",
@@ -91,11 +72,10 @@
     "inverse": "反向 GeoIP 匹配"
   },
   "protocol": {
-    "title": "协议",
     "protocol": "协议",
     "tcpMss": "TCP MSS",
     "tcpFlags": "TCP 标志",
-    "tcpFlagsNot": "TCP 标志（取反）",
+    "tcpFlagsNot": "未置位的 TCP 标志",
     "byNumber": "以数字输入协议"
   },
   "icmp": {
@@ -110,18 +90,18 @@
   "compare": {
     "ttlTitle": "TTL",
     "hopLimitTitle": "跳数限制",
-    "eq": "等于 (eq)",
-    "gt": "大于 (gt)",
-    "lt": "小于 (lt)"
+    "eq": "等于",
+    "gt": "大于",
+    "lt": "小于"
   },
   "packet": {
     "title": "数据包特征",
     "type": "数据包类型",
     "fragment": "分片",
     "length": "数据包长度",
-    "lengthExclude": "数据包长度（排除）",
+    "lengthExclude": "排除的数据包长度",
     "dscp": "DSCP",
-    "dscpExclude": "DSCP（排除）"
+    "dscpExclude": "排除的 DSCP"
   },
   "state": {
     "title": "连接状态与标记",
@@ -160,16 +140,8 @@
     "removeRecent": "移除最近匹配"
   },
   "actions": {
-    "connectionMark": "连接标记",
-    "mark": "标记",
-    "dscp": "DSCP",
-    "tcpMss": "TCP MSS",
     "routingTable": "路由表",
     "mainTable": "主路由表",
-    "customTable": "自定义路由表",
-    "vrf": "VRF"
-  },
-  "buttons": {
-    "createRule": "创建规则"
+    "customTable": "自定义路由表"
   }
 }

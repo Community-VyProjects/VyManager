@@ -11,35 +11,29 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { sshService, SSHConfig, SSHCapabilities } from "@/lib/api/ssh";
-import { SSHMultiValueField, isValidIP } from "./SSHMultiValueField";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { VrfMultiSelect } from "@/components/ui/vrf-multi-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NumberField } from "@/components/ui/number-field";
+import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
+import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
+import { canonicalAddress } from "@/lib/validators/ip-address";
+import { wholeText } from "@/lib/validators/number-range";
+import { useSSHProblemMessage } from "./ssh-form";
 
 interface SSHConnectionModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: SSHConfig;
   capabilities: SSHCapabilities;
+  ranges: SSHRanges;
   onSuccess: () => void;
-}
-
-const DEFAULT_LOGLEVEL = "__default__";
-
-function isPort(v: string): boolean {
-  const n = Number(v);
-  return Number.isInteger(n) && n >= 1 && n <= 65535;
 }
 
 export function SSHConnectionModal({
@@ -47,14 +41,20 @@ export function SSHConnectionModal({
   onOpenChange,
   config,
   capabilities,
+  ranges,
   onSuccess,
 }: SSHConnectionModalProps) {
   const t = useTranslations("ssh");
   const tc = useTranslations("common");
+  const problemMessage = useSSHProblemMessage();
+  const defaults = capabilities.defaults;
+
   const [ports, setPorts] = useState<string[]>(config.ports);
+  const [portDraft, setPortDraft] = useState("");
   const [listenAddresses, setListenAddresses] = useState<string[]>(config.listen_addresses);
+  const [listenDraft, setListenDraft] = useState("");
   const [vrfs, setVrfs] = useState<string[]>(config.vrfs);
-  const [loglevel, setLoglevel] = useState(config.loglevel ?? DEFAULT_LOGLEVEL);
+  const [loglevel, setLoglevel] = useState(config.loglevel ?? "");
   const [keepalive, setKeepalive] = useState(config.client_keepalive_interval ?? "");
   const [rekeyData, setRekeyData] = useState(config.rekey.data ?? "");
   const [rekeyTime, setRekeyTime] = useState(config.rekey.time ?? "");
@@ -62,167 +62,152 @@ export function SSHConnectionModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const editList = listEditor(() => setError(null));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
+
   const handleSubmit = async () => {
-    setSubmitting(true);
-    setError(null);
     const next: SSHConfig = {
       ...config,
-      ports,
-      listen_addresses: listenAddresses,
+      // Compared by the keys the save check's duplicate test uses.
+      ports: withDraftValue(ports, portDraft, wholeText),
+      listen_addresses: withDraftValue(listenAddresses, listenDraft, canonicalAddress),
       vrfs,
-      loglevel: loglevel === DEFAULT_LOGLEVEL ? null : loglevel,
-      client_keepalive_interval: keepalive.trim() || null,
-      rekey: { data: rekeyData.trim() || null, time: rekeyTime.trim() || null },
+      loglevel: loglevel || null,
+      client_keepalive_interval: keepalive,
+      rekey: { data: rekeyData, time: rekeyTime },
     };
+    const problem = sshProblem(next, ranges);
+    if (problem) {
+      setError(problemMessage(problem));
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
     try {
-      await sshService.updateConfig(config, next);
+      await sshService.updateConfig(config, next, capabilities);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, t("connection.saveFailed")));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("connection.title")}</DialogTitle>
-          <DialogDescription>
-            {t("connection.description")}
-          </DialogDescription>
+          <DialogDescription>{t("connection.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-5 py-1">
-            <SSHMultiValueField
-              label={t("content.ports")}
-              description={t("connection.portsHelp", { port: String(capabilities.features.port.default) })}
-              placeholder={t("connection.portsPlaceholder")}
-              values={ports}
-              onChange={setPorts}
-              validate={(v) => (isPort(v) ? null : t("connection.portRange"))}
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
+          <MultiValueInput
+            id="ssh-ports"
+            label={t("content.ports")}
+            placeholder={tc("defaultPlaceholder", { value: defaults.port ?? "" })}
+            values={ports}
+            onChange={editList(setPorts)}
+            draft={portDraft}
+            onDraftChange={editList(setPortDraft)}
+            compareKey={wholeText}
+            addLabel={tc("addValue", { label: t("content.ports") })}
+            removeLabel={(value) => tc("removeValue", { value })}
+          />
+
+          <Separator />
+
+          <MultiValueInput
+            id="ssh-listen-addresses"
+            label={t("content.listenAddresses")}
+            placeholder={t("connection.listenPlaceholder")}
+            values={listenAddresses}
+            onChange={editList(setListenAddresses)}
+            draft={listenDraft}
+            onDraftChange={editList(setListenDraft)}
+            compareKey={canonicalAddress}
+            addLabel={tc("addValue", { label: t("content.listenAddresses") })}
+            removeLabel={(value) => tc("removeValue", { value })}
+          />
+
+          <Separator />
+
+          <div className="space-y-2">
+            <Label htmlFor="ssh-vrfs" className="text-sm font-medium">
+              {t("content.vrfs")}
+            </Label>
+            <VrfMultiSelect
+              id="ssh-vrfs"
+              values={vrfs}
+              onChange={editList(setVrfs)}
+              placeholder={t("connection.selectVrf")}
+              extraOptions={[{ label: tc("default"), value: "default" }]}
+              disabled={submitting}
             />
+          </div>
 
-            <Separator />
+          <Separator />
 
-            <SSHMultiValueField
-              label={t("content.listenAddresses")}
-              description={t("connection.listenHelp")}
-              placeholder={t("connection.listenPlaceholder")}
-              values={listenAddresses}
-              onChange={setListenAddresses}
-              validate={(v) => (isValidIP(v) ? null : t("connection.invalidIp"))}
+          <div className="space-y-1.5">
+            <Label htmlFor="ssh-loglevel" className="text-sm font-medium">
+              {t("content.logLevel")}
+            </Label>
+            <NamedListSelect
+              id="ssh-loglevel"
+              value={loglevel}
+              names={capabilities.values.loglevels || []}
+              onValueChange={editList(setLoglevel)}
+              noneLabel={tc("defaultPlaceholder", { value: defaults.loglevel ?? "" })}
+              disabled={submitting}
             />
+          </div>
 
-            <Separator />
+          <NumberField
+            id="ssh-keepalive"
+            className="space-y-1.5"
+            labelClassName="text-sm font-medium"
+            label={t("connection.keepaliveInterval")}
+            range={ranges.client_keepalive_interval}
+            value={keepalive}
+            onChange={editList(setKeepalive)}
+          />
 
-            <div className="space-y-2">
-              <div>
-                <Label className="text-sm font-medium">VRFs</Label>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {t("connection.vrfsHelp")}
-                </p>
-              </div>
-              <VrfMultiSelect
-                values={vrfs}
-                onChange={setVrfs}
-                placeholder={t("connection.selectVrf")}
-                extraOptions={[{ label: tc("default"), value: "default" }]}
+          <Separator />
+
+          <div className="space-y-2">
+            <Label className="text-sm font-medium">{t("connection.rekeyLimits")}</Label>
+            <div className="grid grid-cols-2 gap-4">
+              <NumberField
+                id="ssh-rekey-data"
+                className="space-y-1.5"
+                labelClassName="text-xs font-medium"
+                label={t("connection.dataMb")}
+                range={ranges.rekey_data}
+                value={rekeyData}
+                onChange={editList(setRekeyData)}
+              />
+              <NumberField
+                id="ssh-rekey-time"
+                className="space-y-1.5"
+                labelClassName="text-xs font-medium"
+                label={t("connection.timeMinutes")}
+                range={ranges.rekey_time}
+                value={rekeyTime}
+                onChange={editList(setRekeyTime)}
               />
             </div>
-
-            <Separator />
-
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">{t("content.logLevel")}</Label>
-              <Select value={loglevel} onValueChange={setLoglevel}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={DEFAULT_LOGLEVEL}>
-                    {t("content.defaultValue", { value: String(capabilities.features.loglevel.default) })}
-                  </SelectItem>
-                  {(capabilities.features.loglevel.values ?? []).map((v) => (
-                    <SelectItem key={v} value={v}>
-                      {v}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="ssh-keepalive" className="text-sm font-medium">
-                {t("connection.keepaliveInterval")}
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                {t("connection.keepaliveHelp")}
-              </p>
-              <Input
-                id="ssh-keepalive"
-                type="number"
-                min={1}
-                max={65535}
-                placeholder={t("connection.keepalivePlaceholder")}
-                value={keepalive}
-                onChange={(e) => setKeepalive(e.target.value)}
-              />
-            </div>
-
-            <Separator />
-
-            <div>
-              <Label className="text-sm font-medium">{t("connection.rekeyLimits")}</Label>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {t("connection.rekeyHelp")}
-              </p>
-              <div className="grid grid-cols-2 gap-4 mt-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="rekey-data" className="text-xs font-medium">
-                    {t("connection.dataMb")}
-                  </Label>
-                  <Input
-                    id="rekey-data"
-                    type="number"
-                    min={1}
-                    max={65535}
-                    placeholder={t("connection.dataPlaceholder")}
-                    value={rekeyData}
-                    onChange={(e) => setRekeyData(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="rekey-time" className="text-xs font-medium">
-                    {t("connection.timeMinutes")}
-                  </Label>
-                  <Input
-                    id="rekey-time"
-                    type="number"
-                    min={1}
-                    max={65535}
-                    placeholder={t("connection.timePlaceholder")}
-                    value={rekeyTime}
-                    onChange={(e) => setRekeyTime(e.target.value)}
-                  />
-                </div>
-              </div>
-            </div>
           </div>
-        </ScrollArea>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={submitting}>

@@ -9,14 +9,16 @@ neighbor proxy and the route-map.
 The shared class holds the commands both labs have. A leaf only one version
 has, and the multicast and BFD multi-hop source trees the two versions spell
 differently, live on the version subclass in ``static_routes_versions``.
-``_VERSIONED_NODES`` maps each version-only node to the subclass path method
-that defines it; ``versioned_nodes()`` is the set of those the device has.
+``_VERSIONED_NODES`` maps each version-only node to the subclass path methods
+under it; ``versioned_nodes()`` is the set of those the device has.
 """
 
 from abc import abstractmethod
-from typing import Any, Dict, FrozenSet, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from ..base import BaseFeatureMapper
+from vyos_builders.value_checks import bfd_profile_name, interface_name
+
+from ..base import VersionedNodeMapper
 
 ROOT = ["protocols", "static"]
 _FAMILY_NODES = {"ipv4": "route", "ipv6": "route6"}
@@ -26,38 +28,44 @@ IPV4_SEGMENTS = "route segments"
 SOURCE_PROFILE = "next-hop bfd multi-hop source profile"
 MROUTE = "mroute"
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "distance": {"min": 1, "max": 255},
+    # blackhole and reject
+    "tag": {"min": 1, "max": 4294967295},
+    "table": {"min": 1, "max": 200},
+}
 
-class StaticRoutesMapper(BaseFeatureMapper):
+
+class StaticRoutesMapper(VersionedNodeMapper):
     """Static route commands both labs share."""
 
     # ========================================================================
     # Core
     # ========================================================================
 
-    _VERSIONED_NODES: Dict[str, str] = {
-        IPV4_SEGMENTS: "get_route_next_hop_segments",
-        SOURCE_PROFILE: "get_route_next_hop_bfd_multi_hop_source_profile",
-        MROUTE: "get_mroute",
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        IPV4_SEGMENTS: (
+            "get_route_next_hop_segments",
+            "get_route_interface_segments",
+            "get_route_interface_segments_delete",
+            "get_route_next_hop_segments_delete",
+        ),
+        SOURCE_PROFILE: (
+            "get_route_next_hop_bfd_multi_hop_source_profile",
+            "get_route_next_hop_bfd_multi_hop_source_profile_delete",
+        ),
+        MROUTE: ("get_mroute", "get_mroute_interface_disable", "get_mroute_next_hop_disable"),
     }
+    _NODE_LABEL = "protocols static {node}"
 
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only static leaves this device has.
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
-        Each one is a path method on the version subclass. Capabilities, the
-        builder and the parse read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def supports_node(self, node: str) -> bool:
-        return node in self.versioned_nodes()
-
-    def require_node(self, node: str) -> None:
-        if not self.supports_node(node):
-            raise ValueError(f"protocols static {node} is not supported on this device")
+    def route_ranges(self) -> Dict[str, Dict[str, int]]:
+        """Bounds of the route leaves: a VRF's static tree has no ``table``."""
+        ranges = self.ranges()
+        return {key: ranges[key] for key in ("distance", "tag")}
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_static_config
@@ -72,7 +80,7 @@ class StaticRoutesMapper(BaseFeatureMapper):
         return self._route(family, table, destination) + ["next-hop", next_hop]
 
     def _interface(self, family: str, table: Optional[str], destination: str, interface: str) -> List[str]:
-        return self._route(family, table, destination) + ["interface", interface]
+        return self._route(family, table, destination) + ["interface", interface_name("interface", interface)]
 
     # ========================================================================
     # Route
@@ -124,7 +132,7 @@ class StaticRoutesMapper(BaseFeatureMapper):
     def get_route_dhcp_interface(self, table: Optional[str], destination: str, interface: str) -> List[str]:
         """IPv4 only. One value on 1.4 (a set replaces it), a multi leaf on 1.5;
         the delete names the value on both."""
-        return self._route("ipv4", table, destination) + ["dhcp-interface", interface]
+        return self._route("ipv4", table, destination) + ["dhcp-interface", interface_name("dhcp-interface", interface)]
 
     # ========================================================================
     # Interface
@@ -180,7 +188,10 @@ class StaticRoutesMapper(BaseFeatureMapper):
     def get_route_next_hop_bfd_profile(
         self, family: str, table: Optional[str], destination: str, next_hop: str, value: str
     ) -> List[str]:
-        return self.get_route_next_hop_bfd(family, table, destination, next_hop) + ["profile", value]
+        return self.get_route_next_hop_bfd(family, table, destination, next_hop) + [
+            "profile",
+            bfd_profile_name("bfd profile", value),
+        ]
 
     def get_route_next_hop_bfd_profile_delete(
         self, family: str, table: Optional[str], destination: str, next_hop: str
@@ -221,7 +232,9 @@ class StaticRoutesMapper(BaseFeatureMapper):
     def get_route_next_hop_interface(
         self, family: str, table: Optional[str], destination: str, next_hop: str, value: str
     ) -> List[str]:
-        return self._next_hop(family, table, destination, next_hop) + ["interface", value]
+        return self._next_hop(family, table, destination, next_hop) + [
+            "interface", interface_name("next-hop interface", value),
+        ]
 
     def get_route_next_hop_interface_delete(
         self, family: str, table: Optional[str], destination: str, next_hop: str
@@ -276,7 +289,7 @@ class StaticRoutesMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_arp_interface(self, interface: str) -> List[str]:
-        return ROOT + ["arp", "interface", interface]
+        return ROOT + ["arp", "interface", interface_name("interface", interface)]
 
     def get_arp_entry(self, interface: str, address: str) -> List[str]:
         return self.get_arp_interface(interface) + ["address", address]
@@ -332,4 +345,4 @@ class StaticRoutesMapper(BaseFeatureMapper):
 
     def get_neighbor_proxy_interface(self, kind: str, address: str, interface: str) -> List[str]:
         """``interface`` is a multi leaf, so the delete keeps the value."""
-        return self.get_neighbor_proxy(kind, address) + ["interface", interface]
+        return self.get_neighbor_proxy(kind, address) + ["interface", interface_name("interface", interface)]

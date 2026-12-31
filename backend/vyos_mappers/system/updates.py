@@ -1,6 +1,6 @@
-"""Op-mode ``show system updates``.
+"""Op-mode ``show system updates`` and the URL it checks.
 
-Both lab op trees have the command, so one class serves every version.
+Both labs have the command and the leaf, so one class serves every version.
 """
 from typing import List
 
@@ -13,3 +13,7 @@ class SystemUpdatesMapper(BaseFeatureMapper):
     def get_updates_show_path(self) -> List[str]:
         """Op path of ``show system updates``."""
         return ["system", "updates"]
+
+    def get_check_url_path(self) -> List[str]:
+        """Config path of the URL the command reads the newest version from."""
+        return ["system", "update-check", "url"]

@@ -4,11 +4,16 @@ VRF Command Mapper
 Handles command path generation for VRF (Virtual Routing and Forwarding) configuration.
 The shared class is the VyOS 1.4 tree: it names the feature trees only 1.5 has
 and returns the 1.4 ``ip``/``ipv6 protocol`` values. The 1.5 subclass in
-``vrf_versions`` turns those trees on and returns its own protocol values.
+``vrf_versions`` turns those trees on and returns its own protocol values and
+name rule.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, FrozenSet, List, Tuple
+
+from vyos_builders.value_checks import supported
+
 from ..base import BaseFeatureMapper
+from ..vrf_names import VRF_NAME_COMMITS_V1_4, VRF_RESERVED_NAMES
 
 
 class VrfMapper(BaseFeatureMapper):
@@ -49,8 +54,34 @@ class VrfMapper(BaseFeatureMapper):
     def require_protocol(self, family: str, protocol: str) -> None:
         """Reject an ``ip``/``ipv6 protocol`` value this device does not accept."""
         allowed = self.ip_protocols() if family == "ip" else self.ipv6_protocols()
-        if protocol not in allowed:
-            raise ValueError(f"vrf {family} protocol {protocol} is not supported on this device")
+        supported(f"vrf {family} protocol", protocol, allowed)
+
+    # ========================================================================
+    # Lab rules of the instance leaves
+    # ========================================================================
+
+    def vrf_name_characters(self) -> str:
+        """Regex a whole instance name has to match on this version."""
+        return VRF_NAME_COMMITS_V1_4
+
+    def reserved_names(self) -> Tuple[str, ...]:
+        """Names the validator takes and the commit refuses, the same on both labs."""
+        return tuple(sorted(VRF_RESERVED_NAMES))
+
+    def reserved_tables(self) -> Tuple[int, ...]:
+        """Tables inside the ``table`` range the commit refuses: 254 is the main table."""
+        return (254,)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        """Bounds of the numeric leaves.
+
+        ``vni``: the template takes 0, but FRR refuses the rendered line, so
+        the commit fails.
+        """
+        return {
+            "table": {"min": 100, "max": 65535},
+            "vni": {"min": 1, "max": 16777214},
+        }
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_vrf_config
@@ -70,6 +101,13 @@ class VrfMapper(BaseFeatureMapper):
 
     def get_vrf_path(self, name: str) -> List[str]:
         return ["vrf", "name", name]
+
+    def get_vrf_protocol(self, name: str, protocol: str) -> List[str]:
+        return ["vrf", "name", name, "protocols", protocol]
+
+    def get_vrf_subtree(self, name: str, path: List[str]) -> List[str]:
+        """A global feature path (``protocols ospf ...``) under the instance."""
+        return ["vrf", "name", name, *path]
 
     def get_vrf_description(self, name: str, value: str) -> List[str]:
         return ["vrf", "name", name, "description", value]
@@ -113,7 +151,8 @@ class VrfMapper(BaseFeatureMapper):
         return ["vrf", "name", name, "ip", "protocol", protocol, "route-map", route_map]
 
     def get_vrf_ip_protocol_route_map_delete(self, name: str, protocol: str) -> List[str]:
-        return ["vrf", "name", name, "ip", "protocol", protocol, "route-map"]
+        """The whole ``protocol <p>`` tag: without its route-map the commit fails on both labs."""
+        return ["vrf", "name", name, "ip", "protocol", protocol]
 
     # ========================================================================
     # IPv6 Settings
@@ -136,4 +175,5 @@ class VrfMapper(BaseFeatureMapper):
         return ["vrf", "name", name, "ipv6", "protocol", protocol, "route-map", route_map]
 
     def get_vrf_ipv6_protocol_route_map_delete(self, name: str, protocol: str) -> List[str]:
-        return ["vrf", "name", name, "ipv6", "protocol", protocol, "route-map"]
+        """The whole ``protocol <p>`` tag: without its route-map the commit fails on both labs."""
+        return ["vrf", "name", name, "ipv6", "protocol", protocol]

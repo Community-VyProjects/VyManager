@@ -1,6 +1,9 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoadFailed, PageLoading, PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -29,68 +32,99 @@ import {
   GripVertical,
   Layers
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { DndContext, type DragStartEvent, type DragEndEvent, closestCenter, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
-import { natService, type NATConfigResponse, type NATCapabilities, type SourceNATRule, type DestinationNATRule, type StaticNATRule } from "@/lib/api/nat";
-import { buildNatReorderItems } from "@/lib/api/nat-reorder";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
-import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
+import { useLocale, useTranslations } from "next-intl";
+import { DndContext, type DragStartEvent, type DragEndEvent, closestCenter, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import {
+  natService,
+  type NATConfigResponse,
+  type NATCapabilities,
+  type SourceNATRule,
+  type DestinationNATRule,
+  type StaticNATRule,
+  type ListNATType,
+  type ReorderableNATRule,
+  type ReorderNATType,
+} from "@/lib/api/nat";
+import { cgnatRanges } from "@/lib/api/cgnat-save-ops";
+import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
 import { SourceNATModal } from "@/components/network/SourceNATModal";
 import { DestinationNATModal } from "@/components/network/DestinationNATModal";
 import { StaticNATModal } from "@/components/network/StaticNATModal";
-import { DeleteNATModal } from "@/components/network/DeleteNATModal";
-import { NATRuleRow } from "@/components/network/NATRuleRow";
-import { NATReorderBanner } from "@/components/network/NATReorderBanner";
+import { NATRuleRow, natTranslationText } from "@/components/network/NATRuleRow";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
+import { changedMoves, FIRST_RULE, firstFreeRuleNumber, reorderMoves } from "@/lib/rule-list";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
+import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { NAT_TYPES } from "@/lib/query-tabs";
 
-type RuleType = "source" | "destination" | "static" | "cgnat";
+/** The rule a modal edits (null for a new one), per rule type. */
+type RuleModal =
+  | { type: "source"; rule: SourceNATRule | null }
+  | { type: "destination"; rule: DestinationNATRule | null }
+  | { type: "static"; rule: StaticNATRule | null };
 
-function NATPageInner() {
+/** The rule a page confirm deletes. */
+interface ConfirmSubject {
+  type: ListNATType;
+  number: string;
+}
+
+function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGroups: boolean }) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
+  const locale = useLocale();
   const [config, setConfig] = useState<NATConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NATCapabilities | null>(null);
-  const [groups, setGroups] = useState<FirewallGroup[]>([]);
-  const [selectedType, setSelectedType] = useState<RuleType>("source");
+  const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null);
+  const [groupsConfig, setGroupsConfig] = useState<GroupsConfigResponse | null>(null);
+  const [groupsError, setGroupsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Modal states
-  const [createSourceOpen, setCreateSourceOpen] = useState(false);
-  const [createDestOpen, setCreateDestOpen] = useState(false);
-  const [createStaticOpen, setCreateStaticOpen] = useState(false);
-  const [editingSourceRule, setEditingSourceRule] = useState<SourceNATRule | null>(null);
-  const [editingDestRule, setEditingDestRule] = useState<DestinationNATRule | null>(null);
-  const [editingStaticRule, setEditingStaticRule] = useState<StaticNATRule | null>(null);
-  const [deletingRule, setDeletingRule] = useState<SourceNATRule | DestinationNATRule | StaticNATRule | null>(null);
-  const [deleteRuleType, setDeleteRuleType] = useState<RuleType>("source");
+  const [wantedType, pickType] = useLinkedSection(NAT_TYPES, { param: "type" });
+  const cgnatSupported = capabilities?.nat_types?.cgnat?.supported ?? false;
+  const cgnatBounds = cgnatRanges(capabilities);
 
-  // Drag and drop states
-  const [reorderedRules, setReorderedRules] = useState<(SourceNATRule | DestinationNATRule | StaticNATRule)[]>([]);
-  const [originalRules, setOriginalRules] = useState<(SourceNATRule | DestinationNATRule | StaticNATRule)[]>([]);
-  const [hasChanges, setHasChanges] = useState(false);
-  const [activeId, setActiveId] = useState<number | null>(null);
+  // Drag and drop: an unsaved order belongs to the list it was dragged in.
+  const [reorder, setReorder] = useState<{ type: ListNATType; rules: ReorderableNATRule[] } | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [savingReorder, setSavingReorder] = useState(false);
+  const [reorderError, setReorderError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const requestedType = searchParams.get("type");
-    const validTypes: RuleType[] = ["source", "destination", "static", "cgnat"];
+  // An unsaved order pins its list: neither a picker nor a new `?type=` (search, back/forward) may hide it,
+  // or a save in the other list would reload and drop it.
+  // `nat cgnat` exists only where the capability says so (1.5); a deep link elsewhere shows source NAT.
+  const selectedType: ReorderNATType = reorder
+    ? reorder.type
+    : wantedType === "cgnat" && !cgnatSupported
+      ? "source"
+      : wantedType;
 
-    if (requestedType && validTypes.includes(requestedType as RuleType)) {
-      setSelectedType(requestedType as RuleType);
-    }
-  }, [searchParams]);
+  // Rule modals: the subject stays after close, the key remounts the modal on every open.
+  const [ruleModal, setRuleModal] = useState<RuleModal | null>(null);
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
+
+  // Page confirm (rule delete): the subject stays after close so the text does not change while it animates out.
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const pickListText = usePickListText();
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // Drag and drop sensors - require 8px movement before drag starts to prevent accidental drags
   const sensors = useSensors(
@@ -98,122 +132,226 @@ function NATPageInner() {
       activationConstraint: {
         distance: 8,
       },
-    })
+    }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  const fetchConfig = async (refresh: boolean = false) => {
+  const [loads] = useState(() => new Loads());
+  /** Config, capabilities and (when readable) firewall groups; Refresh and Retry read all three again. */
+  const fetchConfig = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
+    const capabilitiesLoad = natService.getCapabilities().then(
+      (caps) => {
+        if (overtaken()) return;
+        setCapabilities(caps);
+        setCapabilitiesError(null);
+      },
+      (err) => {
+        if (!overtaken()) setCapabilitiesError(answeredMessage(err, t("page.capabilitiesLoadFailed")));
+      },
+    );
+    const groupsLoad = canReadGroups
+      ? readPickLists(["firewallGroups"], pickListText).then(({ lists, errors }) => {
+          if (overtaken()) return;
+          // A failed re-read keeps the groups on screen.
+          if (lists.firewallGroups) setGroupsConfig(lists.firewallGroups);
+          setGroupsError(errors.join("\n") || null);
+        })
+      : Promise.resolve();
     try {
-      setLoading(true);
-      setError(null);
       const data = await natService.getConfig(refresh);
+      if (overtaken()) return;
       setConfig(data);
-      // Reset reorder state when new config is loaded
-      setHasChanges(false);
-      setReorderedRules([]);
-      setOriginalRules([]);
+      setError(null);
+      // A new config drops an unsaved order.
+      setReorder(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.failedToLoadConfig"));
-      console.error("Error fetching NAT config:", err);
+      if (!overtaken()) setError(answeredMessage(err, t("page.failedToLoadConfig")));
     } finally {
-      setLoading(false);
+      await Promise.all([capabilitiesLoad, groupsLoad]);
+      if (!overtaken()) setLoading(false);
     }
+  }, [t, canReadGroups, pickListText, loads]);
+
+  /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
+  const reload = () => {
+    setLoading(true);
+    return fetchConfig(true);
   };
 
   useEffect(() => {
-    fetchConfig();
-    natService.getCapabilities().then(setCapabilities).catch(console.error);
-    firewallGroupsService.getConfig().then((gc) => {
-      setGroups([
-        ...gc.address_groups,
-        ...gc.network_groups,
-        ...gc.port_groups,
-        ...gc.interface_groups,
-        ...gc.mac_groups,
-        ...gc.domain_groups,
-      ]);
-    }).catch(console.error);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only fetch
-  }, []);
+    void fetchConfig(false);
+  }, [fetchConfig]);
 
   const sourceRules = config ? config.source_rules : [];
   const destinationRules = config ? config.destination_rules : [];
   const staticRules = config ? config.static_rules : [];
-
-  // Initialize reordered rules when current rules change or type changes
-  useEffect(() => {
-    if (!hasChanges) {
-      const rules = selectedType === "source" ? sourceRules : selectedType === "destination" ? destinationRules : staticRules;
-      setReorderedRules([...rules]);
-      setOriginalRules([...rules]);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedType, config, hasChanges]);
+  const rulesOf = (type: ListNATType): ReorderableNATRule[] =>
+    type === "source" ? sourceRules : type === "destination" ? destinationRules : staticRules;
 
   const totalSourceRules = sourceRules.length;
   const totalDestinationRules = destinationRules.length;
   const totalStaticRules = staticRules.length;
   const cgnatRules = config?.cgnat?.rules?.length ?? 0;
   const cgnatPools = (config?.cgnat?.external_pools?.length ?? 0) + (config?.cgnat?.internal_pools?.length ?? 0);
-  const cgnatSupported = capabilities?.nat_types?.cgnat?.supported ?? false;
   const fqdnSupported = capabilities?.features?.fqdn?.supported ?? false;
   const totalRules = totalSourceRules + totalDestinationRules + totalStaticRules + cgnatRules;
 
-  const currentRules = selectedType === "cgnat" ? [] : hasChanges ? reorderedRules : (selectedType === "source" ? sourceRules : selectedType === "destination" ? destinationRules : staticRules);
+  const listType: ListNATType | null = selectedType === "cgnat" ? null : selectedType;
+  const pendingOrder = reorder ? reorder.rules : null;
+  const pendingMoves = reorderMoves(pendingOrder ?? []);
+  const currentRules = listType === null ? [] : pendingOrder ?? rulesOf(listType);
+  const ruleRange = capabilities?.ranges.rule_number;
+  const nextRuleNumber = listType === null || !ruleRange ? null : firstFreeRuleNumber(rulesOf(listType), ruleRange);
+  // While an order is unsaved, a save elsewhere would reload and drop it.
+  const writeBusy = loading || pendingOrder !== null || savingReorder;
+  // The pickers of the other lists are off while an order is unsaved (the list is pinned above) or saving.
+  const typeLocked = (type: ReorderNATType) => savingReorder || (reorder !== null && type !== reorder.type);
+  // The rule dialogs need the capabilities (fqdn, value lists, number bounds): without them an edit
+  // could set an address beside a stored fqdn. Deletes do not.
+  const ruleDialogBlocked = capabilities === null;
 
   // Drag and drop handlers
   const handleDragStart = (event: DragStartEvent) => {
-    setActiveId(event.active.id as number);
+    setActiveId(String(event.active.id));
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveId(null);
 
-    if (!over || active.id === over.id) {
+    if (!over || active.id === over.id || listType === null) {
       return;
     }
 
-    setReorderedRules((rules) => {
-      const oldIndex = rules.findIndex((r) => r.rule_number === active.id);
-      const newIndex = rules.findIndex((r) => r.rule_number === over.id);
-
-      const newRules = arrayMove(rules, oldIndex, newIndex);
-      setHasChanges(true);
-      return newRules;
-    });
+    const oldIndex = currentRules.findIndex((r) => r.rule_number === active.id);
+    const newIndex = currentRules.findIndex((r) => r.rule_number === over.id);
+    if (oldIndex === -1 || newIndex === -1) return;
+    const moved = arrayMove(currentRules, oldIndex, newIndex);
+    setReorderError(null);
+    // An order dragged back to one that renumbers no rule is no pending change.
+    setReorder(changedMoves(reorderMoves(moved)).length > 0 ? { type: listType, rules: moved } : null);
   };
 
   const handleCancelReorder = () => {
-    setReorderedRules([...originalRules]);
-    setHasChanges(false);
+    setReorder(null);
+    setReorderError(null);
   };
 
   const handleSaveReorder = async () => {
-    if (!reorderedRules.length || !hasChanges) return;
-    if (selectedType !== "source" && selectedType !== "destination" && selectedType !== "static") {
-      return;
-    }
-
+    if (!hasWrite || !reorder) return;
     setSavingReorder(true);
+    setReorderError(null);
     try {
-      // Get sorted original rule numbers to use as the new sequence
-      const sortedRuleNumbers = [...originalRules]
-        .map(r => r.rule_number)
-        .sort((a, b) => a - b);
-
-      const reorderItems = buildNatReorderItems(selectedType, reorderedRules, sortedRuleNumbers);
-
-      await natService.reorderRules(selectedType, reorderItems);
-
-      // Refresh config and reset state
-      await fetchConfig(true);
+      await natService.reorderRules(reorder.type, pendingMoves);
     } catch (err) {
-      console.error("Error saving reordered rules:", err);
-      setError(err instanceof Error ? err.message : t("page.failedToSaveReorder"));
+      setReorderError(caughtMessage(err, t("page.failedToSaveReorder")));
+      return;
     } finally {
       setSavingReorder(false);
     }
+    // The commit is on the device: the pending order is gone even if the reload fails.
+    setReorder(null);
+    void reload();
   };
+
+  const openRuleModal = (modal: RuleModal) => {
+    if (!hasWrite) return;
+    setRuleModal(modal);
+    setModalKey((key) => key + 1);
+    setRuleModalOpen(true);
+  };
+
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  const typeLabel = (type: ListNATType) => t(`types.${type}`);
+  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" }).format(values);
+  const INTERFACE_LABELS: Record<string, string> = { name: t("form.interfaceName"), group: t("form.interfaceGroup") };
+  const labelled = (labels: Record<string, string>, entries: Record<string, string> | null | undefined) =>
+    list(Object.entries(entries ?? {}).map(([key, name]) => `${labels[key] ?? key} ${name}`));
+  const groupText = (group: Record<string, string> | null | undefined) =>
+    list(Object.entries(group ?? {}).map(([type, name]) => `${natGroupLabel(t, type)} ${name}`));
+  const interfaceText = (iface: Record<string, string> | null | undefined) => labelled(INTERFACE_LABELS, iface);
+
+  /** Label and value lines of the rule a delete confirm names. */
+  const ruleFacts = (type: ListNATType, rule: ReorderableNATRule): [string, string][] => {
+    const facts: [string, string][] = [];
+    if (rule.description) facts.push([tc("description"), rule.description]);
+    if (type === "static") {
+      const r = rule as StaticNATRule;
+      if (r.destination?.address) facts.push([t("fields.destinationAddress"), r.destination.address]);
+      if (r.inbound_interface) facts.push([t("fields.inboundInterface"), r.inbound_interface]);
+      if (r.translation?.address) facts.push([t("fields.translationAddress"), r.translation.address]);
+      return facts;
+    }
+    const r = rule as SourceNATRule | DestinationNATRule;
+    if (r.source?.address) facts.push([tc("sourceAddress"), r.source.address]);
+    if (r.source?.fqdn) facts.push([t("form.sourceFqdn"), r.source.fqdn]);
+    if (r.source?.group && Object.keys(r.source.group).length) facts.push([t("fields.sourceGroup"), groupText(r.source.group)]);
+    if (r.source?.port) facts.push([t("fields.sourcePort"), r.source.port]);
+    if (r.destination?.address) facts.push([t("fields.destinationAddress"), r.destination.address]);
+    if (r.destination?.fqdn) facts.push([t("form.destinationFqdn"), r.destination.fqdn]);
+    if (r.destination?.group && Object.keys(r.destination.group).length) {
+      facts.push([t("fields.destinationGroup"), groupText(r.destination.group)]);
+    }
+    if (r.destination?.port) facts.push([t("fields.destinationPort"), r.destination.port]);
+    const iface = type === "source" ? (r as SourceNATRule).outbound_interface : (r as DestinationNATRule).inbound_interface;
+    if (iface && Object.keys(iface).length) {
+      facts.push([type === "source" ? t("fields.outboundInterface") : t("fields.inboundInterface"), interfaceText(iface)]);
+    }
+    if (r.protocol) facts.push([t("fields.protocol"), r.protocol]);
+    if (r.translation?.address) facts.push([t("fields.translationAddress"), r.translation.address]);
+    if (r.translation?.port) facts.push([t("fields.translationPort"), r.translation.port]);
+    // A redirect with a port is a fact line; without one it is a flag.
+    const redirect = type === "destination" ? (r as DestinationNATRule).translation?.redirect : null;
+    if (redirect?.port) facts.push([t("fields.redirectPort"), redirect.port]);
+    const flags = [
+      ...(redirect && !redirect.port ? [t("fields.redirect")] : []),
+      ...(r.disable ? [tc("disabled")] : []),
+      ...(r.exclude ? [t("deleteModal.excluded")] : []),
+      ...(r.log ? [t("deleteModal.logging")] : []),
+    ];
+    if (flags.length) facts.push([t("fields.flags"), list(flags)]);
+    return facts;
+  };
+
+  /** The delete the confirm runs, built each render from the rules on screen. */
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    const rule = rulesOf(subject.type).find((r) => r.rule_number === subject.number);
+    // The title names the rule; the description lists its facts, one label and value per line.
+    const facts = rule ? ruleFacts(subject.type, rule) : [];
+    const description: ReactNode = facts.length ? (
+      <span className="block space-y-0.5 text-sm">
+        {facts.map(([label, value]) => (
+          <span key={label} className="flex gap-2">
+            <span className="text-muted-foreground">{label}</span>
+            <span className="font-mono break-all">{value}</span>
+          </span>
+        ))}
+      </span>
+    ) : (
+      t("deleteModal.noFacts")
+    );
+    return {
+      title: t("deleteModal.title", { type: typeLabel(subject.type), number: subject.number }),
+      description,
+      confirmLabel: tc("delete"),
+      failedMessage: t("deleteModal.failed"),
+      destructive: true,
+      // Delete and renumber the rest from 100 in one commit.
+      run: () => natService.deleteAndCompactRules(subject.type, subject.number),
+      onSuccess: () => void reload(),
+    };
+  };
+
+  // The page stays mounted across a reload: one that drops the subject closes the confirm.
+  const subjectPresent =
+    confirmSubject !== null && rulesOf(confirmSubject.type).some((r) => r.rule_number === confirmSubject.number);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // Filter rules based on search
   const filteredRules = currentRules.filter((rule) => {
@@ -223,7 +361,7 @@ function NATPageInner() {
     if (selectedType === "source") {
       const sRule = rule as SourceNATRule;
       return (
-        sRule.rule_number.toString().includes(query) ||
+        sRule.rule_number.includes(query) ||
         sRule.description?.toLowerCase().includes(query) ||
         sRule.protocol?.toLowerCase().includes(query) ||
         sRule.source?.address?.toLowerCase().includes(query) ||
@@ -234,7 +372,7 @@ function NATPageInner() {
     } else if (selectedType === "destination") {
       const dRule = rule as DestinationNATRule;
       return (
-        dRule.rule_number.toString().includes(query) ||
+        dRule.rule_number.includes(query) ||
         dRule.description?.toLowerCase().includes(query) ||
         dRule.protocol?.toLowerCase().includes(query) ||
         dRule.destination?.address?.toLowerCase().includes(query) ||
@@ -245,7 +383,7 @@ function NATPageInner() {
     } else {
       const stRule = rule as StaticNATRule;
       return (
-        stRule.rule_number.toString().includes(query) ||
+        stRule.rule_number.includes(query) ||
         stRule.description?.toLowerCase().includes(query) ||
         stRule.destination?.address?.toLowerCase().includes(query) ||
         stRule.translation?.address?.toLowerCase().includes(query)
@@ -257,38 +395,27 @@ function NATPageInner() {
     rule.translation?.address === "masquerade"
   ).length;
 
-  // Check permissions
-  if (permissionsLoading) {
+  if (loading && !config) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
 
-  if (!canRead(FeatureGroup.NAT)) {
+  if (error && !config) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.accessDenied")}</h2>
-            <p className="text-muted-foreground">
-              {t("page.accessDeniedMessage")}
-            </p>
-          </div>
-        </div>
+        <PageLoadFailed message={error} onRetry={() => void reload()} />
       </AppLayout>
     );
   }
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Rule Type Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -300,8 +427,9 @@ function NATPageInner() {
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => fetchConfig(true)}
-                disabled={loading}
+                onClick={() => void reload()}
+                disabled={writeBusy}
+                aria-label={tc("refresh")}
                 className="h-8 w-8"
               >
                 <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
@@ -312,25 +440,21 @@ function NATPageInner() {
           <Separator />
 
           {/* Rule Type List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <LoadingSpinner message="" size="sm" />
-              </div>
+              <PartLoading />
             ) : error ? (
               <div className="p-4">
-                <div className="flex items-center gap-2 text-destructive text-sm">
-                  <AlertCircle className="h-4 w-4" />
-                  <span>{t("page.failedToLoad")}</span>
-                </div>
+                <FormErrorLine message={t("page.failedToLoad")} />
               </div>
             ) : (
               <div className="space-y-1 py-3">
                 {/* Source NAT */}
                 <button
-                  onClick={() => setSelectedType("source")}
+                  onClick={() => pickType("source")}
+                  disabled={typeLocked("source")}
                   className={cn(
-                    "w-full text-left rounded-lg px-3 py-3 transition-all",
+                    "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                     selectedType === "source"
                       ? "bg-accent text-accent-foreground shadow-sm"
                       : "hover:bg-accent/50"
@@ -374,9 +498,10 @@ function NATPageInner() {
 
                 {/* Destination NAT */}
                 <button
-                  onClick={() => setSelectedType("destination")}
+                  onClick={() => pickType("destination")}
+                  disabled={typeLocked("destination")}
                   className={cn(
-                    "w-full text-left rounded-lg px-3 py-3 transition-all",
+                    "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                     selectedType === "destination"
                       ? "bg-accent text-accent-foreground shadow-sm"
                       : "hover:bg-accent/50"
@@ -416,9 +541,10 @@ function NATPageInner() {
 
                 {/* Static NAT */}
                 <button
-                  onClick={() => setSelectedType("static")}
+                  onClick={() => pickType("static")}
+                  disabled={typeLocked("static")}
                   className={cn(
-                    "w-full text-left rounded-lg px-3 py-3 transition-all",
+                    "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                     selectedType === "static"
                       ? "bg-accent text-accent-foreground shadow-sm"
                       : "hover:bg-accent/50"
@@ -459,9 +585,10 @@ function NATPageInner() {
                 {/* CGNAT (VyOS 1.5+ only) */}
                 {cgnatSupported && (
                   <button
-                    onClick={() => setSelectedType("cgnat")}
+                    onClick={() => pickType("cgnat")}
+                    disabled={typeLocked("cgnat")}
                     className={cn(
-                      "w-full text-left rounded-lg px-3 py-3 transition-all",
+                      "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                       selectedType === "cgnat"
                         ? "bg-accent text-accent-foreground shadow-sm"
                         : "hover:bg-accent/50"
@@ -499,10 +626,10 @@ function NATPageInner() {
               </div>
             )}
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
           {selectedType === "cgnat" ? (
             <div className="flex-1 flex flex-col">
               <div className="p-6 pb-4 border-b border-border">
@@ -518,8 +645,8 @@ function NATPageInner() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => fetchConfig(true)}
-                    disabled={loading}
+                    onClick={() => void reload()}
+                    disabled={writeBusy}
                     className="gap-2"
                   >
                     <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
@@ -528,12 +655,15 @@ function NATPageInner() {
                 </div>
               </div>
               <div className="p-6 flex-1 overflow-auto">
-                <CGNATView
-                  config={config?.cgnat}
-                  onRefresh={() => fetchConfig(true)}
-                  canWrite={canWrite(FeatureGroup.NAT)}
-                  loading={loading}
-                />
+                {cgnatBounds && (
+                  <CGNATView
+                    config={config?.cgnat}
+                    ranges={cgnatBounds}
+                    onRefresh={() => void reload()}
+                    canWrite={hasWrite}
+                    loading={loading}
+                  />
+                )}
               </div>
             </div>
           ) : (
@@ -553,18 +683,30 @@ function NATPageInner() {
                     : t("page.staticDescription")}
                 </p>
               </div>
-              <Button
-                className="gap-2"
-                onClick={() => {
-                  if (selectedType === "source") setCreateSourceOpen(true);
-                  else if (selectedType === "destination") setCreateDestOpen(true);
-                  else setCreateStaticOpen(true);
-                }}
-                disabled={!canWrite(FeatureGroup.NAT)}
-              >
-                <Plus className="h-4 w-4" />
-                {t("page.addRule")}
-              </Button>
+              {hasWrite && (
+                <Button
+                  className="gap-2"
+                  onClick={() => {
+                    if (selectedType === "source") openRuleModal({ type: "source", rule: null });
+                    else if (selectedType === "destination") openRuleModal({ type: "destination", rule: null });
+                    else openRuleModal({ type: "static", rule: null });
+                  }}
+                  disabled={writeBusy || ruleDialogBlocked || nextRuleNumber === null}
+                >
+                  <Plus className="h-4 w-4" />
+                  {t("page.addRule")}
+                </Button>
+              )}
+            </div>
+
+            <div className="space-y-2 mb-4">
+              <FormErrorLine message={capabilitiesError} />
+              {selectedType !== "static" && <FormErrorLine message={groupsError} />}
+              {hasWrite && ruleRange && nextRuleNumber === null && (
+                <FormErrorLine
+                  message={t("problems.ruleNumbersExhausted", { min: FIRST_RULE, max: ruleRange.max })}
+                />
+              )}
             </div>
 
             {/* Stats Cards */}
@@ -633,7 +775,7 @@ function NATPageInner() {
                     </div>
                     <div>
                       <p className="text-2xl font-bold">{masqueradeRules}</p>
-                      <p className="text-xs text-muted-foreground">{t("page.masquerade")}</p>
+                      <p className="text-xs text-muted-foreground">{t("page.masqueradeCard")}</p>
                     </div>
                   </div>
                 </CardContent>
@@ -645,6 +787,7 @@ function NATPageInner() {
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder={t("page.searchPlaceholder")}
+                aria-label={t("page.searchPlaceholder")}
                 className="pl-9"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -652,38 +795,39 @@ function NATPageInner() {
             </div>
           </div>
 
+          {pendingOrder && hasWrite && (
+            <RuleReorderBanner
+              count={changedMoves(pendingMoves).length}
+              saving={savingReorder}
+              error={reorderError}
+              onSave={handleSaveReorder}
+              onCancel={handleCancelReorder}
+            />
+          )}
+
           {/* Rules Table */}
           <div className="flex-1 overflow-auto">
             {loading ? (
-              <LoadingSpinner message={t("page.loadingRules")} />
+              <PaneLoading />
             ) : error ? (
-              <div className="flex items-center justify-center h-full">
-                <Card className="border-destructive max-w-md">
-                  <CardContent className="flex items-center gap-4 py-8">
-                    <AlertCircle className="h-8 w-8 text-destructive" />
-                    <div className="flex-1">
-                      <h3 className="font-semibold text-destructive">{t("page.errorLoadingConfig")}</h3>
-                      <p className="text-sm text-muted-foreground mt-1">{error}</p>
-                    </div>
-                    <Button onClick={() => fetchConfig(true)} variant="outline">
-                      {t("page.tryAgain")}
-                    </Button>
-                  </CardContent>
-                </Card>
-              </div>
+              <PaneLoadFailed message={error} onRetry={() => void reload()} />
             ) : (
               <div className="p-6 pt-0">
                 <div className="rounded-lg border border-border bg-card">
                   <DndContext
                     sensors={sensors}
                     collisionDetection={closestCenter}
+                    accessibility={ruleDragAccessibility(tc)}
                     onDragStart={handleDragStart}
                     onDragEnd={handleDragEnd}
+                    onDragCancel={() => setActiveId(null)}
                   >
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead className="w-[40px]"></TableHead>
+                          <TableHead className="w-[40px]">
+                            <span className="sr-only">{t("table.order")}</span>
+                          </TableHead>
                           <TableHead className="w-[80px]">{t("table.ruleNumber")}</TableHead>
                           {selectedType === "source" ? (
                             <>
@@ -723,7 +867,7 @@ function NATPageInner() {
                         >
                           {filteredRules.length === 0 ? (
                             <TableRow>
-                              <TableCell colSpan={selectedType === "source" ? 10 : selectedType === "destination" ? 10 : 6} className="h-32">
+                              <TableCell colSpan={selectedType === "static" ? 7 : 10} className="h-32">
                                 <div className="flex flex-col items-center justify-center text-center">
                                   <AlertCircle className="h-8 w-8 text-muted-foreground mb-2" />
                                   <p className="text-sm font-medium text-foreground">
@@ -743,20 +887,20 @@ function NATPageInner() {
                                 ruleType={selectedType}
                                 onEdit={() => {
                                   if (selectedType === "source") {
-                                    setEditingSourceRule(rule as SourceNATRule);
+                                    openRuleModal({ type: "source", rule: rule as SourceNATRule });
                                   } else if (selectedType === "destination") {
-                                    setEditingDestRule(rule as DestinationNATRule);
+                                    openRuleModal({ type: "destination", rule: rule as DestinationNATRule });
                                   } else {
-                                    setEditingStaticRule(rule as StaticNATRule);
+                                    openRuleModal({ type: "static", rule: rule as StaticNATRule });
                                   }
                                 }}
-                                onDelete={() => {
-                                  setDeletingRule(rule);
-                                  setDeleteRuleType(selectedType);
-                                }}
+                                onDelete={() => openConfirm({ type: selectedType, number: rule.rule_number })}
                                 isDragging={activeId === rule.rule_number}
-                                canWrite={canWrite(FeatureGroup.NAT)}
-                                groups={groups}
+                                canWrite={hasWrite}
+                                actionsDisabled={writeBusy}
+                                editDisabled={ruleDialogBlocked}
+                                dragDisabled={loading || savingReorder || !!searchQuery}
+                                groups={groupsConfig}
                               />
                             ))
                           )}
@@ -789,17 +933,17 @@ function NATPageInner() {
                                         <>
                                           <TableCell>
                                             <span className="text-sm font-medium uppercase">
-                                              {sRule.protocol || t("values.all")}
+                                              {sRule.protocol || tc("shown.all")}
                                             </span>
                                           </TableCell>
                                           <TableCell>
                                             <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">
-                                              {sRule.source?.address || t("values.any")}
+                                              {sRule.source?.address || tc("shown.any")}
                                             </code>
                                           </TableCell>
                                           <TableCell>
                                             <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">
-                                              {sRule.destination?.address || t("values.any")}
+                                              {sRule.destination?.address || tc("shown.any")}
                                             </code>
                                           </TableCell>
                                           <TableCell>
@@ -809,7 +953,7 @@ function NATPageInner() {
                                               </Badge>
                                             ) : (
                                               <code className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 px-2 py-1 rounded font-mono">
-                                                {sRule.translation?.address || "-"}
+                                                {natTranslationText(sRule.translation, t("fields.redirect"))}
                                               </code>
                                             )}
                                           </TableCell>
@@ -822,22 +966,22 @@ function NATPageInner() {
                                         <>
                                           <TableCell>
                                             <span className="text-sm font-medium uppercase">
-                                              {dRule.protocol || t("values.all")}
+                                              {dRule.protocol || tc("shown.all")}
                                             </span>
                                           </TableCell>
                                           <TableCell>
                                             <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">
-                                              {dRule.source?.address || t("values.any")}
+                                              {dRule.source?.address || tc("shown.any")}
                                             </code>
                                           </TableCell>
                                           <TableCell>
                                             <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">
-                                              {dRule.destination?.address || t("values.any")}
+                                              {dRule.destination?.address || tc("shown.any")}
                                             </code>
                                           </TableCell>
                                           <TableCell>
                                             <code className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 px-2 py-1 rounded font-mono">
-                                              {dRule.translation?.address || "-"}
+                                              {natTranslationText(dRule.translation, t("fields.redirect"))}
                                             </code>
                                           </TableCell>
                                         </>
@@ -875,63 +1019,62 @@ function NATPageInner() {
           </div>
           </>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
-      {/* Reorder Banner */}
-      {hasChanges && canWrite(FeatureGroup.NAT) && (
-        <NATReorderBanner
-          changesCount={reorderedRules.length}
-          onSave={handleSaveReorder}
-          onCancel={handleCancelReorder}
-          saving={savingReorder}
+      {/* Modals: mounted for writers only, remounted on every open */}
+      {hasWrite && capabilities && ruleModal?.type === "source" && (
+        <SourceNATModal
+          key={modalKey}
+          open={ruleModalOpen}
+          onOpenChange={setRuleModalOpen}
+          existing={ruleModal.rule}
+          ruleNumber={firstFreeRuleNumber(rulesOf("source"), capabilities.ranges.rule_number)}
+          capabilities={capabilities}
+          groups={groupsConfig}
+          onSuccess={() => void reload()}
+          fqdnSupported={fqdnSupported}
         />
       )}
-
-      {/* Modals */}
-      <SourceNATModal
-        open={createSourceOpen || !!editingSourceRule}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateSourceOpen(false);
-            setEditingSourceRule(null);
-          }
-        }}
-        existing={editingSourceRule}
-        onSuccess={() => fetchConfig(true)}
-        fqdnSupported={fqdnSupported}
-      />
-      <DestinationNATModal
-        open={createDestOpen || !!editingDestRule}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateDestOpen(false);
-            setEditingDestRule(null);
-          }
-        }}
-        existing={editingDestRule}
-        onSuccess={() => fetchConfig(true)}
-        fqdnSupported={fqdnSupported}
-      />
-      <StaticNATModal
-        open={createStaticOpen || !!editingStaticRule}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateStaticOpen(false);
-            setEditingStaticRule(null);
-          }
-        }}
-        existing={editingStaticRule}
-        onSuccess={() => fetchConfig(true)}
-      />
-      <DeleteNATModal
-        open={!!deletingRule}
-        onOpenChange={(open) => !open && setDeletingRule(null)}
-        rule={deletingRule}
-        ruleType={deleteRuleType as "source" | "destination" | "static"}
-        onSuccess={() => fetchConfig(true)}
+      {hasWrite && capabilities && ruleModal?.type === "destination" && (
+        <DestinationNATModal
+          key={modalKey}
+          open={ruleModalOpen}
+          onOpenChange={setRuleModalOpen}
+          existing={ruleModal.rule}
+          ruleNumber={firstFreeRuleNumber(rulesOf("destination"), capabilities.ranges.rule_number)}
+          capabilities={capabilities}
+          groups={groupsConfig}
+          onSuccess={() => void reload()}
+          fqdnSupported={fqdnSupported}
+        />
+      )}
+      {hasWrite && capabilities && ruleModal?.type === "static" && (
+        <StaticNATModal
+          key={modalKey}
+          open={ruleModalOpen}
+          onOpenChange={setRuleModalOpen}
+          existing={ruleModal.rule}
+          ruleNumber={firstFreeRuleNumber(rulesOf("static"), capabilities.ranges.rule_number)}
+          ranges={capabilities.ranges}
+          onSuccess={() => void reload()}
+        />
+      )}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
+  );
+}
+
+function NATPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.NAT} page={navTitle("NAT")}>
+      {({ hasWrite, canRead }) => <NATScreen hasWrite={hasWrite} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
+    </ReadGate>
   );
 }
 

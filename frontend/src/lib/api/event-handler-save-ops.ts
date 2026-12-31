@@ -1,0 +1,160 @@
+import type { BatchOperation, EventEnvironmentVar, EventHandlerEntry } from "./event-handler";
+import { saveIssue, type SaveIssue } from "../save-issue";
+import { leaf, requiredLeaf, text, textOrNull } from "../save-ops";
+
+/** The event modal's raw field values. */
+export interface EventDraft {
+  name: string;
+  pattern: string;
+  syslogIdentifier: string;
+  path: string;
+  arguments: string;
+  environment: EventEnvironmentVar[];
+}
+
+export function draftFromEvent(event: EventHandlerEntry | null): EventDraft {
+  return {
+    name: event?.name ?? "",
+    pattern: event?.filter.pattern ?? "",
+    syslogIdentifier: event?.filter.syslog_identifier ?? "",
+    path: event?.script.path ?? "",
+    arguments: event?.script.arguments ?? "",
+    environment: (event?.script.environment ?? []).map((env) => ({ ...env })),
+  };
+}
+
+/**
+ * Event and environment names are the first parts of a comma-split batch value,
+ * so a comma would move the rest onto another node; whitespace is refused too.
+ */
+function badName(name: string): boolean {
+  return /[\s,]/.test(name);
+}
+
+/**
+ * The one normalizer the save check and the emit both read: trimmed names and
+ * leaves, blank optional leaves as null. Environment values are kept as typed
+ * (an empty value commits on both labs), and a loaded valueless variable stays null.
+ */
+export function normalizeEventDraft(draft: EventDraft): EventHandlerEntry {
+  return {
+    name: text(draft.name),
+    filter: {
+      pattern: textOrNull(draft.pattern),
+      syslog_identifier: textOrNull(draft.syslogIdentifier),
+    },
+    script: {
+      path: textOrNull(draft.path),
+      arguments: textOrNull(draft.arguments),
+      environment: draft.environment.map((env) => ({ name: text(env.name), value: env.value ?? null })),
+    },
+  };
+}
+
+export type EnvVarProblem = SaveIssue<"envNameRequired" | "envNameInvalid" | "envExists">;
+
+/** Why a new environment variable `name` cannot join `environment`, or null. */
+export function envVarProblem(environment: readonly EventEnvironmentVar[], name: string): EnvVarProblem | null {
+  const trimmed = text(name);
+  if (!trimmed) return saveIssue("envNameRequired");
+  if (badName(trimmed)) return saveIssue("envNameInvalid", { name: trimmed });
+  if (environment.some((env) => text(env.name) === trimmed)) {
+    return saveIssue("envExists", { name: trimmed });
+  }
+  return null;
+}
+
+export type EventProblem = SaveIssue<
+  | "nameRequired"
+  | "nameInvalid"
+  | "nameExists"
+  | "patternRequired"
+  | "pathRequired"
+>;
+
+/**
+ * The first reason the lab would reject this event, or null. Lab verify (both
+ * versions): an event needs both `filter pattern` and `script path`.
+ * `existingNames` are the configured events on create; null on edit, where the
+ * stored name is kept (the lab tag is free text) unless a comma would split
+ * every op's first part. Variables are checked by `envVarProblem` when added.
+ */
+export function eventProblem(draft: EventDraft, existingNames: readonly string[] | null): EventProblem | null {
+  const event = normalizeEventDraft(draft);
+  if (existingNames === null) {
+    if (event.name.includes(",")) return saveIssue("nameInvalid");
+  } else {
+    if (!event.name) return saveIssue("nameRequired");
+    if (badName(event.name)) return saveIssue("nameInvalid");
+    if (existingNames.includes(event.name)) return saveIssue("nameExists", { name: event.name });
+  }
+  if (!event.filter.pattern) return saveIssue("patternRequired");
+  if (!event.script.path) return saveIssue("pathRequired");
+  return null;
+}
+
+function envSet(name: string, env: EventEnvironmentVar): BatchOperation {
+  return { op: "set_event_script_environment_value", value: `${name},${env.name},${env.value ?? ""}` };
+}
+
+/** Every op for a new event. */
+export function eventCreateOps(event: EventHandlerEntry): BatchOperation[] {
+  const name = event.name;
+  const ops: BatchOperation[] = [];
+  if (event.filter.pattern) ops.push({ op: "set_event_filter_pattern", value: `${name},${event.filter.pattern}` });
+  if (event.filter.syslog_identifier) {
+    ops.push({ op: "set_event_filter_syslog_identifier", value: `${name},${event.filter.syslog_identifier}` });
+  }
+  if (event.script.path) ops.push({ op: "set_event_script_path", value: `${name},${event.script.path}` });
+  if (event.script.arguments) {
+    ops.push({ op: "set_event_script_arguments", value: `${name},${event.script.arguments}` });
+  }
+  for (const env of event.script.environment) {
+    if (env.value != null) ops.push(envSet(name, env));
+  }
+  return ops;
+}
+
+/**
+ * The ops that turn `original` into `updated`; empty when nothing changed. Only
+ * changed leaves are set and only removed variables deleted, so nothing the
+ * screen did not touch is dropped.
+ */
+export function eventUpdateOps(original: EventHandlerEntry, updated: EventHandlerEntry): BatchOperation[] {
+  const name = original.name;
+  const ops: BatchOperation[] = [];
+  requiredLeaf(ops, "set_event_filter_pattern", original.filter.pattern, updated.filter.pattern, name);
+  leaf(ops, "set_event_filter_syslog_identifier", "delete_event_filter_syslog_identifier",
+    original.filter.syslog_identifier, updated.filter.syslog_identifier, name);
+  requiredLeaf(ops, "set_event_script_path", original.script.path, updated.script.path, name);
+  leaf(ops, "set_event_script_arguments", "delete_event_script_arguments",
+    original.script.arguments, updated.script.arguments, name);
+
+  const before = new Map(original.script.environment.map((env) => [env.name, env.value ?? null]));
+  const after = new Map(updated.script.environment.map((env) => [env.name, env.value ?? null]));
+  if (after.size === 0 && before.size > 0) {
+    ops.push({ op: "delete_event_script_environments", value: name });
+  } else {
+    for (const envName of before.keys()) {
+      if (!after.has(envName)) ops.push({ op: "delete_event_script_environment", value: `${name},${envName}` });
+    }
+  }
+  for (const [envName, value] of after) {
+    if (value === null) continue;
+    if (!before.has(envName) || before.get(envName) !== value) ops.push(envSet(name, { name: envName, value }));
+  }
+  return ops;
+}
+
+export function eventDeleteOps(name: string): BatchOperation[] {
+  return [{ op: "delete_event", value: name }];
+}
+
+/**
+ * `delete service event-handler`. Deleting the last event (or `event` itself,
+ * the service's only child) leaves the bare service node on both labs, so the
+ * page removes the service through its root.
+ */
+export function eventHandlerDeleteOps(): BatchOperation[] {
+  return [{ op: "delete_event_handler" }];
+}

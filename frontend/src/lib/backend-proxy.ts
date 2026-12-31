@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { baseRevisionHeader, revisionHeader, stagedHeader } from "./api/config-revisions";
 
 const JSON_BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const TEXT_BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -20,11 +21,24 @@ export function sessionCookieHeader(
   return { Cookie: `${sessionToken.name}=${sessionToken.value}` };
 }
 
+/**
+ * The backend path of decoded segments, each encoded again so the backend decodes
+ * the value the client sent. Null for a segment that names no value: `new URL` resolves
+ * `.` and `..`, even encoded, so another route would answer, and an empty one is no segment.
+ */
+export function backendPath(segments: readonly string[]): string | null {
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return null;
+  }
+  return segments.map((segment) => `/${encodeURIComponent(segment)}`).join("");
+}
+
 export type ProxyBodyMode = "json" | "text" | "auto" | "none";
 export type ProxyResponseMode = "json" | "json-or-text" | "passthrough";
 
 export type ProxyToBackendOptions = {
-  path: string;
+  /** The backend path as decoded segments, the way Next hands them to a route. */
+  path: readonly string[];
   method: string;
   body?: ProxyBodyMode;
   response?: ProxyResponseMode;
@@ -86,7 +100,11 @@ export async function proxyToBackend(
   }: ProxyToBackendOptions,
 ): Promise<Response> {
   try {
-    const url = new URL(`${getBackendUrl()}${path}`);
+    const target = backendPath(path);
+    if (target === null) {
+      return NextResponse.json({ error: "Invalid request path" }, { status: 400 });
+    }
+    const url = new URL(`${getBackendUrl()}${target}`);
     request.nextUrl.searchParams.forEach((value, key) => {
       url.searchParams.append(key, value);
     });
@@ -98,10 +116,13 @@ export async function proxyToBackend(
     );
     const headers: Record<string, string> = {
       ...sessionCookieHeader(request),
+      ...baseRevisionHeader(request.headers),
       ...bodyHeaders,
     };
 
     const upstream = await fetch(url.toString(), { method, headers, body });
+    // Which config the backend read for this answer; the page sends it back with its save.
+    const revision = { ...revisionHeader(upstream.headers), ...stagedHeader(upstream.headers) };
 
     if (onSuccess && upstream.ok) {
       onSuccess();
@@ -147,6 +168,7 @@ export async function proxyToBackend(
         headers: {
           "Content-Type":
             upstream.headers.get("Content-Type") || "application/json",
+          ...revision,
         },
       });
     }
@@ -154,6 +176,7 @@ export async function proxyToBackend(
     try {
       return NextResponse.json(JSON.parse(responseText), {
         status: upstream.status,
+        headers: revision,
       });
     } catch {
       if (responseMode === "json-or-text") {
@@ -162,6 +185,7 @@ export async function proxyToBackend(
           headers: {
             "Content-Type":
               upstream.headers.get("Content-Type") || "text/plain",
+            ...revision,
           },
         });
       }

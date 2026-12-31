@@ -240,12 +240,13 @@ def test_bad_operation_is_400_and_nothing_runs(client, operation, detail):
         ({"op": "set_rule_source_network", "value": "10.0.0.0/24"}, "ipv4", "100", "address must be an IPv4 address"),
         ({"op": "set_rule_source_network", "value": "2001:db8::1/32"}, "ipv6", "ACL6",
          "network must be an IPv6 prefix with no host bits set"),
-        ({"op": "set_rule_destination_any"}, "ipv6", "ACL6", "access-list6 rules have no destination"),
-        ({"op": "set_rule_source_host", "value": "2001:db8::1"}, "ipv6", "ACL6", "access-list6 rule source has no host"),
-        ({"op": "set_rule_source_exact_match"}, "ipv4", "100", "access-list rule source has no exact-match"),
-        ({"op": "set_rule_action", "value": "accept"}, "ipv4", "100", "action must be permit or deny"),
+        ({"op": "set_rule_destination_any"}, "ipv6", "ACL6", "access-list6 rule endpoint must be one of: source"),
+        ({"op": "set_rule_source_host", "value": "2001:db8::1"}, "ipv6", "ACL6", "access-list6 rule source must be one of: any, exact-match, network"),
+        ({"op": "set_rule_source_exact_match"}, "ipv4", "100",
+         "access-list rule source must be one of: any, host, inverse-mask, network"),
+        ({"op": "set_rule_action", "value": "accept"}, "ipv4", "100", "action must be one of: permit, deny"),
         ({"op": "set_rule_description", "value": "x" * 256}, "ipv4", "100",
-         "description must be one line of at most 255 characters"),
+         "description must be one line of at most 255 bytes"),
     ],
 )
 def test_bad_value_is_400(client, operation, list_type, name, detail):
@@ -355,6 +356,32 @@ def test_ipv6_reorder_keeps_exact_match_and_a_network_beside_any(client):
     ]]
 
 
+def test_reorder_leaves_a_rule_that_keeps_its_number_alone(monkeypatch, commit):
+    rules = {
+        "5": {"action": "permit", "source": {"host": "192.0.2.5"}},
+        "10": {"action": "permit", "source": {"host": "192.0.2.10"}},
+        "20": {"action": "deny", "source": {"any": {}}},
+    }
+    tree = {"policy": {"access-list": {"100": {"rule": rules}}}}
+    test_client, executed = access_list_client(monkeypatch, commit, full_config=tree)
+
+    resp = _reorder(test_client, [5, 20, 10])
+
+    assert resp.status_code == 200, resp.text
+    r10 = BASE + ["rule", "10"]
+    r20 = BASE + ["rule", "20"]
+    assert executed == [[
+        ("delete", r20),
+        ("delete", r10),
+        ("set", r10),
+        ("set", r10 + ["action", "deny"]),
+        ("set", r10 + ["source", "any"]),
+        ("set", r20),
+        ("set", r20 + ["action", "permit"]),
+        ("set", r20 + ["source", "host", "192.0.2.10"]),
+    ]]
+
+
 def test_reorder_same_order_commits_nothing(client):
     test_client, executed = client
     resp = _reorder(test_client, [10, 20])
@@ -368,7 +395,7 @@ def test_reorder_rejects_a_partial_list(client, numbers):
     test_client, executed = client
     resp = _reorder(test_client, numbers)
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "rule_numbers must list every rule of the list"
+    assert resp.json()["detail"] == "The new order must list every configured rule number exactly once"
     assert executed == []
 
 
@@ -393,14 +420,6 @@ def test_reorder_failed_commit_reports_the_error(client, commit):
     commit.update(status=400, error="Commit failed")
     resp = _reorder(test_client, [20, 10])
     assert resp.json() == {"success": False, "data": None, "error": "Commit failed"}
-
-
-def test_not_in_the_generic_operations_vocabulary():
-    # Its ops take list_type, name and rule from the body, so the introspected
-    # signature would misreport them (same as prefix-list).
-    from routers.operations.operations import _BUILDER_REGISTRY
-
-    assert "access-list" not in _BUILDER_REGISTRY
 
 
 # ---------------------------------------------------------------- passthrough

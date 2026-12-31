@@ -17,33 +17,79 @@
  * delete_pki are global ops sent without one.
  */
 
+import { saveIssue, type SaveIssue } from "../save-issue";
+import { quoteIn } from "../validators/config-value";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { isFqdn, isIPAddressOrLinkLocal } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { inRange, type NumberRange } from "../validators/number-range";
+import { utf8Length } from "../validators/utf8-length";
+import { isIPv6Host, isWebUrl } from "../validators/web-url";
+import { isTagName } from "../validators/tag-name";
 import type {
   BatchOperation,
   PKICA,
   PKICertificate,
   PKICertificateACME,
+  PKIConfigResponse,
   PKIDH,
   PKIKeyPair,
   PKIOpenSSH,
   PKIOpenVPNSharedSecret,
   PKIX509Defaults,
 } from "./pki";
+import { flag, isSecretMask, leaf, multi, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, textList } from "../save-ops";
 
-export const MASKED_SECRET = "***";
+/** Labels a problem text names a free-text field by; keys of the `pki` `shared` namespace. */
+export type PkiTextField = "state" | "locality" | "organization" | "version";
 
-/** Lab tag syntax for every `pki <kind> <name>` node (same on 1.4 and 1.5). */
-export const PKI_NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
+/** Every problem a PKI save check reports; a key of the `pki` `problem` namespace. */
+type PkiProblemKey =
+  | DescriptionProblemKey
+  | "nameRequired"
+  | "nameInvalid"
+  | "nameExists"
+  | "textQuote"
+  | "passphraseRequired"
+  | "commonNameRequired"
+  | "commonNameTooLong"
+  | "daysRange"
+  | "caRequired"
+  | "sanInvalid"
+  | "domainRequired"
+  | "domainInvalid"
+  | "emailRequired"
+  | "emailInvalid"
+  | "listenAddressInvalid"
+  | "listenAddressIpv4Only"
+  | "urlInvalid"
+  | "publicTypeRequired"
+  | SecretMaskProblem;
 
-/** Add-dialog name check; a key in the `shared` namespace of `pki` and `pkiCerts`. */
-export function nameProblem(
-  name: string,
-  existingNames: readonly string[],
-): "nameRequired" | "nameInvalid" | "nameExists" | null {
+/** Labels a refused mask names its field by; keys of the `pki` namespace. */
+export type PkiValueField =
+  | "shared.certificatePem"
+  | "shared.privateKeyPem"
+  | "shared.publicKeyPem"
+  | "shared.publicKey"
+  | "shared.key"
+  | "dh.parametersPem";
+
+export type PkiIssue = SaveIssue<PkiProblemKey>;
+
+/** Add-dialog name check: the tag syntax of `ca`, `certificate` and `dh`, which the backend asks of every kind. */
+export function nameProblem(name: string, existingNames: readonly string[]): PkiIssue | null {
   const value = name.trim();
-  if (!value) return "nameRequired";
-  if (!PKI_NAME_PATTERN.test(value)) return "nameInvalid";
-  if (existingNames.includes(value)) return "nameExists";
+  if (!value) return saveIssue("nameRequired");
+  if (!isTagName(value)) return saveIssue("nameInvalid");
+  if (existingNames.includes(value)) return saveIssue("nameExists", { name: value });
   return null;
+}
+
+/** A free-text leaf the labs check for nothing but the quote no config value takes. */
+function textProblem(field: PkiTextField, value: string): PkiIssue | null {
+  const quote = quoteIn(value);
+  return quote ? saveIssue("textQuote", { field, character: quote }) : null;
 }
 
 /** A value the edit form does not show (empty = keep, or remove the stored one). */
@@ -58,17 +104,13 @@ export function typed(text: string): StoredValue {
   return { text, remove: false };
 }
 
-function textLeaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = after.trim();
-  const stored = before ?? "";
-  if (value && value !== stored) ops.push({ op: setOp, value });
-  else if (!value && stored) ops.push({ op: deleteOp });
+/** The first typed value that is only the mask: the save would skip it. The fields load blank, so none shows one. */
+function storedValuesProblem(values: Partial<Record<PkiValueField, StoredValue>>): PkiIssue | null {
+  for (const [field, value] of Object.entries(values)) {
+    const mask = value.remove ? null : secretMaskProblem(null, value.text);
+    if (mask) return saveIssue(mask, { field });
+  }
+  return null;
 }
 
 function storedLeaf(
@@ -82,39 +124,7 @@ function storedLeaf(
     ops.push({ op: deleteOp });
     return;
   }
-  const value = after.text.trim();
-  if (value && value !== MASKED_SECRET) ops.push({ op: setOp, value });
-}
-
-function flagLeaf(ops: BatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (after && !before) ops.push({ op: setOp });
-  else if (!after && before) ops.push({ op: deleteOp });
-}
-
-/** Trimmed, de-duplicated, blank-free list (the order the user typed). */
-export function normalizeList(values: string[]): string[] {
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
-}
-
-function multiLeaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  before: string[],
-  after: string[],
-): void {
-  const next = normalizeList(after);
-  if (next.length === 0) {
-    if (before.length > 0) ops.push({ op: deleteAllOp });
-    return;
-  }
-  for (const value of before) {
-    if (!next.includes(value)) ops.push({ op: deleteOp, value });
-  }
-  for (const value of next) {
-    if (!before.includes(value)) ops.push({ op: setOp, value });
-  }
+  requiredSecretLeaf(ops, setOp, after.text.trim());
 }
 
 // ============================================================================
@@ -142,17 +152,22 @@ const EMPTY_CA: PKICA = {
 export function caUpdateOps(current: PKICA, form: CAForm): BatchOperation[] {
   const ops: BatchOperation[] = [];
   storedLeaf(ops, "set_ca_certificate", "delete_ca_certificate", current.certificate, form.certificate);
-  textLeaf(ops, "set_ca_description", "delete_ca_description", current.description, form.description);
+  leaf(ops, "set_ca_description", "delete_ca_description", current.description, form.description);
   storedLeaf(ops, "set_ca_private_key", "delete_ca_private_key", current.private_key, form.privateKey);
-  flagLeaf(
-    ops, "set_ca_private_password_protected", "delete_ca_private_password_protected",
-    current.password_protected, form.passwordProtected,
-  );
+  flag(ops, "set_ca_private_password_protected", "delete_ca_private_password_protected",
+    current.password_protected, form.passwordProtected);
   const storedCrl = current.crl ?? [];
-  multiLeaf(ops, "set_ca_crl", "delete_ca_crl", "delete_ca_crl_all", storedCrl, crlValues(storedCrl, form.crl));
-  flagLeaf(ops, "set_ca_revoke", "delete_ca_revoke", current.revoke, form.revoke);
-  flagLeaf(ops, "set_ca_system_install", "delete_ca_system_install", current.system_install, form.systemInstall);
+  multi(ops, "set_ca_crl", "delete_ca_crl", storedCrl, crlValues(storedCrl, form.crl), { clearOp: "delete_ca_crl_all" });
+  flag(ops, "set_ca_revoke", "delete_ca_revoke", current.revoke, form.revoke);
+  flag(ops, "set_ca_system_install", "delete_ca_system_install", current.system_install, form.systemInstall);
   return ops;
+}
+
+export function caProblem(form: CAForm): PkiIssue | null {
+  return (
+    storedValuesProblem({ "shared.certificatePem": form.certificate, "shared.privateKeyPem": form.privateKey }) ??
+    descriptionIssue(form.description.trim())
+  );
 }
 
 export function caCreateOps(form: CAForm): BatchOperation[] {
@@ -189,15 +204,13 @@ const EMPTY_ACME: PKICertificateACME = { domain_names: [] };
 export function certificateUpdateOps(current: PKICertificate, form: CertificateForm): BatchOperation[] {
   const ops: BatchOperation[] = [];
   storedLeaf(ops, "set_certificate_cert", "delete_certificate_cert", current.certificate, form.certificate);
-  textLeaf(ops, "set_certificate_description", "delete_certificate_description", current.description, form.description);
+  leaf(ops, "set_certificate_description", "delete_certificate_description", current.description, form.description);
   storedLeaf(
     ops, "set_certificate_private_key", "delete_certificate_private_key", current.private_key, form.privateKey,
   );
-  flagLeaf(
-    ops, "set_certificate_private_password_protected", "delete_certificate_private_password_protected",
-    current.password_protected, form.passwordProtected,
-  );
-  flagLeaf(ops, "set_certificate_revoke", "delete_certificate_revoke", current.revoke, form.revoke);
+  flag(ops, "set_certificate_private_password_protected", "delete_certificate_private_password_protected",
+    current.password_protected, form.passwordProtected);
+  flag(ops, "set_certificate_revoke", "delete_certificate_revoke", current.revoke, form.revoke);
 
   const acme = current.acme;
   if (!form.acme) {
@@ -206,20 +219,18 @@ export function certificateUpdateOps(current: PKICertificate, form: CertificateF
   }
   if (!acme) ops.push({ op: "set_certificate_acme" });
   const before = acme ?? EMPTY_ACME;
-  multiLeaf(
-    ops, "set_certificate_acme_domain_name", "delete_certificate_acme_domain_name",
-    "delete_certificate_acme_domain_name_all", before.domain_names ?? [], form.domainNames,
-  );
-  textLeaf(ops, "set_certificate_acme_email", "delete_certificate_acme_email", before.email, form.email);
-  textLeaf(
+  multi(ops, "set_certificate_acme_domain_name", "delete_certificate_acme_domain_name",
+    before.domain_names ?? [], form.domainNames, { clearOp: "delete_certificate_acme_domain_name_all" });
+  leaf(ops, "set_certificate_acme_email", "delete_certificate_acme_email", before.email, form.email);
+  leaf(
     ops, "set_certificate_acme_listen_address", "delete_certificate_acme_listen_address",
     before.listen_address, form.listenAddress,
   );
-  textLeaf(
+  leaf(
     ops, "set_certificate_acme_rsa_key_size", "delete_certificate_acme_rsa_key_size",
     before.rsa_key_size, form.rsaKeySize,
   );
-  textLeaf(ops, "set_certificate_acme_url", "delete_certificate_acme_url", before.url, form.url);
+  leaf(ops, "set_certificate_acme_url", "delete_certificate_acme_url", before.url, form.url);
   return ops;
 }
 
@@ -227,21 +238,100 @@ export function certificateCreateOps(form: CertificateForm): BatchOperation[] {
   return [{ op: "create_certificate" }, ...certificateUpdateOps(EMPTY_CERTIFICATE, form)];
 }
 
-/** Backend limits for the generate forms (routers/pki/pki.py MAX_DAYS, MAX_COMMON_NAME). */
-export const MAX_DAYS = 36500;
-export const MAX_COMMON_NAME = 64;
+// ============================================================================
+// Generated keys and certificates
+// ============================================================================
 
-/** CA and certificate generate check; a key in the `pkiCerts` namespace. */
-export function generateSubjectProblem(
-  commonName: string,
-  days: string,
-): "shared.commonNameRequired" | "shared.commonNameTooLong" | "ca.daysPositive" | "ca.daysTooMany" | null {
-  if (!commonName.trim()) return "shared.commonNameRequired";
-  // Code points, not UTF-16 units, so an emoji or CJK extension character counts once.
-  if ([...commonName.trim()].length > MAX_COMMON_NAME) return "shared.commonNameTooLong";
-  if (!/^\d+$/.test(days.trim()) || parseInt(days, 10) < 1) return "ca.daysPositive";
-  if (parseInt(days, 10) > MAX_DAYS) return "ca.daysTooMany";
+export type KeyType = "rsa" | "ec";
+
+/** Key sizes the generate routes take, per key type; the first is the default. */
+export const KEY_SIZES: Record<KeyType, readonly string[]> = {
+  rsa: ["2048", "3072", "4096"],
+  ec: ["256", "384", "521"],
+};
+
+export interface GenerateKeyForm {
+  keyType: KeyType;
+  keySize: string;
+  encryptKey: boolean;
+  passphrase: string;
+}
+
+export const NEW_KEY: GenerateKeyForm = {
+  keyType: "rsa",
+  keySize: KEY_SIZES.rsa[0],
+  encryptKey: false,
+  passphrase: "",
+};
+
+export function generateKeyProblem(form: GenerateKeyForm): PkiIssue | null {
+  return form.encryptKey && !form.passphrase ? saveIssue("passphraseRequired") : null;
+}
+
+/** The key part of a generate request. */
+export function generateKeyRequest(form: GenerateKeyForm) {
+  return {
+    key_type: form.keyType,
+    key_size: Number(form.keySize),
+    encrypt_key: form.encryptKey,
+    passphrase: form.encryptKey ? form.passphrase : undefined,
+  };
+}
+
+export interface GenerateSubjectForm extends X509DefaultsForm {
+  commonName: string;
+  days: string;
+}
+
+/** A new subject, seeded from the x509 defaults. */
+export function newSubject(defaults: PKIX509Defaults, days: string): GenerateSubjectForm {
+  return { ...x509DefaultsForm(defaults), commonName: "", days };
+}
+
+/** Backend limits for the generate forms (routers/pki/pki.py MAX_DAYS, MAX_COMMON_NAME in UTF-8 bytes). */
+export const DAYS_RANGE: NumberRange = { min: 1, max: 36500 };
+const MAX_COMMON_NAME = 64;
+
+/** CA and certificate generate check. */
+export function generateSubjectProblem(form: GenerateSubjectForm): PkiIssue | null {
+  const commonName = form.commonName.trim();
+  if (!commonName) return saveIssue("commonNameRequired");
+  if (utf8Length(commonName) > MAX_COMMON_NAME) return saveIssue("commonNameTooLong", { max: MAX_COMMON_NAME });
+  if (!form.days.trim() || !inRange(form.days, DAYS_RANGE)) return saveIssue("daysRange", { ...DAYS_RANGE });
   return null;
+}
+
+/** The subject part of a generate request. */
+export function generateSubjectRequest(form: GenerateSubjectForm) {
+  return {
+    country: form.country || undefined,
+    state: form.state.trim() || undefined,
+    locality: form.locality.trim() || undefined,
+    organization: form.organization.trim() || undefined,
+    common_name: form.commonName.trim(),
+    days: Number(form.days),
+  };
+}
+
+// The DNS hostname the generate route takes as a SAN (routers/pki/pki.py `_san_entries`).
+const DNS_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+const DNS_NAME = new RegExp(`^(?:\\*\\.)?${DNS_LABEL}(?:\\.${DNS_LABEL})*$`);
+const MAX_DNS_NAME = 253;
+
+/** The save check of the CA that signs a generated certificate. */
+export function signingCAProblem(name: string): PkiIssue | null {
+  return name ? null : saveIssue("caRequired");
+}
+
+/** The first SAN that is neither an IP address nor a DNS hostname. An all-digit last label is a mistyped address. */
+export function sanProblem(names: readonly string[]): PkiIssue | null {
+  const bad = names.find(
+    (name) =>
+      !isIPv4Address(name) &&
+      !isIPv6Host(name) &&
+      (name.length > MAX_DNS_NAME || !DNS_NAME.test(name) || /(?:^|\.)\d+$/.test(name)),
+  );
+  return bad === undefined ? null : saveIssue("sanInvalid", { value: bad });
 }
 
 /**
@@ -260,18 +350,42 @@ export function acmeCreateForm(form: CertificateForm): CertificateForm {
   };
 }
 
-/** Save check for the certificate form; a key in the `pkiCerts` `cert` namespace. */
-export function certificateProblem(
-  form: CertificateForm,
-  listenAddressIpv6: boolean,
-): "listenAddressIpv4Only" | null {
-  if (form.acme && !listenAddressIpv6 && form.listenAddress.includes(":")) return "listenAddressIpv4Only";
+/** The labs' `email` regex. */
+const EMAIL = /^[^\s@]+@([^\s@.,]+\.)+[^\s@.,]{2,}$/;
+
+/** Save check for the certificate form. Both labs refuse an ACME request without a domain name and an email address. */
+export function certificateProblem(form: CertificateForm, listenAddressIpv6: boolean): PkiIssue | null {
+  const mask = storedValuesProblem({
+    "shared.certificatePem": form.certificate, "shared.privateKeyPem": form.privateKey,
+  });
+  if (mask) return mask;
+  const description = descriptionIssue(form.description.trim());
+  if (description) return description;
+  if (!form.acme) return null;
+
+  const domains = textList(form.domainNames);
+  if (domains.length === 0) return saveIssue("domainRequired");
+  const badDomain = domains.find((name) => !isFqdn(name));
+  if (badDomain !== undefined) return saveIssue("domainInvalid", { value: badDomain });
+
+  const email = form.email.trim();
+  if (!email) return saveIssue("emailRequired");
+  if (!EMAIL.test(email) || quoteIn(email)) return saveIssue("emailInvalid", { value: email });
+
+  const address = form.listenAddress.trim();
+  if (address && !isIPv4Address(address)) {
+    if (!isIPAddressOrLinkLocal(address)) return saveIssue("listenAddressInvalid", { value: address });
+    if (!listenAddressIpv6) return saveIssue("listenAddressIpv4Only");
+  }
+
+  const url = form.url.trim();
+  if (url && (!isWebUrl(url) || quoteIn(url))) return saveIssue("urlInvalid", { value: url });
   return null;
 }
 
 /** Split a comma- or newline-separated text box into list values. */
 export function splitList(text: string): string[] {
-  return normalizeList(text.split(/[,\n]/));
+  return textList(text.split(/[,\n]/));
 }
 
 // A whole armored block; the END label matches BEGIN (as the backend checks).
@@ -323,7 +437,7 @@ export function splitCrlList(text: string): string[] {
     }
     values.push(...trimmed.split(","));
   }
-  return normalizeList([...blocks, ...values]);
+  return textList([...blocks, ...values]);
 }
 
 /** A pasted CRL block whose body is already stored counts as that stored value. */
@@ -349,6 +463,10 @@ export function dhUpdateOps(current: PKIDH, form: DHForm): BatchOperation[] {
   return ops;
 }
 
+export function dhProblem(form: DHForm): PkiIssue | null {
+  return storedValuesProblem({ "dh.parametersPem": form.parameters });
+}
+
 export function dhCreateOps(form: DHForm): BatchOperation[] {
   return [{ op: "create_dh" }, ...dhUpdateOps({ name: "" }, form)];
 }
@@ -363,11 +481,13 @@ export function keyPairUpdateOps(current: PKIKeyPair, form: KeyPairForm): BatchO
   const ops: BatchOperation[] = [];
   storedLeaf(ops, "set_key_pair_private_key", "delete_key_pair_private_key", current.private_key, form.privateKey);
   storedLeaf(ops, "set_key_pair_public_key", "delete_key_pair_public_key", current.public_key, form.publicKey);
-  flagLeaf(
-    ops, "set_key_pair_private_password_protected", "delete_key_pair_private_password_protected",
-    current.password_protected, form.passwordProtected,
-  );
+  flag(ops, "set_key_pair_private_password_protected", "delete_key_pair_private_password_protected",
+    current.password_protected, form.passwordProtected);
   return ops;
+}
+
+export function keyPairProblem(form: KeyPairForm): PkiIssue | null {
+  return storedValuesProblem({ "shared.privateKeyPem": form.privateKey, "shared.publicKeyPem": form.publicKey });
 }
 
 export function keyPairCreateOps(form: KeyPairForm): BatchOperation[] {
@@ -385,28 +505,24 @@ export function openSSHUpdateOps(current: PKIOpenSSH, form: OpenSSHForm): BatchO
   const ops: BatchOperation[] = [];
   storedLeaf(ops, "set_openssh_private_key", "delete_openssh_private_key", current.private_key, form.privateKey);
   storedLeaf(ops, "set_openssh_public_key", "delete_openssh_public_key", current.public_key, form.publicKey);
-  textLeaf(ops, "set_openssh_public_type", "delete_openssh_public_type", current.public_type, form.publicType);
-  flagLeaf(
-    ops, "set_openssh_private_password_protected", "delete_openssh_private_password_protected",
-    current.password_protected, form.passwordProtected,
-  );
+  leaf(ops, "set_openssh_public_type", "delete_openssh_public_type", current.public_type, form.publicType);
+  flag(ops, "set_openssh_private_password_protected", "delete_openssh_private_password_protected",
+    current.password_protected, form.passwordProtected);
   return ops;
 }
 
 /** The form sets or keeps a public key. */
 function hasOpenSSHPublicKey(current: PKIOpenSSH | null, form: OpenSSHForm): boolean {
-  const typedKey = !!form.publicKey.text.trim() && form.publicKey.text.trim() !== MASKED_SECRET;
+  const typedKey = !!form.publicKey.text.trim() && !isSecretMask(form.publicKey.text);
   const keptKey = !!current?.public_key && !form.publicKey.remove;
   return typedKey || keptKey;
 }
 
-/**
- * OpenSSH save check: a public key that will be set or kept needs a type;
- * a key in the `pki` `openssh` namespace.
- */
-export function openSSHProblem(current: PKIOpenSSH | null, form: OpenSSHForm): "publicTypeRequired" | null {
-  if (hasOpenSSHPublicKey(current, form) && !form.publicType.trim()) return "publicTypeRequired";
-  return null;
+/** OpenSSH save check: a typed mask is no key, and a public key that will be set or kept needs a type. */
+export function openSSHProblem(current: PKIOpenSSH | null, form: OpenSSHForm): PkiIssue | null {
+  const mask = storedValuesProblem({ "shared.privateKeyPem": form.privateKey, "shared.publicKey": form.publicKey });
+  if (mask) return mask;
+  return hasOpenSSHPublicKey(current, form) && !form.publicType.trim() ? saveIssue("publicTypeRequired") : null;
 }
 
 /**
@@ -435,10 +551,14 @@ export interface OpenVPNSecretForm {
 export function openVPNSecretUpdateOps(current: PKIOpenVPNSharedSecret, form: OpenVPNSecretForm): BatchOperation[] {
   const ops: BatchOperation[] = [];
   storedLeaf(ops, "set_openvpn_shared_secret_key", "delete_openvpn_shared_secret_key", current.key, form.key);
-  textLeaf(
+  leaf(
     ops, "set_openvpn_shared_secret_version", "delete_openvpn_shared_secret_version", current.version, form.version,
   );
   return ops;
+}
+
+export function openVPNSecretProblem(form: OpenVPNSecretForm): PkiIssue | null {
+  return storedValuesProblem({ "shared.key": form.key }) ?? textProblem("version", form.version);
 }
 
 export function openVPNSecretCreateOps(form: OpenVPNSecretForm): BatchOperation[] {
@@ -456,6 +576,23 @@ export interface X509DefaultsForm {
   state: string;
 }
 
+export function x509DefaultsForm(current: PKIX509Defaults): X509DefaultsForm {
+  return {
+    country: current.country ?? "",
+    locality: current.locality ?? "",
+    organization: current.organization ?? "",
+    state: current.state ?? "",
+  };
+}
+
+export function x509DefaultsProblem(form: X509DefaultsForm): PkiIssue | null {
+  return (
+    textProblem("state", form.state) ??
+    textProblem("locality", form.locality) ??
+    textProblem("organization", form.organization)
+  );
+}
+
 /** `x509 default` exists when the parse returns its keys (an empty object means absent). */
 export function x509DefaultsPresent(current: PKIX509Defaults): boolean {
   return Object.keys(current).length > 0;
@@ -465,12 +602,12 @@ export function x509DefaultsUpdateOps(current: PKIX509Defaults, form: X509Defaul
   const cleared = !form.country.trim() && !form.locality.trim() && !form.organization.trim() && !form.state.trim();
   if (cleared) return x509DefaultsPresent(current) ? x509DefaultsClearOps() : [];
   const ops: BatchOperation[] = [];
-  textLeaf(ops, "set_x509_default_country", "delete_x509_default_country", current.country, form.country);
-  textLeaf(ops, "set_x509_default_locality", "delete_x509_default_locality", current.locality, form.locality);
-  textLeaf(
+  leaf(ops, "set_x509_default_country", "delete_x509_default_country", current.country, form.country);
+  leaf(ops, "set_x509_default_locality", "delete_x509_default_locality", current.locality, form.locality);
+  leaf(
     ops, "set_x509_default_organization", "delete_x509_default_organization", current.organization, form.organization,
   );
-  textLeaf(ops, "set_x509_default_state", "delete_x509_default_state", current.state, form.state);
+  leaf(ops, "set_x509_default_state", "delete_x509_default_state", current.state, form.state);
   return ops;
 }
 
@@ -480,4 +617,52 @@ export function x509DefaultsClearOps(): BatchOperation[] {
 
 export function deletePKIOps(): BatchOperation[] {
   return [{ op: "delete_pki" }];
+}
+
+// ============================================================================
+// Deletes and their page confirms
+// ============================================================================
+
+/** The kinds of PKI item, named as the backend's /reveal names them. */
+export type PKIItemKind = "ca" | "certificate" | "dh" | "key_pair" | "openssh" | "openvpn";
+
+const DELETE_OPS: Record<PKIItemKind, string> = {
+  ca: "delete_ca",
+  certificate: "delete_certificate",
+  dh: "delete_dh",
+  key_pair: "delete_key_pair",
+  openssh: "delete_openssh",
+  openvpn: "delete_openvpn_shared_secret",
+};
+
+export function deletePKIItemOps(kind: PKIItemKind): BatchOperation[] {
+  return [{ op: DELETE_OPS[kind] }];
+}
+
+/** Names of one kind already configured. */
+export function pkiItemNames(config: PKIConfigResponse, kind: PKIItemKind): string[] {
+  const items = {
+    ca: config.ca,
+    certificate: config.certificates,
+    dh: config.dh,
+    key_pair: config.key_pairs,
+    openssh: config.openssh,
+    openvpn: config.openvpn_shared_secrets,
+  }[kind];
+  return items.map((item) => item.name);
+}
+
+/** What a page confirm removes: one item, the x509 defaults, or the whole PKI tree. */
+export type PKIConfirmSubject = { kind: PKIItemKind; name: string } | { kind: "x509" } | { kind: "all" };
+
+/** Whether the loaded config still holds what the confirm would remove. */
+export function pkiConfirmSubjectPresent(config: PKIConfigResponse, subject: PKIConfirmSubject): boolean {
+  switch (subject.kind) {
+    case "all":
+      return config.configured;
+    case "x509":
+      return x509DefaultsPresent(config.x509_defaults);
+    default:
+      return pkiItemNames(config, subject.kind).includes(subject.name);
+  }
 }

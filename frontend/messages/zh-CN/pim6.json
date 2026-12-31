@@ -39,11 +39,7 @@
     "colMatch": "匹配",
     "prefixList6": "prefix-list6 {name}"
   },
-  "errors": {
-    "loadPrefixListsFailed": "加载 IPv6 前缀列表失败"
-  },
   "deleteModal": {
-    "removing": "正在移除...",
     "interface": {
       "title": "移除接口",
       "description": "确定要移除此 PIMv6 接口吗？这将移除该接口的所有 PIMv6 和 MLD 设置。",
@@ -82,7 +78,7 @@
     "queryInterval": "查询间隔（秒）",
     "lastMemberQueryCount": "最后成员查询次数",
     "joinGroups": "MLD 加入组",
-    "sourceAddresses": "源地址：",
+    "joinSources": "{group} 的源地址",
     "addSourcePlaceholder": "添加 IPv6 源地址",
     "groupPlaceholder": "例如 ff3e::1234",
     "lastMemberQueryIntervalReadOnly": "最后成员查询间隔：{value} 毫秒",
@@ -101,15 +97,6 @@
     "prefixListName": "prefix-list6"
   },
   "validation": {
-    "joinPruneRange": "Join/Prune 间隔必须是 {min} 到 {max} 之间的整数",
-    "keepAliveRange": "保活计时器必须是 {min} 到 {max} 之间的整数",
-    "registerSuppressRange": "注册抑制时间必须是 {min} 到 {max} 之间的整数",
-    "rpKeepAliveRange": "RP 保活计时器必须是 {min} 到 {max} 之间的整数",
-    "packetsRange": "数据包数必须是 {min} 到 {max} 之间的整数",
-    "drPriorityRange": "DR 优先级必须是 {min} 到 {max} 之间的整数",
-    "helloRange": "Hello 间隔必须是 {min} 到 {max} 之间的整数",
-    "mldIntervalRange": "MLD 查询间隔必须是 {min} 到 {max} 之间的整数",
-    "lastMemberQueryCountRange": "MLD 最后成员查询次数必须是 {min} 到 {max} 之间的整数",
     "mldVersionRange": "MLD 版本必须是 {min} 或 {max}",
     "selectInterface": "请选择接口",
     "interfaceExists": "该接口已配置 PIMv6",

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TableRow, TableCell } from "@/components/ui/table";
 import type { AccessListRule, AccessListType } from "@/lib/api/access-list";
 import { useTranslations } from "next-intl";
+import { actionMessageKey } from "@/lib/rule-list";
 import { endpointParts } from "./access-list-rule-form";
 
 interface AccessListRuleRowProps {
@@ -16,9 +17,9 @@ interface AccessListRuleRowProps {
   onEdit: (rule: AccessListRule) => void;
   onDelete: (rule: AccessListRule) => void;
   canWrite: boolean;
-  /** Drag is off while a save or reload runs. */
+  /** Drag is off while a search filters the table or a save or reload runs. */
   dragDisabled: boolean;
-  /** Edit and delete are off while a reorder is pending or a save runs. */
+  /** Edit and delete are off while a reorder is pending or a save or reload runs. */
   disabled: boolean;
 }
 
@@ -39,6 +40,7 @@ export function AccessListRuleRow({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: rule.rule_number,
     disabled: !canWrite || dragDisabled,
+    attributes: { roleDescription: tc("ruleDrag.roleDescription") },
   });
 
   const style = {
@@ -46,6 +48,7 @@ export function AccessListRuleRow({
     transition,
     opacity: isDragging ? 0.5 : 1,
   };
+  const actionKey = actionMessageKey(rule.action);
 
   const endpoint = (which: "source" | "destination") => {
     const parts = endpointParts(rule, which);
@@ -69,7 +72,7 @@ export function AccessListRuleRow({
             {...attributes}
             {...listeners}
             type="button"
-            aria-label={t("page.dragRule", { number: String(rule.rule_number) })}
+            aria-label={t("page.dragRule", { number: rule.rule_number })}
             disabled={dragDisabled}
             className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors disabled:cursor-not-allowed"
           >
@@ -88,7 +91,7 @@ export function AccessListRuleRow({
                 : "bg-red-500/10 text-red-500 border-red-500/20"
             }
           >
-            {rule.action === "permit" ? t("form.permit") : rule.action === "deny" ? t("form.deny") : rule.action}
+            {actionKey ? t(`form.${actionKey}`) : rule.action}
           </Badge>
         ) : (
           empty
@@ -100,7 +103,14 @@ export function AccessListRuleRow({
       <TableCell className="text-right">
         {canWrite && (
           <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-            <Button variant="ghost" size="sm" onClick={() => onEdit(rule)} className="h-8" disabled={disabled}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onEdit(rule)}
+              className="h-8"
+              aria-label={t("ruleModal.editTitle", { number: rule.rule_number })}
+              disabled={disabled}
+            >
               <Pencil className="h-4 w-4 mr-1" />
               {tc("edit")}
             </Button>
@@ -109,6 +119,7 @@ export function AccessListRuleRow({
               size="sm"
               onClick={() => onDelete(rule)}
               className="h-8 text-destructive hover:text-destructive"
+              aria-label={t("page.deleteRule", { number: rule.rule_number })}
               disabled={disabled}
             >
               <Trash2 className="h-4 w-4 mr-1" />

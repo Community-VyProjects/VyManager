@@ -19,20 +19,20 @@ Give us a ⭐ star to support us❤️
 
 - [About VyManager](#-about-vymanager)
 - [Features](#-features)
-- [Screenshots](#-screenshots)
+- [Screenshots](#%EF%B8%8F-screenshots)
 - [Quick Start](#-quick-start)
 - [Prerequisites](#-prerequisites)
 - [Installation](#-installation)
   - [Automated Script (Linux)](#automated-script-linux)
   - [On-box (VyOS appliance)](#on-box-vyos-appliance)
   - [Docker Setup](#docker-setup)
-- [Configuration](#-configuration)
+- [Configuration](#%EF%B8%8F-configuration)
 - [Post‑Installation Setup Wizard](#-postinstallation-setup-wizard)
-- [Managing Your Deployment](#-managing-your-deployment)
-- [Managing Multiple VyOS Instances](#-managing-multiple-vyos-instances)
+- [Managing Your Deployment](#%EF%B8%8F-managing-your-deployment)
+- [Managing Multiple VyOS Instances](#%EF%B8%8F-managing-multiple-vyos-instances)
 - [Version‑Aware Architecture](#-versionaware-architecture)
 - [Tech Stack](#-tech-stack)
-- [Development / Manual Setup](#-development--manual-setup)
+- [Development / Manual Setup](#%E2%80%8D-development--manual-setup)
 - [Security Considerations](#-security-considerations)
 - [AI Integration with VyMCP](#-ai-integration-with-vymcp)
 - [Troubleshooting](#-troubleshooting)
@@ -57,7 +57,7 @@ VyManager is an open‑source, enterprise‑grade control plane for **VyOS** rou
 
 - **Centralised Management** – add, remove, and configure VyOS instances from one UI.
 - **Live Dashboards** – real‑time interface counters, system info, network graphs, and WireGuard peers via GraphQL.
-- **Role‑Based Access Control** – OWNER, ADMIN, VIEWER per site.
+- **Role‑Based Access Control** – ADMIN, OPERATOR, VIEWER per site or instance.
 - **Multi‑Version Support** – automatically adapts features based on the connected VyOS version.
 - **Docker‑First Deployment** – runs anywhere with Docker Compose.
 - **Light, Dark & Custom Themes** – choose what suits you.
@@ -127,8 +127,10 @@ Once these prerequisites are satisfied, proceed with your preferred installation
 Run the following command as **root** or a user with `sudo` privileges:
 
 ```bash
-wget https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install.sh && bash install.sh
+wget https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install.sh && sudo bash install.sh --defaults
 ```
+
+With `--defaults` the script uses its default ports and database user, generates the secrets, and takes `http://<host address>:3000` as the URL. It asks for the URL only when it cannot detect the host address. Leave the flag off to be asked for each value.
 
 The script will:
 - Check for Docker & Docker Compose, install them if missing.
@@ -146,8 +148,12 @@ Run VyManager on the router it manages. Save the script, read it, then run it as
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install-vyos.sh -o install-vyos.sh
 less install-vyos.sh
-vbash install-vyos.sh
+vbash install-vyos.sh --defaults
 ```
+
+With `--defaults` the script takes every value it detected or has a default for, prints the list of `set` commands, and asks yes or no before it commits. A value it cannot detect is still asked. Leave the flag off to be asked for each value.
+
+On a router with nothing set up yet, it also sets up the internet port and a home network: see [A router with nothing set up](https://docs.vyprojects.org/getting-started/install-vyos#a-router-with-nothing-set-up).
 
 Details (prompts, dest NAT, WAN warning): [On-box VyOS install](https://docs.vyprojects.org/getting-started/install-vyos).
 
@@ -265,8 +271,8 @@ Create a `.env` file in the same directory. **You must change the following valu
 
 | Variable | Description | Generate with |
 |----------|-------------|---------------|
-| `POSTGRES_PASSWORD` | Database password (must match in `DATABASE_URL`) | `openssl rand -hex 32` |
-| `BETTER_AUTH_SECRET` | Session token secret (must be the **same** in both places in the file) | `openssl rand -base64 32` |
+| `DATABASE_URL` | Holds the database password: use the same one in place of `CHANGE_ME_POSTGRES_PASSWORD` in `docker-compose.yml` | `openssl rand -hex 32` |
+| `BETTER_AUTH_SECRET` | Session token secret (the backend and the frontend read the same value) | `openssl rand -base64 32` |
 | `SSH_ENCRYPTION_KEY` | Encryption key for SSH private keys at rest | `openssl rand -hex 32` |
 | `BETTER_AUTH_URL` / `NEXT_PUBLIC_APP_URL` | The URL users will use to access VyManager | e.g., `http://192.168.1.50:3000` |
 | `TRUSTED_ORIGINS` | Comma‑separated list of all allowed origins | e.g., `http://192.168.1.50:3000,http://localhost:3000` |
@@ -324,7 +330,7 @@ If your VyOS routers use certificates signed by a private CA, you can add your C
    ```
 
 > [!NOTE]  
-> All `.crt` files in that directory will be automatically imported on startup.
+> All `.crt` files in that directory will be automatically imported on startup. The backend runs as uid 1000, so the directory and the files must be readable by it (`chmod 755 certs && chmod 644 certs/*.crt`).
 
 ---
 
@@ -481,7 +487,7 @@ npm install
 npm run dev
 
 # Type check
-npm run type-check
+npx tsc --noEmit
 
 # Lint
 npm run lint

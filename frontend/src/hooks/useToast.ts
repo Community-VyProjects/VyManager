@@ -4,7 +4,8 @@ interface Toast {
   id: string;
   title: string;
   description?: string;
-  variant?: 'default' | 'destructive' | 'success';
+  // 'staged': a save that is a pending change, not on the router until it is committed.
+  variant?: 'default' | 'destructive' | 'success' | 'staged';
 }
 
 interface ToastStore {
@@ -42,6 +43,13 @@ export const useToast = () => {
     },
     error: (title: string, description?: string) => {
       addToast({ title, description, variant: 'destructive' });
+    },
+    /**
+     * For a page's save through the router's config: the save is staged, so the toast says
+     * what was saved and that it is pending (the Toaster adds that line), never "done".
+     */
+    staged: (title: string, description?: string) => {
+      addToast({ title, description, variant: 'staged' });
     },
     info: (title: string, description?: string) => {
       addToast({ title, description, variant: 'default' });

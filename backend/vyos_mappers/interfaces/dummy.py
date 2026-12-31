@@ -3,43 +3,71 @@ Dummy Interface Command Mapper
 
 Handles dummy (virtual) interface commands.
 Dummy interfaces do not support physical properties like speed/duplex.
-Provides both command path generation (for writes) and config parsing (for reads).
+Command paths live here; the config walk is ``dummy_config_parse``.
 """
 
-from typing import FrozenSet, List, Dict, Any
-from ..base import BaseFeatureMapper
+from typing import Any, Dict, List, Tuple
+
+from vyos_builders.value_checks import interface_name
+
+from ..base import VersionedNodeMapper
+
+# The lab tag regex for `interfaces dummy <name>` (same on 1.4 and 1.5).
+DUMMY_NAME_PATTERN = r"dum[0-9]+"
+
+# Numeric bounds from the lab validators (same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 68, "max": 16000},
+}
 
 
-class DummyInterfaceMapper(BaseFeatureMapper):
+class DummyInterfaceMapper(VersionedNodeMapper):
     """Dummy interface mapper with all dummy interface operations."""
+
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "mac": (
+            "get_mac",
+            "get_mac_path",
+        ),
+        "netns": (
+            "get_netns",
+            "get_netns_path",
+        ),
+    }
+    _NODE_LABEL = "dummy {node}"
 
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_type = "dummy"
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
-        """1.5-only dummy leaves this device has.
+    def source_validation_values(self) -> List[str]:
+        """Lab ``allowed:`` values of ``ip source-validation`` (same on 1.4 and 1.5)."""
+        return ["strict", "loose", "disable"]
 
-        MAC and netns live on the 1.5 subclass as path methods. Capabilities
-        and builders read this set instead of the version string.
-        """
-        nodes = []
-        if callable(getattr(self, "get_mac", None)):
-            nodes.append("mac")
-        if callable(getattr(self, "get_netns", None)):
-            nodes.append("netns")
-        return frozenset(nodes)
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
-            raise ValueError(f"dummy {node} is not supported on this device")
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
 
     # ========================================================================
     # Internal helpers
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
+
+    # ========================================================================
+    # Config Parsing (for READ operations)
+    # ========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .dummy_config_parse import parse_config as parse_dummy_config
+
+        return parse_dummy_config(self, full_config)
 
     # ========================================================================
     # Command Path Methods (for WRITE operations)
@@ -56,9 +84,6 @@ class DummyInterfaceMapper(BaseFeatureMapper):
 
     def get_address(self, interface: str, address: str) -> List[str]:
         return self._base(interface) + ["address", address]
-
-    def get_address_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["address"]
 
     def get_mtu(self, interface: str, mtu: str) -> List[str]:
         return self._base(interface) + ["mtu", mtu]
@@ -99,107 +124,24 @@ class DummyInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["ipv6", "address", "no-default-link-local"]
 
     # --- Mirror ---
+    def get_mirror_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror"]
+
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", destination]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", destination)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]
 
     def get_mirror_egress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", destination]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", destination)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
 
     # --- Redirect ---
     def get_redirect(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["redirect", destination]
+        return self._base(interface) + ["redirect", interface_name("redirect", destination)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]
-
-    # ========================================================================
-    # Config Parsing Methods (for READ operations)
-    # ========================================================================
-
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single dummy interface configuration from VyOS."""
-        addresses = []
-        if "address" in config:
-            addr = config["address"]
-            if isinstance(addr, list):
-                addresses = addr
-            elif isinstance(addr, str):
-                addresses = [addr]
-
-        ip_config = config.get("ip", {}) or {}
-        ipv6_config = config.get("ipv6", {}) or {}
-        ipv6_addr_config = ipv6_config.get("address", {}) or {}
-        mirror_config = config.get("mirror", {}) or {}
-
-        # IPv6 EUI-64 prefixes
-        eui64 = ipv6_addr_config.get("eui64")
-        if isinstance(eui64, str):
-            eui64 = [eui64]
-        elif not isinstance(eui64, list):
-            eui64 = []
-
-        result = {
-            "name": name,
-            "type": self.interface_type,
-            "addresses": addresses,
-            "description": config.get("description"),
-            "vrf": config.get("vrf"),
-            "mtu": config.get("mtu"),
-            "disable": "disable" in config or None,
-            # IP settings
-            "ip_disable_forwarding": "disable-forwarding" in ip_config,
-            "ip_source_validation": ip_config.get("source-validation"),
-            # IPv6 settings
-            "ipv6_disable_forwarding": "disable-forwarding" in ipv6_config,
-            "ipv6_address_eui64": eui64,
-            "ipv6_address_no_default_link_local": "no-default-link-local" in ipv6_addr_config,
-            # Mirror
-            "mirror_ingress": mirror_config.get("ingress"),
-            "mirror_egress": mirror_config.get("egress"),
-            # Redirect
-            "redirect": config.get("redirect"),
-            # VyOS 1.5+ only
-            "mac": config.get("mac"),
-            "netns": config.get("netns"),
-        }
-
-        # Normalize disable: None if False to keep response clean
-        if result["disable"] is False:
-            result["disable"] = None
-        if not result["ip_disable_forwarding"]:
-            result["ip_disable_forwarding"] = None
-        if not result["ipv6_disable_forwarding"]:
-            result["ipv6_disable_forwarding"] = None
-        if not result["ipv6_address_no_default_link_local"]:
-            result["ipv6_address_no_default_link_local"] = None
-
-        return result
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all dummy interfaces."""
-        interfaces = []
-        by_vrf: Dict[str, int] = {}
-
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-
-            interface = self.parse_single_interface(iface_name, iface_config)
-            interfaces.append(interface)
-
-            if interface.get("vrf"):
-                vrf = interface["vrf"]
-                by_vrf[vrf] = by_vrf.get(vrf, 0) + 1
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-            "by_type": {self.interface_type: len(interfaces)},
-            "by_vrf": by_vrf,
-        }

@@ -19,7 +19,9 @@ from rbac_permissions import FeatureGroup, PermissionLevel
 
 from interface_show import (
     InterfaceName,
+    _interfaces_from_config,
     _interfaces_from_kernel,
+    ethernet_without_address,
     parse_interface_counters,
     parse_show_ethernet_names,
 )
@@ -34,8 +36,6 @@ ROUTER_NAMES = {
     "logger",
     "router",
     "dashboard_session_closed",
-    "SystemMemory",
-    "DiskPartition",
     "get_hardware_sensors",
     "firewall_statistics_access",
     "get_firewall_statistics",
@@ -43,7 +43,6 @@ ROUTER_NAMES = {
     "_fetch_graphql_hardware",
     "get_interface_counters",
     "AllInterfacesResponse",
-    "_interfaces_from_config",
     "get_all_interfaces",
     "AvailableEthernetInterfacesResponse",
     "get_available_ethernet_interfaces",
@@ -81,11 +80,13 @@ def test_show_router_owns_only_endpoints():
     assert _top_level("routers/show.py") == ROUTER_NAMES
     show_src = _top_level("interface_show.py")
     assert "_interfaces_from_kernel" in show_src
+    assert {"_interfaces_from_config", "ethernet_without_address"} <= show_src
     assert "_kernel_iface_type" in show_src
     assert "_KERNEL_KIND_TO_TYPE" in show_src
     assert "DeviceDataBroadcaster" in _top_level("dashboard_broadcaster.py")
     assert "_gql_result" not in _top_level("dashboard_broadcaster.py")
-    assert "_gql_result" in _top_level("wireguard_status.py")
+    assert "_gql_result" not in _top_level("wireguard_status.py")
+    assert {"gql_result", "gql_text", "show_field", "op_field"} <= _top_level("gql_show.py")
 
 
 def test_pump_and_parsers_do_not_import_the_show_router():
@@ -116,6 +117,44 @@ def test_interface_counter_text_parser_reads_the_show_table():
 def test_ethernet_show_text_keeps_only_physical_names():
     output = "eth0\neth1\nvlan10\neth2.10\n"
     assert parse_show_ethernet_names(output) == ["eth0", "eth1"]
+
+
+def test_config_list_names_every_interface_and_vlan_level():
+    interfaces = {
+        "ethernet": {
+            "eth1": None,
+            "eth0": {
+                "description": "wan",
+                "vif": {"10": {"description": "users"}, "11": None},
+                "vif-s": {"100": {"description": "", "vif-c": {"7": {"description": "isp"}, "8": "x"}}},
+            },
+        },
+        "bonding": {"bond0": {"vif": {"5": {}}}},
+        "loopback": None,
+    }
+    assert [(found.name, found.type, found.description) for found in _interfaces_from_config(interfaces)] == [
+        ("bond0", "bonding", None), ("bond0.5", "vif", None), ("eth0", "ethernet", "wan"),
+        ("eth0.10", "vif", "users"), ("eth0.100", "vif-s", None), ("eth0.100.7", "vif-c", "isp"),
+        ("eth0.100.8", "vif-c", None), ("eth0.11", "vif", None), ("eth1", "ethernet", None),
+    ]
+    for odd in (None, {}, "x", []):
+        assert _interfaces_from_config(odd) == []
+    # 1.5 holds VPP interfaces one level down; the list names them, not their sub-types.
+    vpp = {"vpp": {"bonding": {"vppbond0": {"description": "lag", "vif": {"10": {}}}}, "gre": {"vppgre0": {}}}}
+    assert [(found.name, found.type, found.description) for found in _interfaces_from_config(vpp)] == [
+        ("vppbond0", "vpp", "lag"), ("vppbond0.10", "vif", None), ("vppgre0", "vpp", None),
+    ]
+
+
+def test_a_port_is_free_until_it_has_an_address_of_its_own():
+    interfaces = {"ethernet": {
+        "eth0": {"address": ["192.0.2.1/24"]},
+        "eth1": {"description": "spare", "vif": {"10": {"address": "198.51.100.1/24"}}},
+        "eth2": None,
+    }}
+    assert ethernet_without_address(["eth3", "eth2", "eth1", "eth0"], interfaces) == ["eth1", "eth2", "eth3"]
+    for odd in (None, {}, "x", {"ethernet": None}, {"ethernet": "x"}):
+        assert ethernet_without_address(["eth1", "eth0"], odd) == ["eth0", "eth1"]
 
 
 def test_kernel_show_drops_pim_registers_and_keeps_config():
@@ -149,6 +188,17 @@ def test_wireguard_summary_text_records_handshake_seconds():
     assert peers[pubkey]["endpoint"] == "192.0.2.1:51820"
     assert peers[pubkey]["latest_handshake_seconds"] == 90
     assert _parse_wg_handshake("(none)") is None
+
+
+def test_wireguard_handshake_keeps_days_and_reads_now():
+    # wg words the age; the rolling release prints a Python timedelta.
+    assert _parse_wg_handshake("1 day, 30 seconds ago") == 86430
+    assert _parse_wg_handshake("1 year, 2 days ago") == 31708800
+    assert _parse_wg_handshake("2 days, 3:04:05") == 183845
+    assert _parse_wg_handshake("Now") == 0
+    # The router's clock stepped back: neither release prints an age.
+    assert _parse_wg_handshake("-1 day, 23:59:58") is None
+    assert _parse_wg_handshake("(System clock wound backward; connection problems may ensue.)") is None
 
 
 def test_show_read_routes_check_a_permission():

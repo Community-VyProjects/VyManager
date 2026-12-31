@@ -5,12 +5,13 @@ import type {
   NAT66RuleMatch,
   NAT66SourceRule,
 } from "./nat66";
+import { isPortProtocol } from "../validators/port-protocol";
+import { isPortMulti, isPortOrRange } from "../validators/port-multi";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { changedValue, flag, leaf, text } from "../save-ops";
+import type { SaveIssue } from "../save-issue";
 
 export type NAT66RuleType = "source" | "destination";
-export type NAT66Side = "source" | "destination";
-
-/** Protocols whose rules can match or translate a port (nft needs a transport match). */
-export const PORT_PROTOCOLS: readonly string[] = ["tcp", "udp", "tcp_udp"];
 
 /** Group matches of which 1.5 verify allows one per side. */
 const EXCLUSIVE_GROUPS: readonly (keyof NAT66RuleGroup)[] = ["address_group", "domain_group", "network_group"];
@@ -39,54 +40,27 @@ export interface NAT66RuleFields {
   log: boolean;
 }
 
-export type NAT66RuleProblem = "translationRequired" | "oneAddressGroup";
-
-/** Text leaf as both the save check and the emit read it. */
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
+/** A description problem carries the values its text names; every other problem is its bare key. */
+export type NAT66RuleProblem =
+  | "translationRequired"
+  | "oneAddressGroup"
+  | SaveIssue<DescriptionProblemKey>
+  | "portListInvalid"
+  | "portInvalid";
 
 /** Client key of a CLI group type: ``address-group`` -> ``address_group``. */
 export function groupKey(groupType: string): keyof NAT66RuleGroup {
   return groupType.replace(/-/g, "_") as keyof NAT66RuleGroup;
 }
 
-function portsApply(protocol: string): boolean {
-  return PORT_PROTOCOLS.includes(text(protocol));
-}
-
 /** Port values the emit sends: blank when the protocol has no ports. */
 function effectivePort(fields: NAT66RuleFields, value: string): string {
-  return portsApply(fields.protocol) ? text(value) : "";
+  return isPortProtocol(fields.protocol) ? text(value) : "";
 }
 
 function effectiveGroup(fields: NAT66RuleFields, key: keyof NAT66RuleGroup, value: string | null | undefined): string {
-  if (key === "port_group" && !portsApply(fields.protocol)) return "";
+  if (key === "port_group" && !isPortProtocol(fields.protocol)) return "";
   return text(value);
-}
-
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(
-  ops: NAT66BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = text(after);
-  if (value === text(before)) return;
-  ops.push(value ? { op: setOp, value } : { op: deleteOp });
-}
-
-function flag(
-  ops: NAT66BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: boolean,
-  after: boolean,
-): void {
-  if (after && !before) ops.push({ op: setOp });
-  else if (!after && before) ops.push({ op: deleteOp });
 }
 
 /** Blank side fields: no group match is touched until the user picks one. */
@@ -109,9 +83,14 @@ export function sideFields(
 /**
  * A rule the lab commit would reject: both rule types need a translation
  * address unless they are exclude rules (1.4 and 1.5), and 1.5 allows one
- * address, domain or network group per side.
+ * address, domain or network group per side. A description is checked by `descriptionIssue`,
+ * a match port is a `port-multi` list and the translation port a port or range;
+ * only values the save adds or changes are checked.
  */
-export function nat66RuleProblem(fields: NAT66RuleFields): NAT66RuleProblem | null {
+export function nat66RuleProblem(
+  fields: NAT66RuleFields,
+  current: NAT66SourceRule | NAT66DestinationRule | null = null,
+): NAT66RuleProblem | null {
   if (!fields.exclude && !text(fields.translationAddress)) {
     return "translationRequired";
   }
@@ -119,13 +98,22 @@ export function nat66RuleProblem(fields: NAT66RuleFields): NAT66RuleProblem | nu
     const exclusive = EXCLUSIVE_GROUPS.filter((key) => effectiveGroup(fields, key, side.groups[key]));
     if (exclusive.length > 1) return "oneAddressGroup";
   }
+  const description = changedValue(current?.description, fields.description);
+  const described = description === null ? null : descriptionIssue(description);
+  if (described) return described;
+  for (const side of ["source", "destination"] as const) {
+    const port = changedValue(current?.[side]?.port, effectivePort(fields, fields[side].port));
+    if (port !== null && !isPortMulti(port)) return "portListInvalid";
+  }
+  const translationPort = changedValue(current?.translation?.port, effectivePort(fields, fields.translationPort));
+  if (translationPort !== null && !isPortOrRange(translationPort)) return "portInvalid";
   return null;
 }
 
 function sideOps(
   ops: NAT66BatchOperation[],
   ruleType: NAT66RuleType,
-  side: NAT66Side,
+  side: NAT66RuleType,
   before: NAT66RuleMatch | null | undefined,
   fields: NAT66RuleFields,
   groupTypes: readonly string[],
@@ -141,12 +129,7 @@ function sideOps(
     if (raw === undefined) continue; // never loaded or picked in the dialog: leave it as it is
     const was = text(before?.group?.[key]);
     const now = effectiveGroup(fields, key, raw);
-    if (now === was) continue;
-    ops.push(
-      now
-        ? { op: `set_${prefix}_group`, value: `${type}:${now}` }
-        : { op: `delete_${prefix}_group`, value: type },
-    );
+    leaf(ops, `set_${prefix}_group`, `delete_${prefix}_group`, was, now, type, ":");
   }
 }
 

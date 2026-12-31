@@ -8,6 +8,8 @@ export interface IsisFeatureFlags {
   interface_fast_reroute: IsisFeatureLeaf;
   srv6: IsisFeatureLeaf;
   te_export: IsisFeatureLeaf;
+  ldp_sync: IsisFeatureLeaf;
+  attached_bit: IsisFeatureLeaf;
 }
 
 /** Interface LFA, remote LFA and TI-LFA (``interface <if> fast-reroute``). */
@@ -24,12 +26,12 @@ export function isisTeExportSupported(features: IsisFeatureFlags | undefined): b
   return features?.te_export?.supported === true;
 }
 
-/** Range used before capabilities load: the one both releases accept. */
-const LSP_REFRESH_FALLBACK = { min: 2, max: 65235 };
+/** Router-level ``ldp-sync``; FRR refuses it below a VRF. */
+export function isisLdpSyncSupported(features: IsisFeatureFlags | undefined): boolean {
+  return features?.ldp_sync?.supported === true;
+}
 
-/** lsp-refresh-interval range from capabilities (1.4: 1-65235, 1.5: 2-65235). */
-export function isisLspRefreshRange(
-  caps: { lsp_refresh_interval?: { min: number; max: number } } | null | undefined,
-): { min: number; max: number } {
-  return caps?.lsp_refresh_interval ?? LSP_REFRESH_FALLBACK;
+/** ``set-attached-bit``; the commit fails on VyOS 1.4 and 1.5. */
+export function isisAttachedBitSupported(features: IsisFeatureFlags | undefined): boolean {
+  return features?.attached_bit?.supported === true;
 }

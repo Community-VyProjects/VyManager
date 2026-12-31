@@ -14,11 +14,11 @@ import { proxyToBackend } from "@/lib/backend-proxy";
  */
 export async function proxyOauthConfig(
   request: NextRequest,
-  backendPath: string,
+  path: readonly string[],
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
 ): Promise<Response> {
   return proxyToBackend(request, {
-    path: backendPath,
+    path,
     method,
     body: "text",
     response: "passthrough",

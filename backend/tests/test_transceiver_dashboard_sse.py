@@ -23,6 +23,7 @@ from transceiver_status import (
     transceiver_gql_fields,
 )
 from dashboard_broadcaster import DeviceDataBroadcaster, _STREAM_INTERESTS
+from vyos_mappers.interfaces.catalog_versions import get_interface_catalog_mapper
 
 
 # ---------------------------------------------------------------------------
@@ -79,23 +80,29 @@ def test_missing_or_empty_config_yields_no_ports(config):
 # ---------------------------------------------------------------------------
 
 
+def _catalog(version="1.4"):
+    return get_interface_catalog_mapper(version)
+
+
 def test_gql_fields_query_only_the_named_physical_ports():
-    fields = transceiver_gql_fields(json.dumps("secret-key"), ["eth0", "eth1"])
+    fields = transceiver_gql_fields(json.dumps("secret-key"), ["eth0", "eth1"], _catalog())
     assert len(fields) == 2
     joined = " ".join(fields)
     assert '["interfaces", "ethernet", "eth0", "transceiver"]' in joined
     assert '["interfaces", "ethernet", "eth1", "transceiver"]' in joined
     # The API key is JSON-encoded exactly once by the caller.
     assert joined.count('"secret-key"') == 2
+    # A failed Show must be told apart from empty output.
+    assert all(field.endswith("{ success errors data { result } }") for field in fields)
 
 
 def test_gql_fields_are_capped_so_a_high_port_count_cannot_run_away():
     names = [f"eth{i}" for i in range(TRANSCEIVER_MAX_PORTS + 25)]
-    assert len(transceiver_gql_fields(json.dumps("k"), names)) == TRANSCEIVER_MAX_PORTS
+    assert len(transceiver_gql_fields(json.dumps("k"), names, _catalog())) == TRANSCEIVER_MAX_PORTS
 
 
 def test_no_fields_for_an_empty_port_list():
-    assert transceiver_gql_fields(json.dumps("k"), []) == []
+    assert transceiver_gql_fields(json.dumps("k"), [], _catalog()) == []
 
 
 def test_fetch_timeout_scales_with_port_count():
@@ -123,7 +130,10 @@ Warning flags: Rx power low
 
 
 def _gql_for(ports):
-    return {transceiver_alias(name): {"data": {"result": text}} for name, text in ports.items()}
+    return {
+        transceiver_alias(name): {"success": True, "errors": None, "data": {"result": text}}
+        for name, text in ports.items()
+    }
 
 
 def test_payload_is_built_per_physical_port():
@@ -180,11 +190,23 @@ def test_sse_payload_marks_unsupported_eeprom_without_raw():
     assert "raw" not in failed
 
 
-def test_missing_or_non_string_alias_degrades_to_an_absent_port():
-    gql = {transceiver_alias("eth1"): {"data": {"result": {"unexpected": "shape"}}}}
-    payload = build_transceiver_status(gql, ["eth0", "eth1"])
-    assert [p["interface"] for p in payload["interfaces"]] == ["eth0", "eth1"]
-    assert all(p["transceiver"] is None for p in payload["interfaces"])
+def test_missing_failed_or_non_string_alias_is_a_read_error():
+    # A failed Show is not an empty cage: the card must say the read failed.
+    gql = {
+        transceiver_alias("eth1"): {"success": True, "data": {"result": {"unexpected": "shape"}}},
+        transceiver_alias("eth2"): {
+            "success": False,
+            "errors": ["ConfigSessionError('Invalid command')"],
+            "data": None,
+        },
+    }
+    payload = build_transceiver_status(gql, ["eth0", "eth1", "eth2"])
+    assert [p["interface"] for p in payload["interfaces"]] == ["eth0", "eth1", "eth2"]
+    for port in payload["interfaces"]:
+        assert port["transceiver"] is None
+        assert port["present"] is False
+        assert port["read_error"] is True
+        assert port["unsupported"] is False
 
 
 # ---------------------------------------------------------------------------

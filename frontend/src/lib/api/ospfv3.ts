@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   ospfv3AreaOps,
   ospfv3DefaultInformationOps,
@@ -11,6 +11,7 @@ import {
   ospfv3RedistributeOps,
   type Ospfv3ParametersDraft,
 } from "./ospfv3-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces (matching backend Pydantic models)
@@ -144,7 +145,7 @@ export interface Ospfv3Capabilities {
     distance: Ospfv3Feature;
     auto_cost: Ospfv3Feature;
   };
-  ranges: Partial<Record<Ospfv3RangeKey, { min: number; max: number }>>;
+  ranges: Partial<Record<Ospfv3RangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }
@@ -166,7 +167,22 @@ const NO_CHANGES: VyOSResponse = { success: true, data: null };
 // API Service. Op building lives in ospfv3-save-ops.ts; this only posts.
 // ============================================================================
 
-class Ospfv3Service {
+/** Posts one non-empty batch and returns the commit result. */
+type Ospfv3BatchSender = (operations: Ospfv3BatchOperation[]) => Promise<VyOSResponse>;
+
+const sendGlobalBatch: Ospfv3BatchSender = (operations) =>
+  apiClient.post<VyOSResponse>("/vyos/ospfv3/batch", { operations });
+
+/**
+ * The saves alone. A service with its own sender (a VRF) is handed out as
+ * this type: its two reads are the global routes.
+ */
+export type Ospfv3WriteService = Omit<Ospfv3Service, "getConfig" | "getCapabilities">;
+
+export class Ospfv3Service {
+  /** ``send`` is the global batch route unless a VRF passes its own (vrfService.ospfv3). */
+  constructor(private readonly send: Ospfv3BatchSender = sendGlobalBatch) {}
+
   async getCapabilities(): Promise<Ospfv3Capabilities> {
     return apiClient.get<Ospfv3Capabilities>("/vyos/ospfv3/capabilities");
   }
@@ -177,15 +193,14 @@ class Ospfv3Service {
     });
   }
 
-  /** POST one batch. An unchanged form sends nothing. */
+  /**
+   * POST one batch. An unchanged form sends nothing. Callers reload through
+   * their host (getConfig(true) on the OSPFv3 page, the VRF reload in a VRF).
+   */
   async batchConfigure(operations: Ospfv3BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
-    const result = await apiClient.post<VyOSResponse>("/vyos/ospfv3/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    const result = await this.send(operations);
+    return throwIfFailed(result);
   }
 
   async createArea(area: Ospfv3Area): Promise<VyOSResponse> {

@@ -50,46 +50,46 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_global_startup_delay_path(value))
 
     def delete_vrrp_global_startup_delay(self, _name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_global_params_path() + ["startup-delay"])
+        return self.add_delete(self.m.get_vrrp_global_startup_delay_delete_path())
 
     def set_vrrp_global_version(self, _name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_global_version_path(value))
 
     def delete_vrrp_global_version(self, _name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_global_params_path() + ["version"])
+        return self.add_delete(self.m.get_vrrp_global_version_delete_path())
 
     def set_vrrp_global_garp_interval(self, _name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_global_garp_interval_path(value))
 
     def delete_vrrp_global_garp_interval(self, _name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_global_params_path() + ["garp", "interval"])
+        return self.add_delete(self.m.get_vrrp_global_garp_interval_delete_path())
 
     def set_vrrp_global_garp_master_delay(self, _name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_global_garp_master_delay_path(value))
 
     def delete_vrrp_global_garp_master_delay(self, _name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_global_params_path() + ["garp", "master-delay"])
+        return self.add_delete(self.m.get_vrrp_global_garp_master_delay_delete_path())
 
     def set_vrrp_global_garp_master_refresh(self, _name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_global_garp_master_refresh_path(value))
 
     def delete_vrrp_global_garp_master_refresh(self, _name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_global_params_path() + ["garp", "master-refresh"])
+        return self.add_delete(self.m.get_vrrp_global_garp_master_refresh_delete_path())
 
     def set_vrrp_global_garp_master_refresh_repeat(self, _name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_global_garp_master_refresh_repeat_path(value))
 
     def delete_vrrp_global_garp_master_refresh_repeat(self, _name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_global_params_path() + ["garp", "master-refresh-repeat"])
+        return self.add_delete(self.m.get_vrrp_global_garp_master_refresh_repeat_delete_path())
 
     def set_vrrp_global_garp_master_repeat(self, _name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_global_garp_master_repeat_path(value))
 
     def delete_vrrp_global_garp_master_repeat(self, _name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_global_params_path() + ["garp", "master-repeat"])
+        return self.add_delete(self.m.get_vrrp_global_garp_master_repeat_delete_path())
 
     def delete_vrrp_global_garp(self, _name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_global_params_path() + ["garp"])
+        return self.add_delete(self.m.get_vrrp_global_garp_path())
 
     def set_vrrp_snmp(self, _name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_snmp_path())
@@ -129,7 +129,7 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_group_address_interface_path(name, address, interface))
 
     def delete_vrrp_group_address_interface(self, name: str, address: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_address_path(name, address) + ["interface"])
+        return self.add_delete(self.m.get_vrrp_group_address_interface_delete_path(name, address))
 
     def set_vrrp_group_excluded_address(self, name: str, address: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_excluded_address_path(name, address))
@@ -141,19 +141,19 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_group_excluded_address_interface_path(name, address, interface))
 
     def delete_vrrp_group_excluded_address_interface(self, name: str, address: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_excluded_address_path(name, address) + ["interface"])
+        return self.add_delete(self.m.get_vrrp_group_excluded_address_interface_delete_path(name, address))
 
     def set_vrrp_group_priority(self, name: str, priority: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_priority_path(name, priority))
 
     def delete_vrrp_group_priority(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_path(name) + ["priority"])
+        return self.add_delete(self.m.get_vrrp_group_priority_delete_path(name))
 
     def set_vrrp_group_advertise_interval(self, name: str, interval: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_advertise_interval_path(name, interval))
 
     def delete_vrrp_group_advertise_interval(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_path(name) + ["advertise-interval"])
+        return self.add_delete(self.m.get_vrrp_group_advertise_interval_delete_path(name))
 
     def set_vrrp_group_auth_type(self, name: str, auth_type: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_auth_type_path(name, auth_type))
@@ -168,7 +168,7 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_group_preempt_delay_path(name, delay))
 
     def delete_vrrp_group_preempt_delay(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_path(name) + ["preempt-delay"])
+        return self.add_delete(self.m.get_vrrp_group_preempt_delay_delete_path(name))
 
     def set_vrrp_group_no_preempt(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_no_preempt_path(name))
@@ -186,7 +186,7 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_group_hello_source_address_path(name, addr))
 
     def delete_vrrp_group_hello_source_address(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_path(name) + ["hello-source-address"])
+        return self.add_delete(self.m.get_vrrp_group_hello_source_address_delete_path(name))
 
     def set_vrrp_group_rfc3768_compatibility(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_rfc3768_path(name))
@@ -204,7 +204,7 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_group_description_path(name, desc))
 
     def delete_vrrp_group_description(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_path(name) + ["description"])
+        return self.add_delete(self.m.get_vrrp_group_description_delete_path(name))
 
     # --- garp ---
 
@@ -212,31 +212,31 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_group_garp_interval_path(name, value))
 
     def delete_vrrp_group_garp_interval(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_garp_path(name) + ["interval"])
+        return self.add_delete(self.m.get_vrrp_group_garp_interval_delete_path(name))
 
     def set_vrrp_group_garp_master_delay(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_garp_master_delay_path(name, value))
 
     def delete_vrrp_group_garp_master_delay(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_garp_path(name) + ["master-delay"])
+        return self.add_delete(self.m.get_vrrp_group_garp_master_delay_delete_path(name))
 
     def set_vrrp_group_garp_master_refresh(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_garp_master_refresh_path(name, value))
 
     def delete_vrrp_group_garp_master_refresh(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_garp_path(name) + ["master-refresh"])
+        return self.add_delete(self.m.get_vrrp_group_garp_master_refresh_delete_path(name))
 
     def set_vrrp_group_garp_master_refresh_repeat(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_garp_master_refresh_repeat_path(name, value))
 
     def delete_vrrp_group_garp_master_refresh_repeat(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_garp_path(name) + ["master-refresh-repeat"])
+        return self.add_delete(self.m.get_vrrp_group_garp_master_refresh_repeat_delete_path(name))
 
     def set_vrrp_group_garp_master_repeat(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_garp_master_repeat_path(name, value))
 
     def delete_vrrp_group_garp_master_repeat(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_garp_path(name) + ["master-repeat"])
+        return self.add_delete(self.m.get_vrrp_group_garp_master_repeat_delete_path(name))
 
     def delete_vrrp_group_garp(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self.m.get_vrrp_group_garp_path(name))
@@ -247,25 +247,25 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_group_health_check_failure_count_path(name, value))
 
     def delete_vrrp_group_health_check_failure_count(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_health_check_path(name) + ["failure-count"])
+        return self.add_delete(self.m.get_vrrp_group_health_check_failure_count_delete_path(name))
 
     def set_vrrp_group_health_check_interval(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_health_check_interval_path(name, value))
 
     def delete_vrrp_group_health_check_interval(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_health_check_path(name) + ["interval"])
+        return self.add_delete(self.m.get_vrrp_group_health_check_interval_delete_path(name))
 
     def set_vrrp_group_health_check_ping(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_health_check_ping_path(name, value))
 
     def delete_vrrp_group_health_check_ping(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_health_check_path(name) + ["ping"])
+        return self.add_delete(self.m.get_vrrp_group_health_check_ping_delete_path(name))
 
     def set_vrrp_group_health_check_script(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_health_check_script_path(name, value))
 
     def delete_vrrp_group_health_check_script(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_health_check_path(name) + ["script"])
+        return self.add_delete(self.m.get_vrrp_group_health_check_script_delete_path(name))
 
     def set_vrrp_group_health_check_timeout(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self._versioned_path(
@@ -274,8 +274,8 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
 
     def delete_vrrp_group_health_check_timeout(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self._versioned_path(
-            "vrrp group health-check timeout", "get_vrrp_group_health_check_path", name,
-        ) + ["timeout"])
+            "vrrp group health-check timeout", "get_vrrp_group_health_check_timeout_delete_path", name,
+        ))
 
     def delete_vrrp_group_health_check(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self.m.get_vrrp_group_health_check_path(name))
@@ -303,25 +303,25 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_group_transition_script_backup_path(name, script))
 
     def delete_vrrp_group_transition_script_backup(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_transition_script_path(name) + ["backup"])
+        return self.add_delete(self.m.get_vrrp_group_transition_script_backup_delete_path(name))
 
     def set_vrrp_group_transition_script_fault(self, name: str, script: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_transition_script_fault_path(name, script))
 
     def delete_vrrp_group_transition_script_fault(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_transition_script_path(name) + ["fault"])
+        return self.add_delete(self.m.get_vrrp_group_transition_script_fault_delete_path(name))
 
     def set_vrrp_group_transition_script_master(self, name: str, script: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_transition_script_master_path(name, script))
 
     def delete_vrrp_group_transition_script_master(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_transition_script_path(name) + ["master"])
+        return self.add_delete(self.m.get_vrrp_group_transition_script_master_delete_path(name))
 
     def set_vrrp_group_transition_script_stop(self, name: str, script: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_group_transition_script_stop_path(name, script))
 
     def delete_vrrp_group_transition_script_stop(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_group_transition_script_path(name) + ["stop"])
+        return self.add_delete(self.m.get_vrrp_group_transition_script_stop_delete_path(name))
 
     def delete_vrrp_group_transition_script(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self.m.get_vrrp_group_transition_script_path(name))
@@ -348,25 +348,25 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_sync_group_health_check_failure_count_path(name, value))
 
     def delete_vrrp_sync_group_health_check_failure_count(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_sync_group_health_check_path(name) + ["failure-count"])
+        return self.add_delete(self.m.get_vrrp_sync_group_health_check_failure_count_delete_path(name))
 
     def set_vrrp_sync_group_health_check_interval(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_sync_group_health_check_interval_path(name, value))
 
     def delete_vrrp_sync_group_health_check_interval(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_sync_group_health_check_path(name) + ["interval"])
+        return self.add_delete(self.m.get_vrrp_sync_group_health_check_interval_delete_path(name))
 
     def set_vrrp_sync_group_health_check_ping(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_sync_group_health_check_ping_path(name, value))
 
     def delete_vrrp_sync_group_health_check_ping(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_sync_group_health_check_path(name) + ["ping"])
+        return self.add_delete(self.m.get_vrrp_sync_group_health_check_ping_delete_path(name))
 
     def set_vrrp_sync_group_health_check_script(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_sync_group_health_check_script_path(name, value))
 
     def delete_vrrp_sync_group_health_check_script(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_sync_group_health_check_path(name) + ["script"])
+        return self.add_delete(self.m.get_vrrp_sync_group_health_check_script_delete_path(name))
 
     def set_vrrp_sync_group_health_check_timeout(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self._versioned_path(
@@ -375,8 +375,8 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
 
     def delete_vrrp_sync_group_health_check_timeout(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self._versioned_path(
-            "vrrp sync-group health-check timeout", "get_vrrp_sync_group_health_check_path", name,
-        ) + ["timeout"])
+            "vrrp sync-group health-check timeout", "get_vrrp_sync_group_health_check_timeout_delete_path", name,
+        ))
 
     def delete_vrrp_sync_group_health_check(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self.m.get_vrrp_sync_group_health_check_path(name))
@@ -387,25 +387,25 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_vrrp_sync_group_transition_script_backup_path(name, script))
 
     def delete_vrrp_sync_group_transition_script_backup(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_sync_group_transition_script_path(name) + ["backup"])
+        return self.add_delete(self.m.get_vrrp_sync_group_transition_script_backup_delete_path(name))
 
     def set_vrrp_sync_group_transition_script_fault(self, name: str, script: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_sync_group_transition_script_fault_path(name, script))
 
     def delete_vrrp_sync_group_transition_script_fault(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_sync_group_transition_script_path(name) + ["fault"])
+        return self.add_delete(self.m.get_vrrp_sync_group_transition_script_fault_delete_path(name))
 
     def set_vrrp_sync_group_transition_script_master(self, name: str, script: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_sync_group_transition_script_master_path(name, script))
 
     def delete_vrrp_sync_group_transition_script_master(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_sync_group_transition_script_path(name) + ["master"])
+        return self.add_delete(self.m.get_vrrp_sync_group_transition_script_master_delete_path(name))
 
     def set_vrrp_sync_group_transition_script_stop(self, name: str, script: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_vrrp_sync_group_transition_script_stop_path(name, script))
 
     def delete_vrrp_sync_group_transition_script_stop(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_vrrp_sync_group_transition_script_path(name) + ["stop"])
+        return self.add_delete(self.m.get_vrrp_sync_group_transition_script_stop_delete_path(name))
 
     def delete_vrrp_sync_group_transition_script(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self.m.get_vrrp_sync_group_transition_script_path(name))
@@ -424,49 +424,49 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_virtual_server_address_path(name, address))
 
     def delete_virtual_server_address(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_virtual_server_path(name) + ["address"])
+        return self.add_delete(self.m.get_virtual_server_address_delete_path(name))
 
     def set_virtual_server_algorithm(self, name: str, algorithm: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_virtual_server_algorithm_path(name, algorithm))
 
     def delete_virtual_server_algorithm(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_virtual_server_path(name) + ["algorithm"])
+        return self.add_delete(self.m.get_virtual_server_algorithm_delete_path(name))
 
     def set_virtual_server_delay_loop(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_virtual_server_delay_loop_path(name, value))
 
     def delete_virtual_server_delay_loop(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_virtual_server_path(name) + ["delay-loop"])
+        return self.add_delete(self.m.get_virtual_server_delay_loop_delete_path(name))
 
     def set_virtual_server_forward_method(self, name: str, method: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_virtual_server_forward_method_path(name, method))
 
     def delete_virtual_server_forward_method(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_virtual_server_path(name) + ["forward-method"])
+        return self.add_delete(self.m.get_virtual_server_forward_method_delete_path(name))
 
     def set_virtual_server_fwmark(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_virtual_server_fwmark_path(name, value))
 
     def delete_virtual_server_fwmark(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_virtual_server_path(name) + ["fwmark"])
+        return self.add_delete(self.m.get_virtual_server_fwmark_delete_path(name))
 
     def set_virtual_server_persistence_timeout(self, name: str, value: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_virtual_server_persistence_timeout_path(name, value))
 
     def delete_virtual_server_persistence_timeout(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_virtual_server_path(name) + ["persistence-timeout"])
+        return self.add_delete(self.m.get_virtual_server_persistence_timeout_delete_path(name))
 
     def set_virtual_server_port(self, name: str, port: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_virtual_server_port_path(name, port))
 
     def delete_virtual_server_port(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_virtual_server_path(name) + ["port"])
+        return self.add_delete(self.m.get_virtual_server_port_delete_path(name))
 
     def set_virtual_server_protocol(self, name: str, protocol: str) -> "HighAvailabilityBatchBuilder":
         return self.add_set(self.m.get_virtual_server_protocol_path(name, protocol))
 
     def delete_virtual_server_protocol(self, name: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_virtual_server_path(name) + ["protocol"])
+        return self.add_delete(self.m.get_virtual_server_protocol_delete_path(name))
 
     # --- real-server ---
 
@@ -487,7 +487,7 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
     def delete_virtual_server_real_server_connection_timeout(
         self, name: str, real_server: str,
     ) -> "HighAvailabilityBatchBuilder":
-        return self.add_delete(self.m.get_virtual_server_real_server_path(name, real_server) + ["connection-timeout"])
+        return self.add_delete(self.m.get_virtual_server_real_server_connection_timeout_delete_path(name, real_server))
 
     def set_virtual_server_real_server_health_check_script(
         self, name: str, real_server: str, script: str,
@@ -498,7 +498,7 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
         self, name: str, real_server: str,
     ) -> "HighAvailabilityBatchBuilder":
         # health-check holds only script, so the parent delete clears the leaf.
-        return self.add_delete(self.m.get_virtual_server_real_server_path(name, real_server) + ["health-check"])
+        return self.add_delete(self.m.get_virtual_server_real_server_health_check_path(name, real_server))
 
     # =========================================================================
     # Capabilities
@@ -512,7 +512,6 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
             "protocols": self.m.protocols(),
             "auth_types": self.m.auth_types(),
             "vrrp_versions": self.m.vrrp_versions(),
-            "persistence_timeout": self.m.persistence_timeout_range(),
             "features": {
                 "vrrp_snmp_trap": {
                     "supported": "vrrp snmp trap" in nodes,
@@ -527,4 +526,5 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
                     "description": "VRRP sync-group health-check script timeout",
                 },
             },
+            "ranges": self.m.ranges(),
         }

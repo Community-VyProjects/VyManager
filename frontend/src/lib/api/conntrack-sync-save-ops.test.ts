@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   conntrackSyncDraft,
-  conntrackSyncNumber,
   conntrackSyncProblem,
   conntrackSyncSaveOps,
   type ConntrackSyncDraft,
@@ -12,7 +11,7 @@ import {
   conntrackSyncService,
   type BatchOperation,
   type ConntrackSyncConfig,
-  type ConntrackSyncFeatures,
+  type ConntrackSyncCapabilities,
 } from "./conntrack-sync";
 
 const CONFIG: ConntrackSyncConfig = {
@@ -51,26 +50,33 @@ const EMPTY: ConntrackSyncConfig = {
   vrrp_sync_groups: ["SG1"],
 };
 
-function features(v15: boolean): ConntrackSyncFeatures {
+function capabilities(v15: boolean): Pick<ConntrackSyncCapabilities, "features" | "ranges"> {
   const families = v15 ? ["ipv4", "ipv6"] : ["ipv4"];
   const u32 = { min: 0, max: 4294967295 };
-  return {
+  const features = {
     accept_protocol: { supported: true, options: ["tcp", "udp", "icmp", "icmp6", "sctp", "dccp"] },
     disable_external_cache: { supported: true },
     disable_syslog: { supported: true },
-    event_listen_queue_size: { supported: true, default: 8, ...u32 },
+    event_listen_queue_size: { supported: true },
     expect_sync: { supported: true, options: ["all", "ftp", "sip", "h323", "nfs", "sqlnet"] },
     failover_vrrp: { supported: true },
     ignore_address: { supported: true },
     interface: { supported: true },
     interface_peer: { supported: true, families },
-    interface_port: { supported: true, min: 1, max: 65535 },
+    interface_port: { supported: true },
     listen_address: { supported: true, families },
-    mcast_group: { supported: true, default: "225.0.0.50", families },
-    purge_timeout: { supported: v15, default: 60, min: 1, max: 2147483647 },
+    mcast_group: { supported: true, families },
+    purge_timeout: { supported: v15 },
     startup_resync: { supported: true },
-    sync_queue_size: { supported: true, default: 1, ...u32 },
+    sync_queue_size: { supported: true },
   };
+  const ranges = {
+    event_listen_queue_size: u32,
+    interface_port: { min: 1, max: 65535 },
+    sync_queue_size: u32,
+    ...(v15 && { purge_timeout: { min: 1, max: 2147483647 } }),
+  };
+  return { features, ranges };
 }
 
 function draft(patch: Partial<ConntrackSyncDraft> = {}): ConntrackSyncDraft {
@@ -199,33 +205,28 @@ describe("conntrackSyncSaveOps", () => {
 });
 
 describe("conntrackSyncProblem", () => {
-  const ok = (d: ConntrackSyncDraft, v15 = false) => conntrackSyncProblem(d, features(v15));
+  const ok = (d: ConntrackSyncDraft, v15 = false) => conntrackSyncProblem(d, capabilities(v15));
 
   it("accepts the loaded config", () => {
     assert.equal(ok(draft()), null);
   });
 
   it("requires an interface and a sync group", () => {
-    assert.deepEqual(ok(draft({ interfaces: [] })), { key: "interfaceRequired" });
-    assert.deepEqual(ok(draft({ sync_group: " " })), { key: "syncGroupRequired" });
+    assert.deepEqual(ok(draft({ interfaces: [] })), { problem: "interfaceRequired", params: {} });
+    assert.deepEqual(ok(draft({ sync_group: " " })), { problem: "syncGroupRequired", params: {} });
   });
 
   it("rejects blank and duplicate interface names", () => {
-    assert.deepEqual(ok(draft({ interfaces: [{ name: " ", peer: "", port: "" }] })), {
-      key: "interfaceNameRequired",
-    });
+    assert.deepEqual(ok(draft({ interfaces: [{ name: " ", peer: "", port: "" }] })), { problem: "interfaceNameRequired", params: {} });
     assert.deepEqual(
       ok(draft({ interfaces: [{ name: "eth1", peer: "", port: "" }, { name: "eth1 ", peer: "", port: "" }] })),
-      { key: "duplicateInterface", values: { name: "eth1" } },
+      { problem: "duplicateInterface", params: { name: "eth1" } },
     );
   });
 
   it("checks the port against the capability range", () => {
     for (const port of ["0", "65536", "1e3", "-1"]) {
-      assert.deepEqual(ok(draft({ interfaces: [{ name: "eth1", peer: "", port }] })), {
-        key: "portRange",
-        values: { name: "eth1", min: 1, max: 65535 },
-      });
+      assert.deepEqual(ok(draft({ interfaces: [{ name: "eth1", peer: "", port }] })), { problem: "portRange", params: { name: "eth1", min: 1, max: 65535 } });
     }
   });
 
@@ -234,51 +235,33 @@ describe("conntrackSyncProblem", () => {
       { name: "eth1", peer: "192.0.2.2", port: "" },
       { name: "eth2", peer: "", port: "" },
     ];
-    assert.deepEqual(ok(draft({ interfaces })), { key: "mixedPeers" });
+    assert.deepEqual(ok(draft({ interfaces })), { problem: "mixedPeers", params: {} });
   });
 
   it("allows IPv6 addresses only where the device accepts them", () => {
     const v6Peer = draft({ interfaces: [{ name: "eth1", peer: "2001:db8::2", port: "" }], listen_addresses: [] });
-    assert.deepEqual(ok(v6Peer), { key: "peerFamily", values: { name: "eth1" } });
+    assert.deepEqual(ok(v6Peer), { problem: "peerFamily", params: { name: "eth1" } });
     assert.equal(ok(v6Peer, true), null);
-    assert.deepEqual(ok(draft({ mcast_group: "ff05::1:3" })), { key: "mcastFamily" });
+    assert.deepEqual(ok(draft({ mcast_group: "ff05::1:3" })), { problem: "mcastFamily", params: {} });
     assert.equal(ok(draft({ mcast_group: "ff05::1:3" }), true), null);
-    assert.deepEqual(ok(draft({ listen_addresses: ["2001:db8::1"] })), {
-      key: "listenFamily",
-      values: { address: "2001:db8::1" },
-    });
+    assert.deepEqual(ok(draft({ listen_addresses: ["2001:db8::1"] })), { problem: "listenFamily", params: { address: "2001:db8::1" } });
   });
 
   it("rejects a listen address of another family than the peers", () => {
     const d = draft({ interfaces: [{ name: "eth1", peer: "2001:db8::2", port: "" }], listen_addresses: ["192.0.2.1"] });
-    assert.deepEqual(ok(d, true), { key: "listenPeerFamily", values: { address: "192.0.2.1" } });
+    assert.deepEqual(ok(d, true), { problem: "listenPeerFamily", params: { address: "192.0.2.1" } });
   });
 
   it("rejects expect-sync all beside another protocol", () => {
-    assert.deepEqual(ok(draft({ expect_sync: ["all", "ftp"] })), { key: "expectSyncAll" });
+    assert.deepEqual(ok(draft({ expect_sync: ["all", "ftp"] })), { problem: "expectSyncAll", params: {} });
     assert.equal(ok(draft({ expect_sync: ["all"] })), null);
   });
 
   it("checks queue sizes and purge timeout against the capability ranges", () => {
-    assert.deepEqual(ok(draft({ event_listen_queue_size: "4294967296" })), {
-      key: "eventQueueRange",
-      values: { min: 0, max: 4294967295 },
-    });
-    assert.deepEqual(ok(draft({ sync_queue_size: "x" })), {
-      key: "syncQueueRange",
-      values: { min: 0, max: 4294967295 },
-    });
-    assert.deepEqual(ok(draft({ purge_timeout: "0" }), true), {
-      key: "purgeTimeoutRange",
-      values: { min: 1, max: 2147483647 },
-    });
+    assert.deepEqual(ok(draft({ event_listen_queue_size: "4294967296" })), { problem: "eventQueueRange", params: { min: 0, max: 4294967295 } });
+    assert.deepEqual(ok(draft({ sync_queue_size: "x" })), { problem: "syncQueueRange", params: { min: 0, max: 4294967295 } });
+    assert.deepEqual(ok(draft({ purge_timeout: "0" }), true), { problem: "purgeTimeoutRange", params: { min: 1, max: 2147483647 } });
     assert.equal(ok(draft({ purge_timeout: "000060" }), true), null);
-  });
-
-  it("strips leading zeros in the shared number normalizer", () => {
-    assert.equal(conntrackSyncNumber(" 0060 "), "60");
-    assert.equal(conntrackSyncNumber("0"), "0");
-    assert.equal(conntrackSyncNumber("abc"), "abc");
   });
 });
 
@@ -322,7 +305,7 @@ describe("conntrackSyncService", () => {
     apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
     try {
       await assert.rejects(conntrackSyncService.deleteConntrackSync(), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

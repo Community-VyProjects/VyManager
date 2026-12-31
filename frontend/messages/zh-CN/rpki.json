@@ -5,8 +5,7 @@
     "saveSettings": "保存设置失败",
     "saveCache": "保存缓存服务器失败",
     "deleteCache": "删除缓存服务器失败",
-    "deleteRpki": "删除 RPKI 失败",
-    "loadSshKeys": "加载 PKI OpenSSH 密钥失败"
+    "deleteRpki": "删除 RPKI 失败"
   },
   "validation": {
     "addressRequired": "缓存服务器地址为必填项",
@@ -17,21 +16,7 @@
     "preferenceTaken": "缓存服务器 {name} 已使用此首选项",
     "sourceAddressInvalid": "源地址必须是 IPv4 地址",
     "sshIncomplete": "SSH 传输需要同时填写密钥和用户名",
-    "usernameInvalid": "SSH 用户名必须是 1 到 128 个 ASCII 字符",
-    "range": {
-      "expire_interval": "过期间隔必须介于 {min} 到 {max} 秒之间",
-      "polling_period": "轮询周期必须介于 {min} 到 {max} 秒之间",
-      "retry_interval": "重试间隔必须介于 {min} 到 {max} 秒之间",
-      "port": "端口必须介于 {min} 到 {max} 之间",
-      "preference": "首选项必须介于 {min} 到 {max} 之间"
-    },
-    "numberInvalid": {
-      "expire_interval": "过期间隔必须是整数秒",
-      "polling_period": "轮询周期必须是整数秒",
-      "retry_interval": "重试间隔必须是整数秒",
-      "port": "端口必须是整数",
-      "preference": "首选项必须是整数"
-    }
+    "usernameInvalid": "SSH 用户名必须是 1 到 128 个 ASCII 字符"
   },
   "header": {
     "subtitle": "资源公钥基础设施"
@@ -48,9 +33,7 @@
     "empty": "尚未配置缓存服务器",
     "emptyHint": "添加缓存服务器以启用路由起源验证",
     "address": "地址",
-    "port": "端口",
     "preference": "首选项",
-    "sourceAddress": "源地址",
     "configured": "已配置"
   },
   "settings": {
@@ -58,15 +41,16 @@
     "expireInterval": "过期间隔",
     "pollingPeriod": "轮询周期",
     "retryInterval": "重试间隔",
-    "defaultPlaceholder": "默认：{value}",
-    "defaultValue": "（默认：{value}s）"
+    "expireIntervalSeconds": "过期间隔（秒）",
+    "pollingPeriodSeconds": "轮询周期（秒）",
+    "retryIntervalSeconds": "重试间隔（秒）"
   },
   "modal": {
     "editTitle": "编辑缓存服务器",
     "description": "配置用于 BGP 路由起源验证的 RPKI 缓存服务器。",
     "address": "缓存服务器地址",
     "addressPlaceholder": "例如 192.0.2.1 或 rpki.example.com",
-    "sourceAddressPlaceholder": "可选的 IPv4 源地址",
+    "sourceAddressPlaceholder": "例如 192.0.2.10",
     "useSsh": "使用 SSH 传输",
     "sshKey": "SSH 密钥",
     "sshUsername": "SSH 用户名",
@@ -74,12 +58,11 @@
   },
   "delete": {
     "title": "删除 RPKI 缓存服务器",
-    "description": "确定要移除缓存服务器 <mono>{address}</mono> 吗？这将影响 BGP 路由起源验证。",
+    "description": "确定要移除缓存服务器 <mono>{address}</mono> 吗？",
     "confirm": "删除服务器"
   },
   "deleteAll": {
     "title": "删除 RPKI",
-    "description": "确定要移除整个 RPKI 配置（包括所有缓存服务器和定时器）吗？BGP 路由起源验证将停止。",
-    "confirm": "删除 RPKI"
+    "description": "确定要移除整个 RPKI 配置（包括所有缓存服务器和定时器）吗？"
   }
 }

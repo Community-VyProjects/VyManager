@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Copy, Check } from "lucide-react";
+import { copyText } from "@/lib/clipboard";
 
 interface CallbackUrlBoxProps {
   providerId: string;
@@ -20,7 +21,7 @@ export function CallbackUrlBox({ providerId }: CallbackUrlBoxProps) {
   const callbackUrl = `${baseUrl}/api/auth/oauth2/callback/${providerId}`;
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(callbackUrl);
+    if (!(await copyText(callbackUrl))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -41,7 +42,7 @@ export function CallbackUrlBox({ providerId }: CallbackUrlBoxProps) {
           type="button"
           onClick={handleCopy}
           className="shrink-0 flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-          title={t("callback.copy")}
+          aria-label={t("callback.copy")}
         >
           {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
         </button>

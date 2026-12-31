@@ -1,47 +1,47 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
-import { InProgress } from "@/components/layout/InProgress";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { IgmpProxyContent } from "@/components/igmp-proxy/IgmpProxyContent";
 import { PimContent } from "@/components/pim/PimContent";
 import { Pim6Content } from "@/components/pim6/Pim6Content";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Radio, ChevronRight, Wifi } from "lucide-react";
-import { useState, useMemo } from "react";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
+import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
+import { MULTICAST_FEATURES, PAGE_FEATURES, readableTabs } from "@/lib/page-features";
+import { shownSection } from "@/lib/query-tabs";
+import { useSectionPick } from "@/hooks/useSectionPick";
 
-type MulticastType = "igmp-proxy" | "pim" | "pim6";
+type MulticastType = keyof typeof MULTICAST_FEATURES;
 
-const allMulticast = [
-  { id: "igmp-proxy" as MulticastType, icon: Wifi, permission: FeatureGroup.IGMP_PROXY },
-  { id: "pim" as MulticastType, icon: Radio, permission: FeatureGroup.PIM },
-  { id: "pim6" as MulticastType, icon: Radio, permission: FeatureGroup.PIM6 },
-];
+const ICONS: Record<MulticastType, React.ComponentType<{ className?: string }>> = {
+  "igmp-proxy": Wifi,
+  pim: Radio,
+  pim6: Radio,
+};
 
-export default function MulticastPage() {
+function MulticastScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
-  const { canRead, isLoading } = usePermissions();
-
-  // Filter multicast protocols based on user permissions
-  const multicast = useMemo(() => {
-    if (isLoading) return [];
-    return allMulticast.filter(protocol => canRead(protocol.permission));
-  }, [canRead, isLoading]);
-
-  const [userSelectedMulticast, setSelectedMulticast] = useState<MulticastType | null>(null);
-
-  // Auto-select the first available protocol until the user picks one (derived, no effect)
-  const selectedMulticast = userSelectedMulticast ?? multicast[0]?.id ?? null;
+  // The gate opened the page for at least one of these; a protocol the user may not read stays hidden.
+  const multicast = readableTabs(MULTICAST_FEATURES, canRead);
+  const searchParams = useSearchParams();
+  // The whole link: a click holds until any of it changes, not only the protocol it names.
+  const link = searchParams.toString();
+  const [pick, setPick] = useSectionPick<MulticastType>(link);
+  const selectedMulticast = shownSection(multicast, searchParams.get("section"), link, pick);
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Multicast Protocol Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <Radio className="h-6 w-6 text-primary" />
@@ -57,26 +57,17 @@ export default function MulticastPage() {
           <Separator />
 
           {/* Multicast Protocol List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
-              {isLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("multicast.loading")}</p>
-                </div>
-              ) : multicast.length === 0 ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("multicast.empty")}</p>
-                </div>
-              ) : (
-                multicast.map((protocol) => {
-                  const Icon = protocol.icon;
+              {multicast.map((protocol) => {
+                  const Icon = ICONS[protocol];
                   return (
                     <button
-                      key={protocol.id}
-                      onClick={() => setSelectedMulticast(protocol.id)}
+                      key={protocol}
+                      onClick={() => setPick({ link, id: protocol })}
                       className={cn(
                         "w-full text-left rounded-lg px-3 py-3 transition-all",
-                        selectedMulticast === protocol.id
+                        selectedMulticast === protocol
                           ? "bg-accent text-accent-foreground shadow-sm"
                           : "hover:bg-accent/50"
                       )}
@@ -84,55 +75,65 @@ export default function MulticastPage() {
                       <div className="flex items-start gap-3">
                         <div className={cn(
                           "mt-0.5 rounded-md p-1.5",
-                          selectedMulticast === protocol.id ? "bg-primary/10" : "bg-muted"
+                          selectedMulticast === protocol ? "bg-primary/10" : "bg-muted"
                         )}>
                           <Icon className={cn(
                             "h-4 w-4",
-                            selectedMulticast === protocol.id ? "text-primary" : "text-muted-foreground"
+                            selectedMulticast === protocol ? "text-primary" : "text-muted-foreground"
                           )} />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2 mb-1">
                             <span className={cn(
                               "font-medium text-sm",
-                              selectedMulticast === protocol.id ? "text-foreground" : "text-foreground"
+                              selectedMulticast === protocol ? "text-foreground" : "text-foreground"
                             )}>
-                              {t(`multicast.items.${protocol.id}.name`)}
+                              {t(`multicast.items.${protocol}.name`)}
                             </span>
-                            {selectedMulticast === protocol.id && (
+                            {selectedMulticast === protocol && (
                               <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
                             )}
                           </div>
                           <span className="text-xs text-muted-foreground">
-                            {t(`multicast.items.${protocol.id}.description`)}
+                            {t(`multicast.items.${protocol}.description`)}
                           </span>
                         </div>
                       </div>
                     </button>
                   );
-                })
-              )}
+                })}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1 overflow-hidden">
+        <SplitPageContent className="overflow-hidden">
           {selectedMulticast === "igmp-proxy" ? (
             <IgmpProxyContent />
           ) : selectedMulticast === "pim" ? (
             <PimContent />
           ) : selectedMulticast === "pim6" ? (
             <Pim6Content />
-          ) : selectedMulticast === null ? (
-            <div className="flex items-center justify-center h-full">
-              <p className="text-sm text-muted-foreground">{t("multicast.loading")}</p>
-            </div>
-          ) : (
-            <InProgress />
-          )}
-        </div>
-      </div>
+          ) : null}
+        </SplitPageContent>
+      </SplitPage>
     </AppLayout>
+  );
+}
+
+function MulticastPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={PAGE_FEATURES[FeatureGroup.MULTICAST]} page={navTitle("Multicast")}>
+      {({ canRead }) => <MulticastScreen canRead={canRead} />}
+    </ReadGate>
+  );
+}
+
+export default function MulticastPage() {
+  return (
+    <Suspense>
+      <MulticastPageInner />
+    </Suspense>
   );
 }

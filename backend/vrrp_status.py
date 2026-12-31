@@ -1,7 +1,8 @@
 """VRRP / high-availability live status for the dashboard stream.
 
 Parses the text output of the op-mode ``show vrrp`` command (fetched via the
-GraphQL ``Show`` op, path ``["vrrp"]``) into structured per-group state.
+GraphQL ``Show`` op on ``HighAvailabilityMapper.get_vrrp_show_path``) into
+structured per-group state.
 
 This surfaces the *running* VRRP groups managed by keepalived — including their
 live ``MASTER`` / ``BACKUP`` / ``FAULT`` state, which never appears in the
@@ -15,12 +16,18 @@ The summary table looks like::
 
 When VRRP is configured but no groups are active (or the daemon is not running)
 VyOS prints a single human-readable line such as ``VRRP not configured!`` (1.4)
-or ``VRRP data is not available ...`` (1.5); both parse to zero groups.
+or ``VRRP data is not available ...`` (1.5); both parse to zero groups. A failed
+``Show`` is not that text: it builds no payload, so the card keeps its last one.
 """
 
 from typing import List, Optional
 
 from pydantic import BaseModel
+
+from gql_show import gql_text, show_field
+from vyos_mappers.high_availability import HighAvailabilityMapper
+
+VRRP_ALIAS = "Vrrp"
 
 
 class VrrpGroupStatus(BaseModel):
@@ -40,14 +47,12 @@ def vrrp_configured(full_config) -> bool:
     return bool(vrrp.get("group"))
 
 
-def vrrp_gql_fields(key_literal: str) -> List[str]:
+def vrrp_gql_fields(key_literal: str, mapper: HighAvailabilityMapper) -> List[str]:
     """GraphQL alias field fetching ``show vrrp`` via the generic ``Show`` op.
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``).
     """
-    return [
-        f'Vrrp: Show(data: {{key: {key_literal}, path: ["vrrp"]}}) {{ data {{ result }} }}'
-    ]
+    return [show_field(VRRP_ALIAS, key_literal, mapper.get_vrrp_show_path())]
 
 
 def _int(value: str) -> Optional[int]:
@@ -123,9 +128,14 @@ def parse_vrrp_summary(text: str) -> List[VrrpGroupStatus]:
     return groups
 
 
-def build_vrrp_status(gql: dict) -> dict:
-    """Build the ``vrrp-status`` SSE payload from the shared GraphQL result."""
-    node = (gql or {}).get("Vrrp") or {}
-    result = (node.get("data") or {}).get("result")
-    groups = parse_vrrp_summary(result if isinstance(result, str) else "")
-    return {"groups": [g.dict() for g in groups], "total": len(groups)}
+def vrrp_status_payload(groups: List[VrrpGroupStatus]) -> dict:
+    """The ``vrrp-status`` SSE payload for these groups (none when VRRP is not configured)."""
+    return {"groups": [g.model_dump() for g in groups], "total": len(groups)}
+
+
+def build_vrrp_status(gql: dict) -> Optional[dict]:
+    """Build the ``vrrp-status`` SSE payload, or ``None`` when ``show vrrp`` failed."""
+    text = gql_text(gql, VRRP_ALIAS)
+    if text is None:
+        return None
+    return vrrp_status_payload(parse_vrrp_summary(text))

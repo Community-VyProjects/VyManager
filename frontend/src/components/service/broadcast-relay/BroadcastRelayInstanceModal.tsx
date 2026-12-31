@@ -15,17 +15,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
-import { AlertCircle, Loader2 } from "lucide-react";
-import type { BroadcastRelayInstance } from "@/lib/api/broadcast-relay";
+import { NumberField } from "@/components/ui/number-field";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import type { BroadcastRelayInstance, BroadcastRelayRanges } from "@/lib/api/broadcast-relay";
 import {
-  BROADCAST_RELAY_DESCRIPTION_MAX,
   broadcastRelayProblem,
   draftFromInstance,
   normalizeBroadcastRelayDraft,
   type BroadcastRelayDraft,
-  type BroadcastRelayRanges,
 } from "@/lib/api/broadcast-relay-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
+import { caughtMessage } from "@/lib/api-error";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface Props {
   open: boolean;
@@ -49,6 +51,10 @@ export function BroadcastRelayInstanceModal({
 }: Props) {
   const t = useTranslations("broadcastRelay");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    idRange: t("modal.instanceId"),
+    portRange: t("modal.udpPort"),
+  };
   const isEditMode = !!instance;
 
   const [draft, setDraft] = useState<BroadcastRelayDraft>(() => draftFromInstance(instance));
@@ -66,9 +72,13 @@ export function BroadcastRelayInstanceModal({
   };
 
   const handleSubmit = async () => {
-    const problem = broadcastRelayProblem(draft, ranges, isEditMode ? [] : existingIds);
-    if (problem) {
-      setError(t(`modal.${problem.key}`, problem.values));
+    const issue = broadcastRelayProblem(draft, ranges, isEditMode ? [] : existingIds);
+    if (issue) {
+      setError(
+        isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params)
+          : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+          : t(`modal.${issue.problem}`, issue.params),
+      );
       return;
     }
 
@@ -78,7 +88,7 @@ export function BroadcastRelayInstanceModal({
       await onSubmit(normalizeBroadcastRelayDraft(draft));
       onOpenChange(false);
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -97,35 +107,27 @@ export function BroadcastRelayInstanceModal({
         </DialogHeader>
 
         <div className="space-y-5 pb-2">
-          <div className="space-y-2">
-            <Label htmlFor="br-instance-id">{t("modal.instanceId")}</Label>
-            <Input
-              id="br-instance-id"
-              type="number"
-              value={draft.id}
-              onChange={(e) => update({ id: e.target.value })}
-              min={ranges.id.min}
-              max={ranges.id.max}
-              disabled={isEditMode || loading}
-              className={isEditMode ? "bg-muted font-mono" : "font-mono"}
-              placeholder={t("modal.rangePlaceholder", { min: ranges.id.min, max: ranges.id.max })}
-            />
-          </div>
+          <NumberField
+            id="br-instance-id"
+            label={t("modal.instanceId")}
+            value={draft.id}
+            onChange={(id) => update({ id })}
+            range={ranges.instance_id}
+            disabled={isEditMode || loading}
+            inputClassName={isEditMode ? "bg-muted" : undefined}
+            mono
+          />
 
-          <div className="space-y-2">
-            <Label htmlFor="br-port">{t("modal.udpPort")}</Label>
-            <Input
-              id="br-port"
-              type="number"
-              value={draft.port}
-              onChange={(e) => update({ port: e.target.value })}
-              min={ranges.port.min}
-              max={ranges.port.max}
-              disabled={loading}
-              placeholder={t("modal.udpPortPlaceholder")}
-              className="font-mono"
-            />
-          </div>
+          <NumberField
+            id="br-port"
+            label={t("modal.udpPort")}
+            value={draft.port}
+            onChange={(port) => update({ port })}
+            range={ranges.port}
+            placeholder={t("modal.udpPortPlaceholder")}
+            disabled={loading}
+            mono
+          />
 
           <div className="space-y-2">
             <Label htmlFor="br-interfaces">{t("modal.interfaces")}</Label>
@@ -139,7 +141,7 @@ export function BroadcastRelayInstanceModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="br-address">{t("modal.sourceAddress")}</Label>
+            <Label htmlFor="br-address">{tc("sourceAddress")}</Label>
             <Input
               id="br-address"
               value={draft.address}
@@ -158,7 +160,7 @@ export function BroadcastRelayInstanceModal({
               onChange={(e) => update({ description: e.target.value })}
               disabled={loading}
               placeholder={tc("optionalDescription")}
-              maxLength={BROADCAST_RELAY_DESCRIPTION_MAX}
+              maxLength={DESCRIPTION_MAX_BYTES}
             />
           </div>
 
@@ -175,12 +177,7 @@ export function BroadcastRelayInstanceModal({
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

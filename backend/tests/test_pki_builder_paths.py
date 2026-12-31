@@ -145,15 +145,17 @@ def test_ipv6_listen_address_only_on_1_5():
 
 @pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize(
-    "method,args",
+    "method,args,message",
     [
-        ("set_certificate_acme_rsa_key_size", ("CERT1", "1024")),
-        ("set_openssh_public_type", ("SSH1", "ssh-ed25519")),
+        ("set_certificate_acme_rsa_key_size", ("CERT1", "1024"), "acme rsa-key-size must be one of: 2048, 3072, 4096"),
+        ("set_openssh_public_type", ("SSH1", "ssh-ed25519"), "openssh public type must be one of: ssh-rsa"),
     ],
 )
-def test_value_outside_the_lab_list_is_value_error(version, method, args):
-    with pytest.raises(ValueError):
-        getattr(PKIBatchBuilder(version), method)(*args)
+def test_value_outside_the_lab_list_is_value_error(version, method, args, message):
+    builder = PKIBatchBuilder(version)
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        getattr(builder, method)(*args)
+    assert builder.get_operations() == []
 
 
 def test_unused_plumbing_is_gone():

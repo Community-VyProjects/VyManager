@@ -1,10 +1,15 @@
-import { AppLayout } from "@/components/layout/AppLayout";
+"use client";
+
 import { InProgress } from "@/components/layout/InProgress";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 
 export default function SystemLogsPage() {
+  const navTitle = useNavTitle();
   return (
-    <AppLayout>
+    <ReadGate feature={FeatureGroup.SYSTEM} page={navTitle("System")}>
       <InProgress />
-    </AppLayout>
+    </ReadGate>
   );
 }

@@ -3,13 +3,19 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { Card, CardContent } from "@/components/ui/card";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
+import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, Loader2, RefreshCw, Terminal } from "lucide-react";
+import { RefreshCw, Terminal } from "lucide-react";
 import { consoleService, type ConsoleStatus } from "@/lib/api/console";
 import { ConsoleTerminal } from "@/components/console/ConsoleTerminal";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
 import type { ConsoleStatus as WsStatus } from "@/hooks/useConsoleWebSocket";
+import { answeredMessage } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
 
 const STATUS_COLORS: Record<WsStatus, string> = {
@@ -23,15 +29,16 @@ const STATUS_LABEL_KEYS = {
   disconnected: "status.disconnected",
   connecting: "status.connecting",
   connected: "status.connected",
-  error: "status.error",
-} as const satisfies Record<WsStatus, string>;
+} as const satisfies Record<Exclude<WsStatus, "error">, string>;
 
-export default function ConsolePage() {
+function ConsoleScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("console");
   const tc = useTranslations("common");
   const [sshStatus, setSshStatus] = useState<ConsoleStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Counts the asks: a retry after a failed first load runs the load again.
+  const [attempt, setAttempt] = useState(0);
 
   const [wsStatus, setWsStatus] = useState<WsStatus>("disconnected");
   const [wsError, setWsError] = useState<string | null>(null);
@@ -50,22 +57,42 @@ export default function ConsolePage() {
   }, []);
 
   useEffect(() => {
+    let stale = false;
     const load = async () => {
       try {
         setLoading(true);
         setLoadError(null);
         const data = await consoleService.getStatus();
+        if (stale) return;
         setSshStatus(data);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : t("loadFailed");
-        setLoadError(msg);
+        if (!stale) setLoadError(answeredMessage(err, t("loadFailed")));
       } finally {
-        setLoading(false);
+        if (!stale) setLoading(false);
       }
     };
     load();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
-  }, []);
+    return () => {
+      stale = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount and on a retry; a language switch re-renders via router.refresh()
+  }, [attempt]);
+
+  if (loading) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={loadError} onRetry={() => setAttempt((count) => count + 1)} />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
@@ -77,7 +104,10 @@ export default function ConsolePage() {
               <Terminal className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <h1 className="text-xl font-semibold">{t("title")}</h1>
+              <h1 className="text-xl font-semibold flex flex-wrap items-center gap-2">
+                {t("title")}
+                {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
+              </h1>
               <p className="text-sm text-muted-foreground">
                 {t("subtitle")}
               </p>
@@ -86,17 +116,17 @@ export default function ConsolePage() {
 
           <div className="flex items-center gap-3">
             {/* Connection status indicator */}
-            {!loading && sshStatus?.configured && (
+            {hasWrite && sshStatus?.configured && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <span
                   className={cn("h-2 w-2 rounded-full", STATUS_COLORS[wsStatus])}
                 />
-                <span>{t(STATUS_LABEL_KEYS[wsStatus])}</span>
+                <span>{wsStatus === "error" ? tc("error") : t(STATUS_LABEL_KEYS[wsStatus])}</span>
               </div>
             )}
 
             {/* Reconnect / Disconnect buttons */}
-            {!loading && sshStatus?.configured && (
+            {hasWrite && sshStatus?.configured && (
               wsStatus === "disconnected" || wsStatus === "error" ? (
                 <Button size="sm" onClick={handleReconnect} variant="outline">
                   <RefreshCw className="h-4 w-4 mr-2" />
@@ -117,30 +147,12 @@ export default function ConsolePage() {
         </div>
 
         {/* Body */}
-        {loading ? (
-          <div className="flex items-center justify-center flex-1">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
-        ) : loadError ? (
-          <Card>
-            <CardContent className="flex items-center gap-3 p-6 text-destructive">
-              <AlertCircle className="h-5 w-5 flex-shrink-0" />
-              <span className="text-sm">{loadError}</span>
-            </CardContent>
-          </Card>
-        ) : !sshStatus?.configured ? (
+        {!sshStatus?.configured ? (
           <SSHNotConfigured />
-        ) : (
+        ) : hasWrite && (
           <>
             {/* WebSocket error banner — only when not currently connected */}
-            {wsError && wsStatus !== "connected" && (
-              <Card className="border-destructive/50 bg-destructive/5 flex-shrink-0">
-                <CardContent className="flex items-center gap-3 p-4 text-destructive">
-                  <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                  <span className="text-sm">{wsError}</span>
-                </CardContent>
-              </Card>
-            )}
+            <FormErrorLine message={wsStatus !== "connected" ? wsError : null} />
 
             {/* Terminal — fills remaining vertical space */}
             <div className="flex-1 min-h-0 rounded-lg overflow-hidden border border-border">
@@ -155,5 +167,14 @@ export default function ConsolePage() {
         )}
       </div>
     </AppLayout>
+  );
+}
+
+export default function ConsolePage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.SSH_CONSOLE} page={navTitle("Console")}>
+      {({ hasWrite }) => <ConsoleScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

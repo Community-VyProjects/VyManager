@@ -1,5 +1,7 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { text } from "@/lib/save-ops";
 import {
   advancedOps,
   authOps,
@@ -12,7 +14,6 @@ import {
   pppOptionsOps,
   radiusServerOps,
   radiusSettingsOps,
-  text,
   type PPPoEAdvancedDraft,
   type PPPoEAuthDraft,
   type PPPoEGeneralDraft,
@@ -231,7 +232,6 @@ export const PPPOE_LABEL_LIMITS = {
   name: 120,
   priorityMin: -2147483648,
   priorityMax: 2147483647,
-  factorMin: 0,
 } as const;
 
 /** Priority a new label starts with, and the one a label without a priority uses. */
@@ -240,18 +240,11 @@ export const DEFAULT_LABEL_PRIORITY = 10;
 /** Ratio factor a new label starts with, and the one a rule without a factor uses. */
 export const DEFAULT_LABEL_FACTOR = 0.1;
 
-/** A ratio factor the backend accepts: a finite number at or above the minimum. */
-export function labelFactorValid(factor: number | undefined): boolean {
-  const value = factor ?? DEFAULT_LABEL_FACTOR;
-  return Number.isFinite(value) && value >= PPPOE_LABEL_LIMITS.factorMin;
-}
-
 /** A label priority the table accepts: an integer inside the column range. */
-export function labelPriorityValid(priority: number | undefined): boolean {
-  const value = priority ?? DEFAULT_LABEL_PRIORITY;
-  return Number.isInteger(value)
-    && value >= PPPOE_LABEL_LIMITS.priorityMin
-    && value <= PPPOE_LABEL_LIMITS.priorityMax;
+export function labelPriorityValid(priority: number): boolean {
+  return Number.isInteger(priority)
+    && priority >= PPPOE_LABEL_LIMITS.priorityMin
+    && priority <= PPPOE_LABEL_LIMITS.priorityMax;
 }
 
 export interface PPPoESessionLabelDefinition {
@@ -264,6 +257,34 @@ export interface PPPoESessionLabelDefinition {
   enabled?: boolean;
   rules?: PPPoESessionLabelRule | null;
 }
+
+/** The numeric leaves whose bounds the capabilities serve. */
+export type PPPoERangeKey =
+  | "mtu"
+  | "max_concurrent_sessions"
+  | "thread_count"
+  | "pado_delay"
+  | "pado_sessions"
+  | "interface_cache"
+  | "ppp_min_mtu"
+  | "ppp_mru"
+  | "shaper_fwmark"
+  | "vlan"
+  | "ipv6_prefix_mask"
+  | "ipv6_delegation_prefix"
+  | "radius_timeout"
+  | "radius_max_try"
+  | "radius_acct_interim_interval"
+  | "radius_acct_interim_jitter"
+  | "radius_acct_timeout"
+  | "radius_rate_limit_multiplier"
+  | "port"
+  | "radius_fail_time"
+  | "radius_priority"
+  | "rate_limit"
+  | "lcp_echo";
+
+export type PPPoERanges = Record<PPPoERangeKey, NumberRange>;
 
 export interface PPPoECapabilities {
   version: string;
@@ -309,6 +330,7 @@ export interface PPPoECapabilities {
     thread_count_keywords: string[];
     log_levels: string[];
   };
+  ranges: PPPoERanges;
 }
 
 export interface VyOSResponse {
@@ -345,13 +367,14 @@ class PPPoEServerService {
     });
   }
 
+  /** Active sessions from one device read; without `limit` every session (as the live stream sends). */
   async getSessions(
-    limit = 500,
+    limit?: number,
     offset = 0,
     filters: Record<string, string | number | undefined> = {},
   ): Promise<PPPoESessionsResponse> {
     return apiClient.get<PPPoESessionsResponse>("/vyos/pppoe-server/sessions", {
-      limit: String(limit),
+      ...(limit === undefined ? {} : { limit: String(limit) }),
       offset: String(offset),
       ...Object.fromEntries(
         Object.entries(filters).filter(([, value]) => value !== undefined && value !== ""),
@@ -359,19 +382,18 @@ class PPPoEServerService {
     });
   }
 
+  /** Clears one session; a refused reset (`success: false`) throws its error as an ApiError. */
   async resetSession(username: string): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>(
+    const result = await apiClient.post<VyOSResponse>(
       `/vyos/pppoe-server/sessions/${encodeURIComponent(username)}/reset`,
     );
-  }
-
-  private async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
+    return throwIfFailed(result);
   }
 
   /**
-   * Commit one batch; a rejected commit throws its error as an ApiError. A
-   * draft that changed nothing has nothing to send, so no POST is made.
+   * Commit one batch; a rejected commit throws its error as an ApiError. A draft that changed
+   * nothing has nothing to send, so no POST is made. The page reloads the config with
+   * `getConfig(true)` after every save, so no cache refresh here.
    */
   async batchConfigure(itemName: string, operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return { success: true };
@@ -379,15 +401,7 @@ class PPPoEServerService {
       item_name: itemName,
       operations,
     });
-    if (!result.success) throw { message: result.error || "" } as ApiError;
-    // The commit landed; a failed cache refresh must not report it as failed.
-    // The page reloads the config after every save anyway.
-    try {
-      await this.refreshConfig();
-    } catch {
-      // ignored on purpose
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateGeneralSettings(current: PPPoEConfigResponse, draft: PPPoEGeneralDraft): Promise<VyOSResponse> {

@@ -11,9 +11,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, FolderOpen, Loader2 } from "lucide-react";
+import { FolderOpen, Loader2 } from "lucide-react";
 import { containerService } from "@/lib/api/container";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
   open: boolean;
@@ -30,14 +31,10 @@ export function SetupDirectoryModal({ open, onCreated }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const result = await containerService.createBaseDir();
-      if (result.success) {
-        onCreated();
-      } else {
-        setError(result.error || t("setupDir.failed"));
-      }
+      await containerService.createBaseDir();
+      onCreated();
     } catch (err: unknown) {
-      setError((err as ApiError).message || t("setupDir.failed"));
+      setError(caughtMessage(err, t("setupDir.failed")));
     } finally {
       setLoading(false);
     }
@@ -63,12 +60,7 @@ export function SetupDirectoryModal({ open, onCreated }: Props) {
           /config/containers
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button onClick={handleCreate} disabled={loading} className="w-full">

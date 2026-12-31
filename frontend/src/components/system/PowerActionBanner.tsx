@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,10 +12,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { AlertCircle, AlertTriangle, Power, PowerOff, X } from "lucide-react";
+import { AlertTriangle, Power, PowerOff, X } from "lucide-react";
 import { powerService, PowerStatusResponse } from "@/lib/api/power";
+import { countdownParts } from "@/lib/api/power-schedule";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 
 interface PowerActionBannerProps {
@@ -61,27 +63,11 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
     if (!scheduledFor) return;
 
     const updateCountdown = () => {
-      const setText = (text: string) => setCountdown({ for: scheduledFor, text });
-      const scheduledTime = new Date(scheduledFor);
-      const now = new Date();
-      const diff = scheduledTime.getTime() - now.getTime();
-
-      if (diff <= 0) {
-        setText(t("executingNow"));
-        return;
-      }
-
-      const hours = Math.floor(diff / (1000 * 60 * 60));
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-
-      if (hours > 0) {
-        setText(t("countdownHours", { hours, minutes, seconds }));
-      } else if (minutes > 0) {
-        setText(t("countdownMinutes", { minutes, seconds }));
-      } else {
-        setText(t("countdownSeconds", { seconds }));
-      }
+      const left = countdownParts(new Date(scheduledFor).getTime() - Date.now());
+      const text = left
+        ? t("inCountdown", { countdown: t(left.key, left.values) })
+        : `${t("executingNow")} • `;
+      setCountdown({ for: scheduledFor, text });
     };
 
     updateCountdown();
@@ -113,7 +99,7 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
         await powerService.poweroff({ action: "cancel" });
       }
     } catch (err) {
-      setCancelError((err as ApiError).message || t("cancelFailed"));
+      setCancelError(caughtMessage(err, t("cancelFailed")));
       setCancelling(false);
       return;
     }
@@ -133,10 +119,10 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
     return (
       <div className="bg-green-50 dark:bg-green-950/20 border-b border-green-200 dark:border-green-900">
         <div className="container mx-auto px-4 py-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Power className="h-5 w-5 text-green-600 dark:text-green-400" />
-              <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-3">
+              <Power className="h-5 w-5 shrink-0 text-green-600 dark:text-green-400" />
+              <div className="min-w-0">
                 <p className="text-sm font-medium text-green-900 dark:text-green-100">
                   {status.action_type === "reboot" ? t("rebootCancelled") : t("poweroffCancelled")}
                 </p>
@@ -148,6 +134,7 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
             <Button
               variant="ghost"
               size="sm"
+              aria-label={tc("close")}
               onClick={() => setDismissedNotice(noticeKey)}
             >
               <X className="h-4 w-4" />
@@ -175,21 +162,20 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
   return (
     <div className={`${bgColor} border-b`}>
       <div className="container mx-auto px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-3">
             {isReboot ? (
-              <Power className={`h-5 w-5 ${iconColor} animate-pulse`} />
+              <Power className={`h-5 w-5 shrink-0 ${iconColor} animate-pulse`} />
             ) : (
-              <PowerOff className={`h-5 w-5 ${iconColor} animate-pulse`} />
+              <PowerOff className={`h-5 w-5 shrink-0 ${iconColor} animate-pulse`} />
             )}
-            <div>
+            <div className="min-w-0">
               <p className={`text-sm font-medium ${textColor}`}>
                 <AlertTriangle className="h-4 w-4 inline mr-1" />
                 {isReboot ? t("rebootScheduled") : t("poweroffScheduled")}
               </p>
               <p className={`text-xs ${subtextColor}`}>
-                {countdown && countdown.for === status?.scheduled_time &&
-                  t("inCountdown", { countdown: countdown.text })}
+                {countdown && countdown.for === status?.scheduled_time && countdown.text}
                 {t("scheduledBy", { name: status?.scheduled_by_name || t("unknown") })}
                 {status?.scheduled_time &&
                   ` • ${new Date(status.scheduled_time).toLocaleString()}`}
@@ -220,19 +206,14 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
             <DialogTitle>{isReboot ? t("cancelRebootTitle") : t("cancelPoweroffTitle")}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="wrap-anywhere">
               {t("scheduledBy", { name: status?.scheduled_by_name || t("unknown") })}
               {status?.scheduled_time &&
                 ` • ${new Date(status.scheduled_time).toLocaleString()}`}
             </DialogDescription>
           </DialogHeader>
 
-          {cancelError && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0" />
-              <p className="text-sm text-destructive">{cancelError}</p>
-            </div>
-          )}
+          <FormErrorLine message={cancelError} />
 
           <DialogFooter>
             <Button variant="outline" onClick={closeConfirm} disabled={cancelling}>

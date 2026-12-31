@@ -1,18 +1,24 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   containerDeleteOps,
   containerNameProblem,
   containerOps,
+  containerPortPatched,
   containerProblem,
   containerRootDeleteOps,
+  containerWithDrafts,
   emptyContainer,
   MACVLAN_PARENT_TYPES,
-  MASKED_SECRET,
   networkDeleteOps,
   networkNameProblem,
   networkOps,
   networkProblem,
+  networkWithDrafts,
+  NO_CONTAINER_DRAFTS,
+  NO_NETWORK_DRAFTS,
   registryDeleteOps,
   registryOps,
   registryProblem,
@@ -25,9 +31,13 @@ import {
   type ContainerFeatures,
   type ContainerInstance,
   type ContainerNetworkConfig,
+  type ContainerRanges,
   type ContainerRegistry,
   type ContainerValues,
 } from "./container";
+import { MASKED_SECRET } from "../save-ops";
+import { APP_CATALOG, type AppField } from "../apps-catalog";
+import { appFieldValues, appNumberProblem, appNumberRange } from "../../components/container/container-form";
 
 const ON: ContainerFeatures = {
   allow_host_cgroups: true,
@@ -57,6 +67,24 @@ const VALUES: ContainerValues = {
   network_mac_keywords: ["auto"],
   health_check_interval_keywords: ["disable"],
 };
+/** As the backend serves them on 1.4. */
+const RANGES_1_4: ContainerRanges = {
+  memory: { min: 0, max: 16384 },
+  shared_memory: { min: 0, max: 8192 },
+  uid: { min: 0, max: 65535 },
+  gid: { min: 0, max: 65535 },
+};
+/** 1.5 adds the bounds of its own leaves. */
+const RANGES = {
+  ...RANGES_1_4,
+  stop_timeout: { min: 1, max: 60 },
+  health_check_interval: { min: 1, max: 16384 },
+  health_check_timeout: { min: 1, max: 16384 },
+  health_check_retry: { min: 0, max: 255 },
+  tmpfs_size: { min: 1, max: 65535 },
+  network_mtu: { min: 68, max: 16000 },
+  registry_mirror_port: { min: 1, max: 65535 },
+} satisfies ContainerRanges;
 const RULES_15 = { name_server_needs_no_name_server: true, unique_attachment_addresses: true };
 const RULES_14 = { name_server_needs_no_name_server: false, unique_attachment_addresses: false };
 const NO_KEYWORDS: ContainerValues = { ...VALUES, network_mac_keywords: [], health_check_interval_keywords: [] };
@@ -85,6 +113,7 @@ function web(overrides: Partial<ContainerInstance> = {}): ContainerInstance {
 
 const ctx = (overrides: Partial<ContainerProblemContext> = {}): ContainerProblemContext => ({
   features: ON,
+  ranges: RANGES,
   existingNames: [],
   networks: [NET],
   values: VALUES,
@@ -242,6 +271,23 @@ describe("containerOps", () => {
     assert.deepEqual(names(ops), ["set_name", "set_name_image", "set_name_network"]);
   });
 
+  it("neither checks nor sends a 1.5-only number on a device that serves no bounds for it", () => {
+    const typed = web({
+      stop_timeout: "64e",
+      health_check: { interval: "64e", retry: "64e", timeout: "64e" },
+      tmpfs_mounts: [{ name: "t", destination: "/t", size: "64e" }],
+    });
+    assert.equal(containerProblem(null, typed, ctx({ features: OFF, ranges: RANGES_1_4, values: NO_KEYWORDS, rules: RULES_14 })), null);
+    assert.deepEqual(containerOps(web(), typed, OFF), []);
+    const net = { ...NET, mtu: "64e" };
+    assert.equal(networkProblem(NET, net, { features: OFF, ranges: RANGES_1_4, existingNames: [], rules: RULES_14, containers: [] }), null);
+    assert.deepEqual(networkOps(NET, net, OFF), []);
+    const registry: ContainerRegistry = { name: "r", disabled: false, insecure: false, authentication: null, mirror: null };
+    const mirrored = { ...registry, mirror: { address: null, host_name: null, path: null, port: "64e" } };
+    assert.equal(registryProblem(registry, mirrored, { features: OFF, ranges: RANGES_1_4, values: NO_KEYWORDS, existingNames: [] }), null);
+    assert.deepEqual(registryOps(registry, mirrored, OFF), []);
+  });
+
   it("trims names so a padded row matches the stored entry", () => {
     const before = web({ environments: [{ name: "A", value: "1" }] });
     assert.deepEqual(containerOps(before, web({ environments: [{ name: " A ", value: "2" }] }), ON), [
@@ -257,54 +303,73 @@ describe("containerOps", () => {
 
 describe("containerProblem", () => {
   it("checks the create name against the router regex and configured names", () => {
-    assert.equal(containerNameProblem("", [])?.key, "nameRequired");
-    assert.equal(containerNameProblem("-x", [])?.key, "nameInvalid");
-    assert.equal(containerNameProblem("web", ["web"])?.key, "nameExists");
+    assert.equal(containerNameProblem("", [])?.problem, "nameRequired");
+    assert.equal(containerNameProblem("-x", [])?.problem, "nameInvalid");
+    assert.equal(containerNameProblem("web", ["web"])?.problem, "nameExists");
     assert.equal(containerNameProblem(" web2 ", ["web"]), null);
   });
 
   it("requires an image and exactly one of network or host networks", () => {
-    assert.equal(containerProblem(null, web({ image: "" }), ctx())?.key, "imageRequired");
-    assert.equal(containerProblem(null, web({ networks: [] }), ctx())?.key, "networkRequired");
-    assert.equal(containerProblem(null, web({ allow_host_networks: true }), ctx())?.key, "networkAndHost");
+    assert.equal(containerProblem(null, web({ image: "" }), ctx())?.problem, "imageRequired");
+    assert.equal(containerProblem(null, web({ networks: [] }), ctx())?.problem, "networkRequired");
+    assert.equal(containerProblem(null, web({ allow_host_networks: true }), ctx())?.problem, "networkAndHost");
     assert.equal(containerProblem(null, web(), ctx()), null);
   });
 
+  it("checks the container and network descriptions as the lab does: UTF-8 bytes, one line, no quote", () => {
+    const container = (description: string) => containerProblem(null, web({ description }), ctx());
+    const network = (description: string) =>
+      networkProblem(NET, { ...NET, description }, { features: ON, ranges: RANGES, existingNames: [], rules: RULES_15, containers: [] });
+    for (const check of [container, network]) {
+      assert.equal(check("x".repeat(255)), null);
+      assert.equal(check("测".repeat(85)), null);
+      assert.deepEqual(check("测".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+      assert.deepEqual(check("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+      assert.deepEqual(check("a\nb"), { problem: "descriptionMultiline", params: {} });
+    }
+  });
+
   it("checks value bounds with the lab ranges", () => {
-    assert.deepEqual(containerProblem(null, web({ memory: "16385" }), ctx()), {
-      key: "memoryRange", values: { min: 0, max: 16384 }, section: undefined,
-    });
-    assert.equal(containerProblem(null, web({ memory: "1.5" }), ctx())?.key, "memoryRange");
-    assert.equal(containerProblem(null, web({ cpu_quota: "0.1234" }), ctx())?.key, "cpuQuotaInvalid");
-    assert.equal(containerProblem(null, web({ gid: "5" }), ctx())?.key, "gidNeedsUid");
-    assert.equal(containerProblem(null, web({ command: "echo \"hi\"" }), ctx())?.key, "commandInvalid");
-    assert.equal(containerProblem(null, web({ stop_timeout: "61" }), ctx())?.key, "stopTimeoutRange");
+    assert.deepEqual(containerProblem(null, web({ memory: "16385" }), ctx()), { problem: "memoryRange", params: { min: 0, max: 16384 } });
+    assert.equal(containerProblem(null, web({ memory: "1.5" }), ctx())?.problem, "memoryRange");
+    assert.equal(containerProblem(null, web({ cpu_quota: "0.1234" }), ctx())?.problem, "cpuQuotaInvalid");
+    assert.equal(containerProblem(null, web({ gid: "5" }), ctx())?.problem, "gidNeedsUid");
+    assert.equal(containerProblem(null, web({ command: "echo \"hi\"" }), ctx())?.problem, "commandInvalid");
+    assert.equal(containerProblem(null, web({ stop_timeout: "61" }), ctx())?.problem, "stopTimeoutRange");
     assert.equal(containerProblem(null, web({ stop_timeout: "61" }), ctx({ features: OFF })), null);
     assert.equal(
-      containerProblem(null, web({ health_check: { interval: "16385" } }), ctx())?.key,
+      containerProblem(null, web({ health_check: { interval: "16385" } }), ctx())?.problem,
       "healthIntervalRange",
     );
     assert.equal(containerProblem(null, web({ health_check: { interval: "disable", retry: "0" } }), ctx()), null);
+    // Typed as seconds, only a whole number is valid.
+    const seconds = (interval: string) =>
+      containerProblem(null, web({ health_check: { interval } }), { ...ctx(), intervalInSeconds: true })?.problem ?? null;
+    for (const bad of ["disable", "", " ", "0", "16385", "64e"]) assert.equal(seconds(bad), "healthIntervalRange", bad);
+    for (const ok of ["1", "030", "16384"]) assert.equal(seconds(ok), null, ok);
     // The keyword comes only from the capability list.
     assert.equal(
-      containerProblem(null, web({ health_check: { interval: "disable" } }), ctx({ values: NO_KEYWORDS }))?.key,
+      containerProblem(null, web({ health_check: { interval: "disable" } }), ctx({ values: NO_KEYWORDS }))?.problem,
       "healthIntervalRange",
     );
   });
 
   it("checks the attachment addresses, MAC and name servers", () => {
     const net = (addresses: string[], mac = "") => [{ name: "net1", addresses, mac }];
-    assert.equal(containerProblem(null, web({ networks: net(["10.0.0.300"]) }), ctx())?.key, "networkAddressInvalid");
-    assert.equal(containerProblem(null, web({ networks: net(["10.0.0.2", "10.0.0.3"]) }), ctx())?.key, "networkAddressFamily");
+    assert.equal(containerProblem(null, web({ networks: net(["10.0.0.300"]) }), ctx())?.problem, "networkAddressInvalid");
+    for (const address of ["::ffff:10.0.0.2", "fd00::10.0.0.2", "fe80::1%eth0", "010.0.0.2"]) {
+      assert.equal(containerProblem(null, web({ networks: net([address]) }), ctx())?.problem, "networkAddressInvalid", address);
+    }
+    assert.equal(containerProblem(null, web({ networks: net(["10.0.0.2", "10.0.0.3"]) }), ctx())?.problem, "networkAddressFamily");
     const dual = [{ ...NET, prefixes: ["10.0.0.0/24", "fd00::/64"] }];
     assert.equal(containerProblem(null, web({ networks: net(["10.0.0.2", "fd00::2"]) }), ctx({ networks: dual })), null);
-    assert.equal(containerProblem(null, web({ networks: net([], "zz") }), ctx())?.key, "macInvalid");
+    assert.equal(containerProblem(null, web({ networks: net([], "zz") }), ctx())?.problem, "macInvalid");
     assert.equal(containerProblem(null, web({ networks: net([], "auto") }), ctx()), null);
     assert.equal(containerProblem(null, web({ networks: net([], "02:00:00:00:00:01") }), ctx()), null);
-    assert.equal(containerProblem(null, web({ networks: net([], "02-00-00-00-00-01") }), ctx())?.key, "macInvalid");
-    assert.equal(containerProblem(null, web({ networks: net([], "auto") }), ctx({ values: NO_KEYWORDS }))?.key, "macInvalid");
+    assert.equal(containerProblem(null, web({ networks: net([], "02-00-00-00-00-01") }), ctx())?.problem, "macInvalid");
+    assert.equal(containerProblem(null, web({ networks: net([], "auto") }), ctx({ values: NO_KEYWORDS }))?.problem, "macInvalid");
     assert.equal(
-      containerProblem(null, web({ name_servers: ["1.1.1.1"] }), ctx())?.key,
+      containerProblem(null, web({ name_servers: ["1.1.1.1"] }), ctx())?.problem,
       "nameServerNeedsNoNameServer",
     );
     assert.equal(
@@ -318,21 +383,17 @@ describe("containerProblem", () => {
   it("keeps attachment addresses inside the network prefix of their family, off the first host", () => {
     const at = (addresses: string[], networks = [NET]) =>
       containerProblem(null, web({ networks: [{ name: "net1", addresses, mac: "" }] }), ctx({ networks, rules: RULES_14 }));
-    assert.deepEqual(at(["10.0.1.5"]), {
-      key: "networkAddressOutsidePrefix", values: { address: "10.0.1.5", prefix: "10.0.0.0/24" }, section: undefined,
-    });
-    assert.deepEqual(at(["fd00::5"]), {
-      key: "networkAddressNoPrefix", values: { address: "fd00::5", network: "net1" }, section: undefined,
-    });
-    assert.equal(at(["10.0.0.1"])?.key, "networkAddressReserved");
+    assert.deepEqual(at(["10.0.1.5"]), { problem: "networkAddressOutsidePrefix", params: { address: "10.0.1.5", prefix: "10.0.0.0/24" } });
+    assert.deepEqual(at(["fd00::5"]), { problem: "networkAddressNoPrefix", params: { address: "fd00::5", network: "net1" } });
+    assert.equal(at(["10.0.0.1"])?.problem, "networkAddressReserved");
     assert.equal(at(["10.0.0.0"]), null);
     assert.equal(at(["10.0.0.2"]), null);
     const v6 = [{ ...NET, prefixes: ["fd00:1::/64"] }];
-    assert.equal(at(["fd00:1::1"], v6)?.key, "networkAddressReserved");
+    assert.equal(at(["fd00:1::1"], v6)?.problem, "networkAddressReserved");
     assert.equal(at(["fd00:1::2"], v6), null);
-    assert.equal(at(["fd00:2::2"], v6)?.key, "networkAddressOutsidePrefix");
+    assert.equal(at(["fd00:2::2"], v6)?.problem, "networkAddressOutsidePrefix");
     const wide = [{ ...NET, prefixes: ["172.31.0.0/16"] }];
-    assert.equal(at(["172.31.0.1"], wide)?.key, "networkAddressReserved");
+    assert.equal(at(["172.31.0.1"], wide)?.problem, "networkAddressReserved");
     assert.equal(at(["172.31.250.1"], wide), null);
   });
 
@@ -341,12 +402,8 @@ describe("containerProblem", () => {
     const keyword = web({ name: "cache", networks: [{ name: "net1", addresses: [], mac: "auto" }] });
     const draft = (addresses: string[], mac = "") => web({ networks: [{ name: "net1", addresses, mac }] });
     const containers = [other, keyword];
-    assert.deepEqual(containerProblem(null, draft(["10.0.0.5"]), ctx({ containers })), {
-      key: "networkAddressInUse", values: { address: "10.0.0.5", name: "db" }, section: undefined,
-    });
-    assert.deepEqual(containerProblem(null, draft([], "02:00:00:00:00:05"), ctx({ containers })), {
-      key: "macInUse", values: { mac: "02:00:00:00:00:05", name: "db" }, section: undefined,
-    });
+    assert.deepEqual(containerProblem(null, draft(["10.0.0.5"]), ctx({ containers })), { problem: "networkAddressInUse", params: { address: "10.0.0.5", name: "db" } });
+    assert.deepEqual(containerProblem(null, draft([], "02:00:00:00:00:05"), ctx({ containers })), { problem: "macInUse", params: { mac: "02:00:00:00:00:05", name: "db" } });
     // A keyword MAC is never unique; 1.4 allows both duplicates.
     assert.equal(containerProblem(null, draft([], "auto"), ctx({ containers })), null);
     assert.equal(containerProblem(null, draft(["10.0.0.5"], "02:00:00:00:00:05"), ctx({ containers, rules: RULES_14 })), null);
@@ -357,47 +414,45 @@ describe("containerProblem", () => {
   it("accepts the port-range forms the lab accepts", () => {
     const port = (source: string) => containerProblem(null, web({
       ports: [{ name: "p", source, destination: "80", protocol: null, listen_addresses: [] }],
-    }), ctx())?.key ?? null;
-    for (const ok of ["80", "08080", "1", "65535", "80-90", "90-90", "1-65535", "http", "ssh", "x11+tcp"]) {
+    }), ctx())?.problem ?? null;
+    for (const ok of ["80", "08080", "080-090", "1", "65535", "80-90", "90-90", "1-65535", "http", "http-alt"]) {
       assert.equal(port(ok), null, ok);
     }
-    for (const bad of ["90-80", "0", "65536", "80:90", "1-", "-1", "0-10", "10-65536", "123456-1", "8 0", "-http"]) {
+    for (const bad of ["90-80", "0", "65536", "80:90", "1-", "-1", "0-10", "10-65536", "123456-1", "8 0", "80 -90", "000080-90", "80-000090", "00", "-http", "z39.50"]) {
       assert.equal(port(bad), "portSourceInvalid", bad);
     }
   });
 
   it("names the row for every per-row error", () => {
     const blank = containerProblem(null, web({ devices: [{ name: "", source: "/dev/x", destination: "" }] }), ctx());
-    assert.deepEqual(blank, { key: "rowNameRequired", values: { row: 1 }, section: "devices" });
+    assert.deepEqual(blank, { problem: "rowNameRequired", params: { row: 1 }, section: "devices" });
     // A blank row the user added and never filled is dropped.
     assert.equal(containerProblem(null, web({ devices: [{ name: " ", source: "", destination: "" }] }), ctx()), null);
     const dup = containerProblem(null, web({
       labels: [{ name: "a", value: "1" }, { name: "a ", value: "2" }],
     }), ctx());
-    assert.deepEqual(dup, { key: "rowDuplicate", values: { name: "a" }, section: "labels" });
+    assert.deepEqual(dup, { problem: "rowDuplicate", params: { name: "a" }, section: "labels" });
     assert.equal(
-      containerProblem(null, web({ ports: [{ name: "a,b", source: "1", destination: "1", protocol: null, listen_addresses: [] }] }), ctx())?.key,
+      containerProblem(null, web({ ports: [{ name: "a,b", source: "1", destination: "1", protocol: null, listen_addresses: [] }] }), ctx())?.problem,
       "rowNameComma",
     );
-    assert.deepEqual(containerProblem(null, web({ labels: [{ name: "app", value: "" }] }), ctx()), {
-      key: "labelValueRequired", values: { name: "app" }, section: undefined,
-    });
+    assert.deepEqual(containerProblem(null, web({ labels: [{ name: "app", value: "" }] }), ctx()), { problem: "labelValueRequired", params: { name: "app" } });
     assert.equal(containerProblem(null, web({ environments: [{ name: "A", value: "" }] }), ctx()), null);
-    assert.equal(containerProblem(null, web({ environments: [{ name: "A.B", value: "1" }] }), ctx())?.key, "environmentNameInvalid");
+    assert.equal(containerProblem(null, web({ environments: [{ name: "A.B", value: "1" }] }), ctx())?.problem, "environmentNameInvalid");
     assert.equal(
-      containerProblem(null, web({ ports: [{ name: "p", source: "80-70", destination: "80", protocol: null, listen_addresses: [] }] }), ctx())?.key,
+      containerProblem(null, web({ ports: [{ name: "p", source: "80-70", destination: "80", protocol: null, listen_addresses: [] }] }), ctx())?.problem,
       "portSourceInvalid",
     );
     assert.equal(
-      containerProblem(null, web({ tmpfs_mounts: [{ name: "t", destination: "/t", size: "65536" }] }), ctx())?.key,
+      containerProblem(null, web({ tmpfs_mounts: [{ name: "t", destination: "/t", size: "65536" }] }), ctx())?.problem,
       "tmpfsSizeRange",
     );
     assert.equal(
-      containerProblem(null, web({ volumes: [{ name: "v", source: "", destination: "/d" }] }), ctx())?.key,
+      containerProblem(null, web({ volumes: [{ name: "v", source: "", destination: "/d" }] }), ctx())?.problem,
       "volumeSourceRequired",
     );
     assert.equal(
-      containerProblem(null, web({ networks: [], allow_host_networks: true, sysctl_params: [{ name: "net.core.x", value: "1" }] }), ctx())?.key,
+      containerProblem(null, web({ networks: [], allow_host_networks: true, sysctl_params: [{ name: "net.core.x", value: "1" }] }), ctx())?.problem,
       "sysctlHostNetworks",
     );
   });
@@ -452,14 +507,17 @@ describe("networkOps / networkProblem", () => {
   it("checks the lab name regex, prefixes, gateways and MACVLAN", () => {
     const p = (draft: Partial<ContainerNetworkConfig>, original: ContainerNetworkConfig | null = null) =>
       networkProblem(original, { ...NET, ...draft }, {
-        features: ON, existingNames: ["used"], rules: RULES_15, containers: [],
-      })?.key ?? null;
-    assert.equal(networkNameProblem("twelve-chars", [])?.key, "nameInvalid");
+        features: ON, ranges: RANGES, existingNames: ["used"], rules: RULES_15, containers: [],
+      })?.problem ?? null;
+    assert.equal(networkNameProblem("twelve-chars", [])?.problem, "nameInvalid");
     assert.equal(networkNameProblem("a_b-1", []), null);
     assert.equal(p({ name: "used" }), "nameExists");
     assert.equal(p({ prefixes: [] }), "prefixRequired");
     assert.equal(p({ prefixes: ["10.0.0.1/24"] }), "prefixInvalid");
     assert.equal(p({ prefixes: ["fd00::1/64"] }), "prefixInvalid");
+    for (const prefix of ["::ffff:10.0.0.0/120", "fd00::10.0.0.0/120", "fd00::/064", "10.0.0.0/024"]) {
+      assert.equal(p({ prefixes: [prefix] }), "prefixInvalid", prefix);
+    }
     assert.equal(p({ prefixes: ["10.0.0.0/24", "10.1.0.0/24"] }), "prefixFamily");
     assert.equal(p({ gateways: ["10.1.0.1"] }), "gatewayNotInPrefix");
     assert.equal(p({ gateways: ["fd00::1"] }), "gatewayNotInPrefix");
@@ -481,15 +539,11 @@ describe("networkOps / networkProblem", () => {
     const dns = web({ name: "dns", name_servers: ["1.1.1.1"], networks: [{ name: "net1", addresses: ["10.0.0.5"], mac: null }] });
     const elsewhere = web({ name: "x", name_servers: ["1.1.1.1"], networks: [{ name: "net2", addresses: [], mac: null }] });
     const check = (draft: Partial<ContainerNetworkConfig>, rules = RULES_15, containers = [dns, elsewhere]) =>
-      networkProblem(loaded, { ...loaded, ...draft }, { features: ON, existingNames: [], rules, containers });
-    assert.deepEqual(check({ no_name_server: false }), {
-      key: "noNameServerInUse", values: { name: "dns" }, section: undefined,
-    });
+      networkProblem(loaded, { ...loaded, ...draft }, { features: ON, ranges: RANGES, existingNames: [], rules, containers });
+    assert.deepEqual(check({ no_name_server: false }), { problem: "noNameServerInUse", params: { name: "dns" } });
     assert.equal(check({ no_name_server: false }, RULES_14), null);
     assert.equal(check({ no_name_server: false }, RULES_15, [elsewhere]), null);
-    assert.deepEqual(check({ prefixes: ["10.1.0.0/24"] }), {
-      key: "prefixInUse", values: { name: "dns", address: "10.0.0.5" }, section: undefined,
-    });
+    assert.deepEqual(check({ prefixes: ["10.1.0.0/24"] }), { problem: "prefixInUse", params: { name: "dns", address: "10.0.0.5" } });
     assert.equal(check({ prefixes: ["10.0.0.0/16"] }), null);
   });
 });
@@ -503,7 +557,7 @@ describe("registryOps / registryProblem", () => {
     mirror: null,
   };
   const rp = (original: ContainerRegistry | null, draft: ContainerRegistry) =>
-    registryProblem(original, draft, { features: ON, values: VALUES, existingNames: ["quay.io"] })?.key ?? null;
+    registryProblem(original, draft, { features: ON, ranges: RANGES, values: VALUES, existingNames: ["quay.io"] })?.problem ?? null;
 
   it("never sends the mask and sets a typed password", () => {
     assert.deepEqual(registryOps(loaded, structuredClone(loaded), ON), []);
@@ -516,7 +570,9 @@ describe("registryOps / registryProblem", () => {
     const cleared = { ...loaded, authentication: { username: "", password: "" } };
     assert.deepEqual(registryOps(loaded, cleared, ON), [{ op: "delete_registry_auth", value: "docker.io" }]);
     assert.equal(rp(loaded, { ...loaded, authentication: { username: "", password: MASKED_SECRET } }), "authBoth");
-    assert.equal(rp(null, { ...loaded, name: "r.example", authentication: { username: "u", password: MASKED_SECRET } }), "passwordMask");
+    assert.equal(rp(loaded, { ...loaded, authentication: { username: "u", password: "  " } }), "authBoth");
+    assert.equal(rp(null, { ...loaded, name: "r.example", authentication: { username: "u", password: MASKED_SECRET } }), "secretIsMask");
+    assert.equal(rp(loaded, { ...loaded, authentication: { username: "u", password: `${MASKED_SECRET}x` } }), "secretContainsMask");
     assert.equal(rp(loaded, { ...loaded, authentication: { username: "u", password: "x".repeat(513) } }), "passwordInvalid");
   });
 
@@ -543,7 +599,111 @@ describe("registryOps / registryProblem", () => {
     assert.equal(m({ host_name: "m-1.example." }), null);
     assert.equal(m({ host_name: "-mirror" }), "mirrorHostNameInvalid");
     assert.equal(m({ host_name: "mirror_1" }), "mirrorHostNameInvalid");
+    assert.equal(m({ address: "fe80::9%eth0" }), null);
+    for (const address of ["fe8::9%eth0", "fe80::9%", "::ffff:10.0.0.9", "fe80::9%e th0"]) {
+      assert.equal(m({ address }), "mirrorAddressInvalid", address);
+    }
     assert.deepEqual(registryDeleteOps("docker.io"), [{ op: "delete_registry", value: "docker.io" }]);
+  });
+});
+
+describe("container numeric leaves", () => {
+  const NOT_WHOLE = ["64e", "1e3", "2.5", "-1", "50abc", "1 0"];
+  type Row = [key: string, set: string, max: string, over: string, change: (value: string) => Partial<ContainerInstance>];
+  const rows: Row[] = [
+    ["memoryRange", "set_name_memory", "16384", "16385", (memory) => ({ memory })],
+    ["sharedMemoryRange", "set_name_shared_memory", "8192", "8193", (shared_memory) => ({ shared_memory })],
+    ["uidRange", "set_name_uid", "65535", "65536", (uid) => ({ uid })],
+    ["gidRange", "set_name_gid", "65535", "65536", (gid) => ({ uid: "5", gid })],
+    ["stopTimeoutRange", "set_name_stop_timeout", "60", "61", (stop_timeout) => ({ stop_timeout })],
+    ["healthIntervalRange", "set_name_health_check_interval", "16384", "16385", (interval) => ({ health_check: { interval } })],
+    ["healthRetryRange", "set_name_health_check_retry", "255", "256", (retry) => ({ health_check: { retry } })],
+    ["healthTimeoutRange", "set_name_health_check_timeout", "16384", "16385", (timeout) => ({ health_check: { timeout } })],
+  ];
+  const tmpfs = (size: string) => web({ tmpfs_mounts: [{ name: "t", destination: "/t", size }] });
+  const mirror = (port: string): ContainerRegistry => ({
+    name: "r", disabled: false, insecure: false, authentication: null, mirror: { address: null, host_name: null, path: null, port },
+  });
+  const netProblem = (mtu: string) =>
+    networkProblem(NET, { ...NET, mtu }, { features: ON, ranges: RANGES, existingNames: [], rules: RULES_15, containers: [] })?.problem;
+  const mirrorProblem = (port: string) =>
+    registryProblem(mirror("5000"), mirror(port), { features: ON, ranges: RANGES, values: VALUES, existingNames: [] })?.problem;
+
+  it("refuses text that is not a whole number in range", () => {
+    for (const [key, , max, over, change] of rows) {
+      for (const bad of [...NOT_WHOLE, over]) assert.equal(containerProblem(null, web(change(bad)), ctx())?.problem, key, `${key} ${bad}`);
+      assert.equal(containerProblem(null, web(change(`0${max}`)), ctx()), null, key);
+    }
+    for (const bad of [...NOT_WHOLE, "", "0", "65536"]) {
+      assert.equal(containerProblem(null, tmpfs(bad), ctx())?.problem, "tmpfsSizeRange", bad);
+      if (bad) assert.equal(mirrorProblem(bad), "mirrorPortRange", bad);
+    }
+    for (const bad of [...NOT_WHOLE, "67", "16001"]) assert.equal(netProblem(bad), "mtuRange", bad);
+  });
+
+  it("sends a padded number without its zeros and reads one equal to the stored number as no change", () => {
+    for (const [key, set, max, , change] of rows) {
+      const ops = containerOps(web(), web(change(`0${max}`)), ON);
+      assert.deepEqual(ops.find((op) => op.op === set), { op: set, value: `web,${max}` }, key);
+      assert.deepEqual(containerOps(web(change(`0${max}`)), web(change(max)), ON), [], key);
+    }
+    assert.deepEqual(containerOps(tmpfs("064"), tmpfs("64"), ON), []);
+    assert.deepEqual(containerOps(tmpfs("64"), tmpfs("065"), ON), [{ op: "set_name_tmpfs_size", value: "web,t,65" }]);
+    assert.deepEqual(networkOps({ ...NET, mtu: "01500" }, { ...NET, mtu: "1500" }, ON), []);
+    assert.deepEqual(networkOps(NET, { ...NET, mtu: "01500" }, ON), [{ op: "set_network_mtu", value: "net1,1500" }]);
+    assert.deepEqual(registryOps(mirror("05000"), mirror("5000"), ON), []);
+    assert.deepEqual(registryOps(mirror("5000"), mirror("05001"), ON), [{ op: "set_registry_mirror_port", value: "r,5001" }]);
+  });
+
+  it("keeps a text leaf as typed", () => {
+    assert.deepEqual(containerOps(web({ description: "7" }), web({ description: "007" }), ON), [
+      { op: "set_name_description", value: "web,007" },
+    ]);
+  });
+
+  it("reads the app wizard's number fields the same way", () => {
+    const fields: AppField[] = [
+      { name: "memory", label: "Memory", type: "number", rangeKey: "memory" },
+      { name: "queue", label: "Queue", type: "number", range: { min: 0, max: 9 } },
+      { name: "password", label: "Password", type: "text" },
+    ];
+    const values = (memory: string, queue = "") => ({ memory, queue, password: "007" });
+    // A field that names a container leaf follows the served bounds, the other its own.
+    const served: ContainerRanges = { ...RANGES_1_4, memory: { min: 0, max: 1024 } };
+    for (const bad of [...NOT_WHOLE, "1025"]) assert.equal(appNumberProblem(fields, values(bad), served)?.name, "memory", bad);
+    for (const ok of ["", "512", " 0512 "]) assert.equal(appNumberProblem(fields, values(ok), served), null, ok);
+    assert.equal(appNumberProblem(fields, values("1025"), RANGES_1_4), null);
+    assert.equal(appNumberProblem(fields, values("512", "10"), served)?.name, "queue");
+    assert.deepEqual(fields.map((field) => field.type === "number" && appNumberRange(field, served)), [{ min: 0, max: 1024 }, { min: 0, max: 9 }, false]);
+    assert.deepEqual(appFieldValues(fields, values(" 0512 ")), { memory: "512", queue: "", password: "007" });
+  });
+
+  it("follows the served bounds", () => {
+    const served = { ...RANGES, memory: { min: 0, max: 100 }, network_mtu: { min: 68, max: 1500 }, registry_mirror_port: { min: 1, max: 80 } };
+    assert.deepEqual(containerProblem(null, web({ memory: "101" }), ctx({ ranges: served }))?.params, { min: 0, max: 100 });
+    assert.equal(
+      networkProblem(NET, { ...NET, mtu: "1501" }, { features: ON, ranges: served, existingNames: [], rules: RULES_15, containers: [] })?.problem,
+      "mtuRange",
+    );
+    assert.equal(
+      registryProblem(mirror("80"), mirror("81"), { features: ON, ranges: served, values: VALUES, existingNames: [] })?.problem,
+      "mirrorPortRange",
+    );
+  });
+
+  it("bounds every number field of the app catalog and keeps its default inside", () => {
+    let checked = 0;
+    for (const app of APP_CATALOG) {
+      const fields = app.installConfig?.fields ?? [];
+      const defaults = Object.fromEntries(fields.map((field) => [field.name, String(field.default ?? "")]));
+      assert.equal(appNumberProblem(fields, defaults, RANGES_1_4), null, app.id);
+      for (const field of fields) {
+        if (field.type !== "number") continue;
+        checked += 1;
+        assert.equal(appNumberProblem(fields, { ...defaults, [field.name]: "99999" }, RANGES_1_4), field, `${app.id} ${field.name}`);
+      }
+    }
+    assert.ok(checked > 0);
   });
 });
 
@@ -609,5 +769,75 @@ describe("removableVolumeDirs", () => {
     assert.deepEqual(removableVolumeDirs(["/config/containers/web"], ["/config/containers/x/../web/db"]), []);
     assert.deepEqual(removableVolumeDirs(["/config/containers/../web"], []), []);
     assert.deepEqual(removableVolumeDirs(["/config//containers/old/"], [""]), ["/config/containers/old"]);
+  });
+});
+
+describe("containerWithDrafts / networkWithDrafts", () => {
+  const port = { name: "http", source: "80", destination: "8080", protocol: null, listen_addresses: ["192.0.2.1"] };
+
+  it("merges each add-box text into its list once, trimmed", () => {
+    const form = { ...web({ name_servers: ["192.0.2.53"] }), networks: [{ name: "net1", addresses: ["10.0.0.5"], mac: null }], ports: [{ ...port, listenDraft: " 192.0.2.2 " }] };
+    const saved = containerWithDrafts(form, { addresses: " fd00::5 ", nameServers: " 192.0.2.54 " });
+    assert.deepEqual(saved.networks[0].addresses, ["10.0.0.5", "fd00::5"]);
+    assert.deepEqual(saved.name_servers, ["192.0.2.53", "192.0.2.54"]);
+    assert.deepEqual(saved.ports, [{ ...port, listen_addresses: ["192.0.2.1", "192.0.2.2"] }]);
+  });
+
+  it("ignores a blank add box and text that is already listed", () => {
+    const form = { ...web({ name_servers: ["192.0.2.53"] }), networks: [{ name: "net1", addresses: ["10.0.0.5"], mac: null }], ports: [{ ...port, listenDraft: "192.0.2.1" }, { ...port, name: "dns" }] };
+    assert.deepEqual(containerWithDrafts(form, NO_CONTAINER_DRAFTS), { ...form, ports: [port, { ...port, name: "dns" }] });
+    const saved = containerWithDrafts(form, { addresses: " 10.0.0.5", nameServers: "  " });
+    assert.deepEqual(saved.networks[0].addresses, ["10.0.0.5"]);
+    assert.deepEqual(saved.name_servers, ["192.0.2.53"]);
+    assert.deepEqual(saved.ports[0].listen_addresses, ["192.0.2.1"]);
+  });
+
+  it("never hands a port row's add-box text to the emit or to another row", () => {
+    const form = { ...web(), ports: [{ ...port, listenDraft: "192.0.2.2" }, { ...port, name: "dns", listen_addresses: [] }] };
+    const saved = containerWithDrafts(form, NO_CONTAINER_DRAFTS);
+    assert.ok(saved.ports.every((row) => !("listenDraft" in row)));
+    assert.deepEqual(saved.ports.map((row) => row.listen_addresses), [["192.0.2.1", "192.0.2.2"], []]);
+    // The text stays with its row when the rows change places.
+    assert.deepEqual(containerWithDrafts({ ...form, ports: [form.ports[1], form.ports[0]] }, NO_CONTAINER_DRAFTS).ports[1].listen_addresses, ["192.0.2.1", "192.0.2.2"]);
+  });
+
+  it("keeps both writes of a port row's add: the new address and the cleared add box, in either order", () => {
+    const form = { ...web(), ports: [{ ...port, name: "dns" }, { ...port, listenDraft: "192.0.2.2" }] };
+    const added = { listen_addresses: ["192.0.2.1", "192.0.2.2"] };
+    const expected = [form.ports[0], { ...port, ...added, listenDraft: "" }];
+    assert.deepEqual(containerPortPatched(containerPortPatched(form, 1, added), 1, { listenDraft: "" }).ports, expected);
+    assert.deepEqual(containerPortPatched(containerPortPatched(form, 1, { listenDraft: "" }), 1, added).ports, expected);
+    // The dialog's port chip editor sends both through it, from the form as it is then.
+    const modal = readFileSync(fileURLToPath(new URL("../../components/container/ContainerModal.tsx", import.meta.url)), "utf8");
+    assert.ok(modal.includes("setDraft((d) => containerPortPatched(d, index, patch));"));
+    assert.ok(modal.includes("onChange={(listen_addresses) => patchPort(index, { listen_addresses })}"));
+    assert.ok(modal.includes("onDraftChange={(listenDraft) => patchPort(index, { listenDraft })}"));
+    // Every field of a port row goes the same way: the row editor's own update is not used.
+    const ports = modal.slice(modal.indexOf('title={t("modal.portMappings")}'));
+    const rows = ports.slice(0, ports.indexOf("</RowList>"));
+    assert.ok(rows.includes("{(row, index) => ("));
+    assert.equal(rows.match(/patchPort\(index, \{/g)?.length, 6);
+    assert.doesNotMatch(rows, /(?<![\w.])update\(/);
+  });
+
+  it("drops the attachment text when the container has no attachment", () => {
+    assert.deepEqual(containerWithDrafts(web({ networks: [] }), { addresses: "10.0.0.5", nameServers: "" }).networks, []);
+  });
+
+  it("checks and emits the typed values", () => {
+    const typed = containerWithDrafts(web(), { addresses: "10.0.0.5", nameServers: "bad" });
+    assert.equal(containerProblem(null, typed, ctx())?.problem, "nameServerInvalid");
+    const saved = containerWithDrafts(web(), { addresses: "10.0.0.5", nameServers: "" });
+    assert.ok(containerOps(null, saved, ON).some((op) => op.op === "set_name_network_address" && op.value === "web,net1,10.0.0.5"));
+  });
+
+  it("merges the network's prefix and gateway add boxes", () => {
+    const saved = networkWithDrafts(NET, { prefixes: " fd00::/64 ", gateways: " 10.0.0.1 " });
+    assert.deepEqual(saved.prefixes, ["10.0.0.0/24", "fd00::/64"]);
+    assert.deepEqual(saved.gateways, ["10.0.0.1"]);
+    assert.deepEqual(networkWithDrafts(NET, NO_NETWORK_DRAFTS), NET);
+    assert.deepEqual(networkWithDrafts(NET, { prefixes: "10.0.0.0/24", gateways: " " }), NET);
+    assert.equal(networkProblem(null, networkWithDrafts({ ...NET, prefixes: [] }, { prefixes: "10.0.0.0/24", gateways: "" }), { features: ON, ranges: RANGES, existingNames: [], rules: RULES_15, containers: [] }), null);
+    assert.equal(networkProblem(null, networkWithDrafts(NET, { prefixes: "bad", gateways: "" }), { features: ON, ranges: RANGES, existingNames: [], rules: RULES_15, containers: [] })?.problem, "prefixInvalid");
   });
 });

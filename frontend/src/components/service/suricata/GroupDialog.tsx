@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
   Dialog,
   DialogContent,
@@ -16,14 +18,14 @@ import {
 } from "@/components/ui/dialog";
 import {
   groupPreview,
-  isAddress,
   isGroupName,
-  isPort,
+  isNewPortValue,
   slugGroupName,
   variableName,
   type SuricataGroup,
   type SuricataMember,
-} from "@/lib/suricata-model";
+} from "@/lib/api/suricata-save-ops";
+import { isIPAddressOrPrefix } from "@/lib/validators/ip-address";
 
 export function GroupDialog({
   open,
@@ -46,36 +48,33 @@ export function GroupDialog({
   const [nameInput, setNameInput] = useState(initial?.name ?? "");
   const [members, setMembers] = useState<SuricataMember[]>(initial?.members ?? []);
   const [refs, setRefs] = useState<SuricataMember[]>(initial?.groups ?? []);
-  const [entry, setEntry] = useState("");
-  const [excludeEntry, setExcludeEntry] = useState(false);
+  const [entryDraft, setEntryDraft] = useState("");
+  const [excludeEntryDraft, setExcludeEntryDraft] = useState(false);
   const [refName, setRefName] = useState("");
   const [excludeRef, setExcludeRef] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const name = editing ? initial.name : slugGroupName(nameInput);
-  const check = kind === "address" ? isAddress : isPort;
+  const check = kind === "address" ? isIPAddressOrPrefix : isNewPortValue;
+  const refChoices = others.filter((item) => item !== name);
 
   function addMember() {
-    const value = entry.trim();
+    const value = entryDraft.trim();
     if (!check(value)) {
       setError(kind === "address" ? t("addressEntryError") : t("portEntryError"));
       return;
     }
-    if (members.some((item) => item.value === value && item.exclude === excludeEntry)) {
+    if (members.some((item) => item.value === value && item.exclude === excludeEntryDraft)) {
       setError(t("entryAlreadyInGroup"));
       return;
     }
-    setMembers([...members, { value, exclude: excludeEntry }]);
-    setEntry("");
-    setExcludeEntry(false);
+    setMembers([...members, { value, exclude: excludeEntryDraft }]);
+    setEntryDraft("");
+    setExcludeEntryDraft(false);
     setError(null);
   }
 
   function addRef() {
-    if (!isGroupName(refName)) {
-      setError(t("chooseAnotherGroup"));
-      return;
-    }
     if (refName === name) {
       setError(t("groupCannotIncludeItself"));
       return;
@@ -103,11 +102,11 @@ export function GroupDialog({
     onOpenChange(false);
   }
 
-  const draft: SuricataGroup = { name: name || "name", members, groups: refs };
+  const draft: SuricataGroup = { name, members, groups: refs };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {editing
@@ -148,8 +147,8 @@ export function GroupDialog({
             <div className="flex gap-2">
               <Input
                 id="suricata-group-entry"
-                value={entry}
-                onChange={(event) => setEntry(event.target.value)}
+                value={entryDraft}
+                onChange={(event) => setEntryDraft(event.target.value)}
                 placeholder={kind === "address" ? t("addressOrPrefix") : t("portOrRange")}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -158,12 +157,12 @@ export function GroupDialog({
                   }
                 }}
               />
-              <Button type="button" variant="outline" onClick={addMember} disabled={!entry.trim()}>
+              <Button type="button" variant="outline" onClick={addMember} disabled={!entryDraft.trim()}>
                 {tc("add")}
               </Button>
             </div>
             <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={excludeEntry} onCheckedChange={(checked) => setExcludeEntry(checked === true)} />
+              <Checkbox checked={excludeEntryDraft} onCheckedChange={(checked) => setExcludeEntryDraft(checked === true)} />
               {kind === "address" ? t("excludeThisAddress") : t("excludeThisPort")}
             </label>
           </div>
@@ -172,17 +171,16 @@ export function GroupDialog({
             <Label htmlFor="suricata-group-ref">{t("includeAnotherGroup")}</Label>
             <MemberList items={refs} nested onChange={setRefs} />
             <div className="flex gap-2">
-              <select
-                id="suricata-group-ref"
-                className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-                value={refName}
-                onChange={(event) => setRefName(event.target.value)}
-              >
-                <option value="">{t("chooseAGroup")}</option>
-                {others.filter((item) => item !== name).map((item) => (
-                  <option key={item} value={item}>${variableName(item)}</option>
-                ))}
-              </select>
+              <div className="flex-1">
+                <NamedListSelect
+                  id="suricata-group-ref"
+                  value={refName}
+                  names={refChoices}
+                  labels={Object.fromEntries(refChoices.map((item) => [item, `$${variableName(item)}`]))}
+                  noneLabel={t("chooseAGroup")}
+                  onValueChange={setRefName}
+                />
+              </div>
               <Button type="button" variant="outline" onClick={addRef} disabled={!refName}>
                 {tc("add")}
               </Button>
@@ -194,9 +192,9 @@ export function GroupDialog({
           </div>
 
           <p className="rounded-md bg-muted px-3 py-2 font-mono text-xs">{name ? groupPreview(draft) : t("nameGroupToPreview")}</p>
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {tc("cancel")}
@@ -220,6 +218,7 @@ function MemberList({
   onChange: (items: SuricataMember[]) => void;
 }) {
   const t = useTranslations("suricata");
+  const tc = useTranslations("common");
   if (items.length === 0) return null;
   return (
     <ul className="space-y-1">
@@ -235,7 +234,7 @@ function MemberList({
             size="sm"
             onClick={() => onChange(items.filter((candidate) => candidate !== item))}
           >
-            {t("remove")}
+            {tc("remove")}
           </Button>
         </li>
       ))}

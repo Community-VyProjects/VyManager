@@ -14,6 +14,7 @@ from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.bfd import BfdMapper
 from vyos_builders.bfd import BfdBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 from bfd_status import BfdPeerStatus, parse_bfd_peers
 from requests.exceptions import RequestException
@@ -118,9 +119,7 @@ async def get_bfd_capabilities(request: Request):
         builder = BfdBatchBuilder(version=service.get_version())
         capabilities = builder.get_capabilities()
 
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
         return capabilities
     except HTTPException:
         raise
@@ -206,8 +205,12 @@ async def bfd_batch_configure(http_request: Request, body: BfdBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = BfdBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            call_comma_batch_op(builder, operation.op, operation.value)
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper raises ValueError for a value it refuses or a leaf this version lacks.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

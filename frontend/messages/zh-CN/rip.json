@@ -57,8 +57,7 @@
     "authType": "认证类型",
     "sendVersion": "发送版本",
     "recvVersion": "接收版本",
-    "splitHorizon": "水平分割",
-    "default": "默认"
+    "splitHorizon": "水平分割"
   },
   "redistribute": {
     "description": "将其他协议的路由重分发到 RIP",
@@ -88,34 +87,29 @@
   },
   "deleteModal": {
     "title": "删除 RIP {type, select, interface {接口} redistribution {重分发} networkDistance {网络距离} network {网络} neighbor {邻居} route {静态路由} passiveInterface {被动接口} rip {配置} other {接口过滤器}}",
-    "description": "确定要删除 RIP {type, select, interface {接口} redistribution {重分发} networkDistance {网络距离} network {网络} neighbor {邻居} route {静态路由} passiveInterface {被动接口} other {接口过滤器}} <mono>{name}</mono> 吗？此操作无法撤销。",
-    "ripDescription": "确定要从此路由器删除全部 RIP 配置吗？此操作无法撤销。",
+    "description": "确定要删除 RIP {type, select, interface {接口} redistribution {重分发} networkDistance {网络距离} network {网络} neighbor {邻居} route {静态路由} passiveInterface {被动接口} other {接口过滤器}} <mono>{name}</mono> 吗？",
+    "ripDescription": "确定要从此路由器删除全部 RIP 配置吗？",
     "confirm": "删除{type, select, interface {接口} redistribution {重分发} networkDistance {网络距离} network {网络} neighbor {邻居} route {静态路由} passiveInterface {被动接口} rip {RIP} other {接口过滤器}}"
   },
   "modal": {
-    "adding": "正在添加...",
-    "optionalHint": "（可选）"
+    "adding": "正在添加..."
   },
   "validation": {
     "selectInterface": "请选择一个接口",
     "selectList": "请至少选择一个访问列表或前缀列表",
     "md5KeyRequired": "请至少添加一个 MD5 密钥",
     "md5KeyIdRequired": "所有 MD5 密钥都必须有密钥 ID",
-    "md5KeyIdRange": "MD5 密钥 ID 必须在 {min} 到 {max} 之间",
     "md5KeyIdDuplicate": "每个 MD5 密钥 ID 只能使用一次",
     "md5PasswordRequired": "所有 MD5 密钥都必须有密码",
-    "md5PasswordInvalid": "MD5 密钥密码最多 {max} 个字符且不能包含空格",
+    "md5PasswordInvalid": "MD5 密钥密码最多 {max} 字节且不能包含空格、引号或控制字符",
     "plaintextRequired": "请输入明文密码",
-    "plaintextInvalid": "明文密码最多 {max} 个字符且不能包含空格",
+    "plaintextInvalid": "明文密码最多 {max} 字节且不能包含空格、引号或控制字符",
     "prefixRequired": "网络前缀为必填项",
     "prefixInvalid": "请输入未设置主机位的 IPv4 前缀，例如 10.0.0.0/8",
     "neighborInvalid": "请输入不含前导零的 IPv4 地址，例如 192.168.1.1",
     "prefixExists": "该前缀已配置",
     "distanceRequired": "距离为必填项",
-    "distanceRange": "距离必须在 {min} 到 {max} 之间",
-    "selectProtocol": "请选择一个协议",
-    "metricRange": "度量值必须在 {min} 到 {max} 之间",
-    "timerRange": "计时器必须在 {min} 到 {max} 秒之间"
+    "selectProtocol": "请选择一个协议"
   },
   "interfaceModal": {
     "editTitle": "编辑 RIP 接口",
@@ -126,9 +120,8 @@
     "md5": "MD5",
     "plaintext": "明文",
     "keyId": "密钥 ID",
-    "password": "密码",
     "addKey": "添加密钥",
-    "plaintextPlaceholder": "密码（最多 {max} 个字符）",
+    "plaintextPlaceholder": "密码（最多 {max} 字节）",
     "sendVersion": "发送版本",
     "receiveVersion": "接收版本",
     "disable": "禁用",
@@ -150,7 +143,6 @@
     "addTitle": "添加重分发",
     "editDescription": "修改 {protocol} 的重分发设置。",
     "addDescription": "配置一个要重分发到 RIP 的新协议。",
-    "selectProtocol": "选择协议",
-    "metricHint": "（可选，{min}-{max}）"
+    "selectProtocol": "选择协议"
   }
 }

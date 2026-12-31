@@ -7,28 +7,34 @@
     "statusStopping": "Stopping…",
     "title": "Monitoring",
     "subtitle": "Real-time monitoring via SSH",
-    "error": "Error",
     "noInstance": "No Active Instance",
     "noInstanceHelp": "Connect to a VyOS instance to start monitoring.",
     "selectCommand": "Select command…",
-    "lines": "Lines:",
+    "lines": "Lines",
     "start": "Start",
     "stop": "Stop",
     "interface": "Interface",
     "selectPlaceholder": "Select…",
     "required": "Required",
-    "filterExpression": "Filter Expression",
     "filterHint": "(BPF syntax, optional)",
-    "buildFilter": "Build Filter",
     "emptyState": "Select a command and click Start to begin monitoring"
+  },
+  "commands": {
+    "monitor_traffic": "Monitor traffic on an interface (tcpdump)",
+    "monitor_log": "Monitor system log in real-time",
+    "monitor_protocol_bgp": "BGP protocol logs",
+    "monitor_protocol_ospf": "OSPF protocol logs",
+    "show_log_tail": "Show recent log entries",
+    "show_log_vpn_ipsec": "IPsec VPN connection logs",
+    "show_log_openvpn": "OpenVPN connection logs",
+    "show_log_l2tp": "L2TP VPN connection logs"
   },
   "table": {
     "timestamp": "Timestamp",
     "rawLine": "Raw Line",
     "value": "Value",
     "addToFilter": "Add to filter",
-    "copyValue": "Copy value",
-    "clear": "Clear"
+    "copyValue": "Copy value"
   },
   "traffic": {
     "packets": "{count, number} pkts",
@@ -38,7 +44,6 @@
     "pause": "Pause",
     "exportPcap": "Export PCAP",
     "time": "Time",
-    "protocol": "Protocol",
     "srcIp": "Src IP",
     "srcPort": "Src Port",
     "dstIp": "Dst IP",
@@ -51,10 +56,6 @@
     "packetDetails": "Packet Details",
     "networkProtocol": "Network Protocol",
     "transportProtocol": "Transport Protocol",
-    "sourceIp": "Source IP",
-    "sourcePort": "Source Port",
-    "destinationIp": "Destination IP",
-    "destinationPort": "Destination Port",
     "tcpFlags": "TCP Flags",
     "lengthBytes": "Length (bytes)",
     "info": "Info"
@@ -65,6 +66,17 @@
     "filterEntries": "Filter entries…",
     "exportCsv": "Export CSV",
     "severity": "Severity",
+    "severities": {
+      "emergency": "Emergency",
+      "alert": "Alert",
+      "critical": "Critical",
+      "error": "Error",
+      "warning": "Warning",
+      "notice": "Notice",
+      "info": "Info",
+      "debug": "Debug",
+      "unknown": "Unknown"
+    },
     "process": "Process",
     "message": "Message",
     "hostname": "Hostname",
@@ -113,6 +125,7 @@
     },
     "ipPlaceholder": "{host} or {network}",
     "conditions": "Conditions",
+    "conditionN": "Condition {n}",
     "addCondition": "Add Condition",
     "where": "where",
     "selectProtocol": "Select protocol…",
@@ -137,6 +150,7 @@
     "generating": "Generating...",
     "generate": "Generate SSH Keypair",
     "publicKey": "Public Key",
+    "copyPublicKey": "Copy public key",
     "installOnVyos": "Install on VyOS",
     "runCommands": "Run the following commands on your VyOS device:",
     "confirming": "Confirming...",
@@ -144,10 +158,9 @@
     "regenerating": "Regenerating...",
     "regenerate": "Regenerate Key",
     "resetHostKey": "Reset host key",
-    "resettingHostKey": "Resetting...",
-    "resetHostKeyHelp": "Forget the pinned server host key. The next connection accepts the key the server presents.",
-    "resetHostKeyConfirm": "Reset the pinned host key? The next connection will trust whatever key the server presents.",
+    "resetHostKeyConfirm": "Reset the pinned host key of <strong>{name}</strong>?",
     "resetHostKeyFailed": "Failed to reset the host key",
-    "resetHostKeyDone": "Host key pin cleared. The next connection will accept the key the server presents."
+    "resetHostKeyDone": "Host key pin cleared. The next connection will accept the key the server presents.",
+    "pendingCommit": "A key generated here is saved as a pending change for this device and is not installed until the pending changes are committed. Commit them, then click \"{button}\". Run the commands below instead only if no pending change holds this key."
   }
 }

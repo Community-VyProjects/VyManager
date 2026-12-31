@@ -1,6 +1,9 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -23,7 +26,6 @@ import {
   Plus,
   Search,
   RefreshCw,
-  AlertCircle,
   Zap,
   MoreHorizontal,
   Pencil,
@@ -31,7 +33,7 @@ import {
   Cpu,
   HardDrive,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   flowtablesService,
@@ -40,60 +42,96 @@ import {
   type FlowtablesCapabilities,
 } from "@/lib/api/firewall-flowtables";
 import { cn } from "@/lib/utils";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FlowtableModal } from "@/components/firewall/FlowtableModal";
-import { DeleteFlowtableModal } from "@/components/firewall/DeleteFlowtableModal";
-import { usePermissions } from "@/hooks/usePermissions";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
 
-export default function FlowtablesPage() {
+function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("firewallFlowtables");
   const tc = useTranslations("common");
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.FIREWALL_FLOWTABLES);
   // Data state
   const [config, setConfig] = useState<FlowtablesConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<FlowtablesCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  /** A failed first load replaces the screen; a failed re-read is a line above the list. */
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   // Modal states
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editingFlowtable, setEditingFlowtable] = useState<Flowtable | null>(null);
-  const [deletingFlowtable, setDeletingFlowtable] = useState<Flowtable | null>(null);
+  // The delete confirm; its action is built from the subject each render.
+  const [confirmSubject, setConfirmSubject] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const fetchConfig = async (refresh: boolean = false) => {
+  const [loads] = useState(() => new Loads());
+  /** Config and offload values load together; either failing shows the error. */
+  const loadData = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
-      setLoading(true);
-      setError(null);
-      const data = await flowtablesService.getConfig(refresh);
+      const [data, caps] = await Promise.all([
+        flowtablesService.getConfig(refresh),
+        flowtablesService.getCapabilities(),
+      ]);
+      if (overtaken()) return;
       setConfig(data);
-    } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
-      console.error("Error fetching flowtables config:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchCapabilities = async () => {
-    try {
-      const caps = await flowtablesService.getCapabilities();
       setCapabilities(caps);
+      setError(null);
     } catch (err) {
-      console.error("Error fetching flowtables capabilities:", err);
+      if (!overtaken()) setError(caughtMessage(err, t("page.loadFailed")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  };
+  }, [t, loads]);
 
   useEffect(() => {
-    fetchConfig();
-    fetchCapabilities();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
-  }, []);
+    void loadData(false);
+  }, [loadData]);
+
+  /** Re-read from the device without swapping the list for the spinner. */
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
 
   const flowtables = config?.flowtables || [];
+
+  const openCreate = () => {
+    if (!hasWrite) return;
+    setCreateModalOpen(true);
+  };
+
+  const openEdit = (flowtable: Flowtable) => {
+    if (!hasWrite) return;
+    setEditingFlowtable(flowtable);
+  };
+
+  const openConfirm = (name: string) => {
+    if (!hasWrite) return;
+    setConfirmSubject(name);
+    setConfirmOpen(true);
+  };
+
+  const pageConfirm = (name: string): PageConfirmAction => ({
+    title: t("delete.title"),
+    description: t("delete.question", { name }),
+    confirmLabel: tc("delete"),
+    failedMessage: t("delete.failed"),
+    destructive: true,
+    run: answeredRun(() => flowtablesService.deleteFlowtable(name), t("delete.failed")),
+    onSuccess: () => void reload(),
+  });
+
+  // The page stays mounted across a reload: a flowtable the reload dropped closes the confirm.
+  const subjectPresent = flowtables.some((ft) => ft.name === confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // Filter flowtables based on search
   const filteredFlowtables = flowtables.filter((ft) => {
@@ -121,6 +159,22 @@ export default function FlowtablesPage() {
     return "bg-blue-500/10 text-blue-500 border-blue-500/20";
   };
 
+  if (loading) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
+  if (!config) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={error} onRetry={() => void reload()} busy={refreshing} />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex flex-col h-full">
@@ -142,13 +196,14 @@ export default function FlowtablesPage() {
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => fetchConfig(true)}
-                disabled={loading}
+                onClick={() => void reload()}
+                disabled={refreshing}
+                aria-label={tc("refresh")}
               >
-                <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+                <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
               </Button>
               {hasWrite && (
-                <Button onClick={() => setCreateModalOpen(true)}>
+                <Button onClick={openCreate} disabled={refreshing}>
                   <Plus className="h-4 w-4 mr-2" />
                   {t("createFlowtable")}
                 </Button>
@@ -162,6 +217,7 @@ export default function FlowtablesPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder={t("page.searchPlaceholder")}
+                aria-label={t("page.searchPlaceholder")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10"
@@ -172,39 +228,13 @@ export default function FlowtablesPage() {
                 count: filteredFlowtables.length,
               })}
             </div>
-            {capabilities && (
-              <div className="ml-auto flex items-center gap-2">
-                {capabilities.features.hardware_offload.supported && (
-                  <Badge variant="outline" className="gap-1 bg-purple-500/10 text-purple-500 border-purple-500/20">
-                    <Cpu className="h-3 w-3" />
-                    {t("page.hwOffload")}
-                  </Badge>
-                )}
-              </div>
-            )}
           </div>
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-auto p-6">
-          {loading ? (
-            <LoadingSpinner message={t("page.loading")} />
-          ) : error ? (
-            <div className="flex items-center justify-center h-full">
-              <Card className="border-destructive max-w-md">
-                <CardContent className="flex items-center gap-4 py-8">
-                  <AlertCircle className="h-8 w-8 text-destructive" />
-                  <div className="flex-1">
-                    <h3 className="font-semibold text-destructive">{t("page.errorTitle")}</h3>
-                    <p className="text-sm text-muted-foreground mt-1">{error}</p>
-                  </div>
-                  <Button onClick={() => fetchConfig(true)} variant="outline">
-                    {t("page.tryAgain")}
-                  </Button>
-                </CardContent>
-              </Card>
-            </div>
-          ) : filteredFlowtables.length === 0 ? (
+        <div className="flex-1 overflow-auto p-6 space-y-4">
+          <FormErrorLine message={error} />
+          {filteredFlowtables.length === 0 ? (
             <div className="flex items-center justify-center h-full">
               <Card className="max-w-md">
                 <CardContent className="flex flex-col items-center text-center py-12 px-8">
@@ -220,7 +250,7 @@ export default function FlowtablesPage() {
                       : t("page.emptyDescription")}
                   </p>
                   {!searchQuery && hasWrite && (
-                    <Button onClick={() => setCreateModalOpen(true)}>
+                    <Button onClick={openCreate} disabled={refreshing}>
                       <Plus className="h-4 w-4 mr-2" />
                       {t("page.createFirst")}
                     </Button>
@@ -281,17 +311,23 @@ export default function FlowtablesPage() {
                         <TableCell className="text-right">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="h-8 w-8">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8"
+                                disabled={refreshing}
+                                aria-label={t("page.actionsFor", { name: ft.name })}
+                              >
                                 <MoreHorizontal className="h-4 w-4" />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => setEditingFlowtable(ft)}>
+                              <DropdownMenuItem onClick={() => openEdit(ft)}>
                                 <Pencil className="h-4 w-4 mr-2" />
                                 {tc("edit")}
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={() => setDeletingFlowtable(ft)}
+                                onClick={() => openConfirm(ft.name)}
                                 className="text-destructive focus:text-destructive"
                               >
                                 <Trash2 className="h-4 w-4 mr-2" />
@@ -311,7 +347,7 @@ export default function FlowtablesPage() {
       </div>
 
       {/* Modals */}
-      {hasWrite && (createModalOpen || editingFlowtable) && (
+      {hasWrite && capabilities && (createModalOpen || editingFlowtable) && (
         <FlowtableModal
           key={editingFlowtable?.name ?? ""}
           onOpenChange={(open) => {
@@ -320,21 +356,29 @@ export default function FlowtablesPage() {
               setEditingFlowtable(null);
             }
           }}
-          onSuccess={() => fetchConfig(true)}
+          onSuccess={() => void reload()}
           existingFlowtables={flowtables}
           existing={editingFlowtable}
-          offloadTypes={capabilities?.offload_types || []}
+          offloadTypes={capabilities.offload_types}
         />
       )}
 
-      {hasWrite && deletingFlowtable && (
-        <DeleteFlowtableModal
-          key={deletingFlowtable.name}
-          onOpenChange={(open) => !open && setDeletingFlowtable(null)}
-          onSuccess={() => fetchConfig(true)}
-          flowtable={deletingFlowtable}
+      {hasWrite && (
+        <PageConfirmDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          action={confirmSubject === null ? null : pageConfirm(confirmSubject)}
         />
       )}
     </AppLayout>
+  );
+}
+
+export default function FlowtablesPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.FIREWALL_FLOWTABLES} page={navTitle("Flowtables")}>
+      {({ hasWrite }) => <FlowtablesScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

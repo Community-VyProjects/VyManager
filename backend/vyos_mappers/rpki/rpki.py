@@ -15,45 +15,34 @@ Config tree (both versions):
     retry-interval
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
+
+# Lab syntax bounds (protocols rpki, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "expire_interval": {"min": 600, "max": 172800},
+    "polling_period": {"min": 1, "max": 86400},
+    "retry_interval": {"min": 1, "max": 7200},
+    "port": {"min": 1, "max": 65535},
+    "preference": {"min": 1, "max": 255},
+}
 
 
-class RpkiMapper(BaseFeatureMapper):
+class RpkiMapper(VersionedNodeMapper):
     """RPKI paths shared by VyOS 1.4 and 1.5."""
 
     # Version-only cache leaf -> every path method for it (on the subclass).
-    _VERSIONED_CACHE_NODES: Dict[str, Tuple[str, ...]] = {
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "source-address": (
             "get_cache_source_address",
             "get_cache_source_address_delete",
         ),
     }
+    _NODE_LABEL = "rpki cache {node}"
 
     def _rpki(self) -> List[str]:
         return ["protocols", "rpki"]
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_cache_nodes(self) -> FrozenSet[str]:
-        """Cache leaves only some VyOS versions have.
-
-        A leaf counts when every path method for it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_CACHE_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_cache_node(self, node: str) -> None:
-        if node not in self.versioned_cache_nodes():
-            raise ValueError(f"rpki cache {node} is not supported on this device")
 
     # ========================================================================
     # Config read
@@ -63,6 +52,9 @@ class RpkiMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_rpki_config
 
         return parse_rpki_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Cache servers

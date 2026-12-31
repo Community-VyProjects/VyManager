@@ -13,27 +13,24 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { RefreshCw, Plus, Pencil, Trash2, Loader2, Zap } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { RefreshCw, Plus, Pencil, Trash2, Zap } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   eventHandlerService,
   EventHandlerConfig,
   EventHandlerEntry,
 } from "@/lib/api/event-handler";
+import { caughtMessage } from "@/lib/api-error";
 import { EventHandlerEventModal } from "./EventHandlerEventModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+
+/** What a page confirm was opened for. */
+type ConfirmSubject = { kind: "deleteEvent"; name: string } | { kind: "removeService" };
 
 export function EventHandlerContent() {
   const t = useTranslations("eventHandler");
@@ -43,62 +40,112 @@ export function EventHandlerContent() {
 
   const [config, setConfig] = useState<EventHandlerConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [eventModalOpen, setEventModalOpen] = useState(false);
+  const [eventModalKey, setEventModalKey] = useState(0);
   const [editingEvent, setEditingEvent] = useState<EventHandlerEntry | null>(null);
-  const [deletingEvent, setDeletingEvent] = useState<string | null>(null);
-  const [actionLoading, setActionLoading] = useState(false);
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await eventHandlerService.getConfig(refresh);
-      setConfig(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const [loads] = useState(() => new Loads());
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      const overtaken = loads.begin();
+      try {
+        const data = await eventHandlerService.getConfig(refresh);
+        if (overtaken()) return;
+        setConfig(data);
+        setError(null);
+      } catch (err) {
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
+      } finally {
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [t, loads],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
 
-  const withAction = async (fn: () => Promise<void>) => {
-    setActionLoading(true);
-    setError(null);
-    try {
-      await fn();
-      await loadData(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
-    } finally {
-      setActionLoading(false);
-    }
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  const writeBusy = refreshing;
+
+  const openEventModal = (event: EventHandlerEntry | null) => {
+    setEditingEvent(event);
+    setEventModalKey((key) => key + 1);
+    setEventModalOpen(true);
+  };
+
+  const handleSubmitEvent = async (event: EventHandlerEntry) => {
+    if (editingEvent) await eventHandlerService.updateEvent(editingEvent, event);
+    else await eventHandlerService.createEvent(event);
+    void reload();
+  };
+
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWritePermission) return;
+    setConfirmSubject(subject);
+    setConfirm(
+      subject.kind === "deleteEvent"
+        ? {
+            title: t("delete.title"),
+            description: t.rich("delete.description", {
+              name: subject.name,
+              mono: (chunks) => <span className="font-mono">{chunks}</span>,
+            }),
+            confirmLabel: tc("delete"),
+            failedMessage: t("delete.failed"),
+            destructive: true,
+            run: () => eventHandlerService.deleteEvent(subject.name),
+            onSuccess: () => void reload(),
+          }
+        : {
+            title: t("remove.title"),
+            description: t("remove.description"),
+            confirmLabel: tc("apply"),
+            failedMessage: t("remove.failed"),
+            destructive: true,
+            run: () => eventHandlerService.deleteService(),
+            onSuccess: () => void reload(),
+          },
+    );
+    setConfirmOpen(true);
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
-  if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>{tc("retry")}</Button>
-      </div>
-    );
+  if (!config) {
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
-  const events = config?.events ?? [];
-  const isConfigured = events.length > 0;
+  const events = config.events;
+  // A refresh that no longer shows the subject the confirm was opened for closes it.
+  const subjectPresent =
+    confirmSubject?.kind === "deleteEvent"
+      ? events.some((ev) => ev.name === confirmSubject.name)
+      : config.configured;
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   return (
     <>
@@ -115,10 +162,10 @@ export function EventHandlerContent() {
                   <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
                   {!hasWritePermission && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                   <Badge
-                    variant={isConfigured ? "default" : "secondary"}
-                    className={isConfigured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
+                    variant={config.configured ? "default" : "secondary"}
+                    className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
                   >
-                    {isConfigured ? t("content.configured") : t("content.unconfigured")}
+                    {config.configured ? t("content.configured") : tc("notConfigured")}
                   </Badge>
                 </div>
                 <p className="text-sm text-muted-foreground mt-0.5">
@@ -128,24 +175,33 @@ export function EventHandlerContent() {
             </div>
             <div className="flex items-center gap-2">
               {hasWritePermission && (
-                <Button
-                  size="sm"
-                  onClick={() => { setEditingEvent(null); setEventModalOpen(true); }}
-                >
+                <Button size="sm" onClick={() => openEventModal(null)} disabled={writeBusy}>
                   <Plus className="h-4 w-4 mr-2" />
                   {t("content.addEvent")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              {hasWritePermission && config.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => openConfirm({ kind: "removeService" })}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("content.removeService")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -161,10 +217,7 @@ export function EventHandlerContent() {
                   {t("content.emptyHint")}
                 </p>
                 {hasWritePermission && (
-                  <Button
-                    size="sm"
-                    onClick={() => { setEditingEvent(null); setEventModalOpen(true); }}
-                  >
+                  <Button size="sm" onClick={() => openEventModal(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("content.addEvent")}
                   </Button>
@@ -218,7 +271,9 @@ export function EventHandlerContent() {
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8"
-                                onClick={() => { setEditingEvent(ev); setEventModalOpen(true); }}
+                                aria-label={tc("edit")}
+                                onClick={() => openEventModal(ev)}
+                                disabled={writeBusy}
                               >
                                 <Pencil className="h-4 w-4" />
                               </Button>
@@ -226,7 +281,9 @@ export function EventHandlerContent() {
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8 text-destructive hover:text-destructive"
-                                onClick={() => setDeletingEvent(ev.name)}
+                                aria-label={tc("delete")}
+                                onClick={() => openConfirm({ kind: "deleteEvent", name: ev.name })}
+                                disabled={writeBusy}
                               >
                                 <Trash2 className="h-4 w-4" />
                               </Button>
@@ -243,44 +300,16 @@ export function EventHandlerContent() {
         </div>
       </div>
 
-      {/* Event modal */}
       <EventHandlerEventModal
+        key={eventModalKey}
         open={eventModalOpen}
-        onOpenChange={(open) => { setEventModalOpen(open); if (!open) setEditingEvent(null); }}
+        onOpenChange={setEventModalOpen}
         event={editingEvent}
-        onSubmit={async (name, fields) => {
-          await eventHandlerService.saveEvent(name, fields);
-          await loadData(true);
-        }}
+        existingNames={events.map((ev) => ev.name)}
+        onSubmit={handleSubmitEvent}
       />
 
-      {/* Delete confirmation */}
-      <AlertDialog open={!!deletingEvent} onOpenChange={(open) => { if (!open) setDeletingEvent(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("delete.description", {
-                name: deletingEvent ?? "",
-                mono: (chunks) => <span className="font-mono">{chunks}</span>,
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() =>
-                withAction(async () => {
-                  await eventHandlerService.deleteEvent(deletingEvent!);
-                  setDeletingEvent(null);
-                })
-              }
-            >
-              {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : tc("delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

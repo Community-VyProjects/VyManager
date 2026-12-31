@@ -7,12 +7,21 @@ the static-mapping hardware address is ``mac``. These leaves exist only here:
 ``ca-certificate``, the Kea ``dynamic-dns-update`` children, and
 ``client-class``.
 """
-import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
-from ..dhcp_server import DHCPServerMapper
+from gql_show import KEY_VARIABLE, EnumValue, Variable, op_field
+from vyos_builders.value_checks import choice, interface_name, route_map_name
 
-_CLIENT_CLASS_NAME = re.compile(r"^[-_a-zA-Z0-9][\w\-\.\+]*$")
+from ..dhcp_server import DDNS_DOMAIN_KINDS, DDNS_SCALAR_FIELDS, DHCPServerMapper
+from ..dhcp_server_catalog import LEAF_RANGES
+
+# Lab validators of the 1.5-only leaves.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "subnet_id": {"min": 1, "max": 4294967294},
+    "ddns_ttl_percent": LEAF_RANGES["ttl-percent"],
+    "ddns_dns_server_id": {"min": 1, "max": 999999},
+    "ddns_dns_server_port": {"min": 1, "max": 65535},
+}
 
 
 class DHCPServerMapperV1_5(DHCPServerMapper):
@@ -20,22 +29,25 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
 
     OPTION_PREFIX = ("option",)
     MAC_LEAF = "mac"
+    # The tag's fqdn validator.
+    MAPPING_PATTERN = r"[A-Za-z0-9][-.A-Za-z0-9]*"
     CATALOG_KEY = "1.5"
     # 1.5 GraphQL ClearDhcpServerLeaseDhcp clears any lease state.
     CLEARS_INACTIVE_LEASES = True
     LEASE_CLEAR_MUTATION = "ClearDhcpServerLeaseDhcp"
 
-    def lease_clear_request(
-        self, address: str, family: str, vrf: Optional[str]
-    ) -> Tuple[str, Dict[str, Any]]:
-        query = (
-            "mutation ($key: String, $family: FamilyDhcp!, $address: String!, $vrf: String) {"
-            f"  {self.LEASE_CLEAR_MUTATION}(data: {{key: $key, family: $family, address: $address, vrf: $vrf}}) {{"
-            "    success errors"
-            "  }"
-            "}"
-        )
-        return query, {"family": family, "address": address, "vrf": vrf}
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
+
+    def lease_clear_request(self, address: str) -> Tuple[str, Dict[str, Any]]:
+        # Family is fixed to inet: an inet6 clear reaches the DHCPv6 server.
+        op = self.LEASE_CLEAR_MUTATION
+        args = {"family": EnumValue("inet"), "address": Variable("address")}
+        field = op_field(op, op, KEY_VARIABLE, args, op_error=True)
+        return "mutation ($key: String, $address: String!) { " + field + " }", {"address": address}
+
+    def failover_address_families(self) -> List[str]:
+        return ["ipv4", "ipv6"]
 
     def ddns_toggle_values(self) -> List[str]:
         return ["enable", "disable"]
@@ -49,10 +61,10 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
     # ==================== Global ====================
 
     def get_listen_interface(self, interface: str) -> List[str]:
-        return ["service", "dhcp-server", "listen-interface", interface]
+        return ["service", "dhcp-server", "listen-interface", interface_name("listen-interface", interface)]
 
     def get_listen_interface_path(self, interface: str) -> List[str]:
-        return ["service", "dhcp-server", "listen-interface", interface]
+        return ["service", "dhcp-server", "listen-interface", interface_name("listen-interface", interface)]
 
     # ==================== Subnet ====================
 
@@ -109,10 +121,10 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
         return ["service", "dhcp-server", "dynamic-dns-update"]
 
     def get_ddns_scalar(self, field: str, value: str) -> List[str]:
-        return self._ddns() + [field, value]
+        return self.get_ddns_scalar_path(field) + [value]
 
     def get_ddns_scalar_path(self, field: str) -> List[str]:
-        return self._ddns() + [field]
+        return self._ddns() + [choice("dynamic-dns-update field", field, DDNS_SCALAR_FIELDS)]
 
     def get_ddns_send_updates(self, value: str) -> List[str]:
         return self._ddns() + ["send-updates", value]
@@ -133,10 +145,10 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
         return self.get_ddns_tsig_key(name) + ["secret", secret]
 
     def get_ddns_domain(self, kind: str, domain: str) -> List[str]:
-        return self._ddns() + [kind, domain]
+        return self._ddns() + [choice("dynamic-dns-update domain list", kind, DDNS_DOMAIN_KINDS), domain]
 
     def get_ddns_domain_path(self, kind: str, domain: str) -> List[str]:
-        return self._ddns() + [kind, domain]
+        return self.get_ddns_domain(kind, domain)
 
     def get_ddns_domain_key_name(self, kind: str, domain: str, key_name: str) -> List[str]:
         return self.get_ddns_domain(kind, domain) + ["key-name", key_name]
@@ -177,9 +189,8 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
         return cleaned
 
     def get_client_class(self, name: str) -> List[str]:
-        if not _CLIENT_CLASS_NAME.match(name or ""):
-            raise ValueError("Invalid client-class name")
-        return ["service", "dhcp-server", "client-class", name]
+        # The lab client-class tag regex is the route-map name regex.
+        return ["service", "dhcp-server", "client-class", route_map_name("client-class name", name or "")]
 
     def get_client_class_path(self, name: str) -> List[str]:
         return self.get_client_class(name)

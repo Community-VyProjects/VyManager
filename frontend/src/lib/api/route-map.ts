@@ -1,9 +1,12 @@
 import { apiClient } from "./client";
-import type { ApiError, VyOSResponse } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { VyOSResponse } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   mapCreateOps,
   mapDeleteOps,
   mapUpdateOps,
+  normalizeMapForm,
   ruleDeleteOps,
   ruleSaveOps,
   type RouteMapForm,
@@ -116,7 +119,7 @@ export interface SetActions {
 }
 
 export interface RouteMapRule {
-  rule_number: number;
+  rule_number: string;
   description: string | null;
   action: string;
   call: string | null;
@@ -133,7 +136,7 @@ export interface RouteMap {
   rules: RouteMapRule[];
 }
 
-export interface RouteMapConfig {
+interface RouteMapConfig {
   route_maps: RouteMap[];
   total: number;
 }
@@ -141,11 +144,6 @@ export interface RouteMapConfig {
 // ============================================================================
 // Capabilities (GET /vyos/route-map/capabilities)
 // ============================================================================
-
-export interface RouteMapRange {
-  min: number;
-  max: number;
-}
 
 export type RouteMapRangeKey =
   | "rule"
@@ -206,7 +204,8 @@ export interface RouteMapCapabilities {
     extcommunity_bandwidth_keywords: string[];
     community_well_known: string[];
   };
-  ranges: Record<RouteMapRangeKey, RouteMapRange>;
+  ranges: Record<RouteMapRangeKey, NumberRange>;
+  /** In UTF-8 bytes, for the route-map and the rule description. */
   description_max_length: number;
   /** The device rejects `set as-path prepend` together with `prepend-last-as`. */
   as_path_prepend_exclusive: boolean;
@@ -229,25 +228,17 @@ export interface RouteMapBatchOperation {
  */
 export interface RouteMapBatchRequest {
   name: string;
-  rule_number?: number;
+  rule_number?: string;
   operations: RouteMapBatchOperation[];
 }
 
 const NO_CHANGES: VyOSResponse = { success: true };
 
-function throwIfFailed(result: VyOSResponse): VyOSResponse {
-  if (!result.success) {
-    const error: ApiError = { message: result.error || "" };
-    throw error;
-  }
-  return result;
-}
-
 // ============================================================================
 // API Service
 // ============================================================================
 
-export class RouteMapService {
+class RouteMapService {
   async getCapabilities(): Promise<RouteMapCapabilities> {
     return apiClient.get<RouteMapCapabilities>("/vyos/route-map/capabilities");
   }
@@ -272,7 +263,7 @@ export class RouteMapService {
   // ========================================================================
 
   async createRouteMap(form: RouteMapForm): Promise<VyOSResponse> {
-    return this.batchConfigure({ name: form.name.trim(), operations: mapCreateOps(form) });
+    return this.batchConfigure({ name: normalizeMapForm(form).name, operations: mapCreateOps(form) });
   }
 
   /** Only the route-map leaves the form changed are sent. */
@@ -280,8 +271,8 @@ export class RouteMapService {
     return this.batchConfigure({ name: original.name, operations: mapUpdateOps(original, form) });
   }
 
-  async deleteRouteMap(routeMap: RouteMap): Promise<VyOSResponse> {
-    return this.batchConfigure({ name: routeMap.name, operations: mapDeleteOps() });
+  async deleteRouteMap(name: string): Promise<VyOSResponse> {
+    return this.batchConfigure({ name, operations: mapDeleteOps() });
   }
 
   // ========================================================================
@@ -291,10 +282,10 @@ export class RouteMapService {
   /** Create a rule (original null) or edit one: only changed leaves are sent. */
   async saveRule(
     routeMapName: string,
-    ruleNumber: number,
+    ruleNumber: string,
     original: RouteMapRule | null,
     form: RouteMapRuleForm,
-    caps: RouteMapCapabilities | null,
+    caps: RouteMapCapabilities,
   ): Promise<VyOSResponse> {
     return this.batchConfigure({
       name: routeMapName,
@@ -303,12 +294,12 @@ export class RouteMapService {
     });
   }
 
-  async deleteRule(routeMapName: string, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(routeMapName: string, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure({ name: routeMapName, rule_number: ruleNumber, operations: ruleDeleteOps() });
   }
 
   /** New order of every rule of the route-map; a rejected commit throws. */
-  async reorderRules(routeMapName: string, ruleNumbers: number[]): Promise<VyOSResponse> {
+  async reorderRules(routeMapName: string, ruleNumbers: string[]): Promise<VyOSResponse> {
     return throwIfFailed(
       await apiClient.post<VyOSResponse>("/vyos/route-map/reorder", {
         name: routeMapName,

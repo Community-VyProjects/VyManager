@@ -10,29 +10,22 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Loader2 } from "lucide-react";
 import {
   PrometheusBlackboxICMPModule,
   PrometheusBlackboxDNSModule,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
-import {
-  NONE_SENTINEL,
-  fromNamedListValue,
-  toNamedListValue,
-} from "@/lib/named-list-select-options";
+import { caughtMessage } from "@/lib/api-error";
+import { rangeIssue } from "@/lib/save-issue";
+import { parseWhole } from "@/lib/validators/number-range";
 
 interface BlackboxModuleModalProps {
   open: boolean;
@@ -89,6 +82,8 @@ export function BlackboxModuleModal({
     if (moduleType === "dns" && !queryName.trim()) {
       return t("common.fieldRequired", { field: t("blackbox.queryNameFqdn") });
     }
+    const bad = rangeIssue("rangeError", timeout, caps.ranges.blackbox_module_timeout);
+    if (bad) return tc("rangeError", { field: t("blackbox.timeoutSeconds"), ...bad.params });
     return null;
   };
 
@@ -103,7 +98,7 @@ export function BlackboxModuleModal({
         name: name.trim(),
         preferred_ip_protocol: preferredIpProtocol || null,
         ip_protocol_fallback: ipProtocolFallback,
-        timeout: timeout ? parseInt(timeout, 10) : null,
+        timeout: parseWhole(timeout),
       };
 
       if (moduleType === "icmp") {
@@ -123,7 +118,7 @@ export function BlackboxModuleModal({
       }
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -138,7 +133,7 @@ export function BlackboxModuleModal({
           </DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
           <div className="space-y-2">
             <Label htmlFor="mod-name">{t("blackbox.moduleName")}</Label>
             <Input
@@ -152,21 +147,15 @@ export function BlackboxModuleModal({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("blackbox.preferredIpProtocol")}</Label>
-            <Select
-              value={toNamedListValue(preferredIpProtocol)}
-              onValueChange={(v) => setPreferredIpProtocol(fromNamedListValue(v))}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                {ipProtocolValues.map((v) => (
-                  <SelectItem key={v} value={v}>{v}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="mod-ip-protocol">{t("blackbox.preferredIpProtocol")}</Label>
+            <NamedListSelect
+              disabled={submitting}
+              id="mod-ip-protocol"
+              value={preferredIpProtocol}
+              names={ipProtocolValues}
+              onValueChange={setPreferredIpProtocol}
+              noneLabel={tc("default")}
+            />
           </div>
 
           <div className="flex items-center gap-2">
@@ -180,18 +169,14 @@ export function BlackboxModuleModal({
             </Label>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="mod-timeout">{t("blackbox.timeoutSeconds")}</Label>
-            <Input
-              id="mod-timeout"
-              type="number"
-              placeholder="5"
-              min={1}
-              max={60}
-              value={timeout}
-              onChange={(e) => setTimeout(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="mod-timeout"
+            label={t("blackbox.timeoutSeconds")}
+            value={timeout}
+            onChange={setTimeout}
+            range={caps.ranges.blackbox_module_timeout}
+            placeholder="5"
+          />
 
           {moduleType === "dns" && (
             <>
@@ -205,32 +190,21 @@ export function BlackboxModuleModal({
                 />
               </div>
               <div className="space-y-2">
-                <Label>{t("blackbox.queryType")}</Label>
-                <Select
-                  value={toNamedListValue(queryType)}
-                  onValueChange={(v) => setQueryType(fromNamedListValue(v))}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                    {dnsQueryTypes.map((qt) => (
-                      <SelectItem key={qt} value={qt}>{qt}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="dns-query-type">{t("blackbox.queryType")}</Label>
+                <NamedListSelect
+                  disabled={submitting}
+                  id="dns-query-type"
+                  value={queryType}
+                  names={dnsQueryTypes}
+                  onValueChange={setQueryType}
+                  noneLabel={tc("default")}
+                />
               </div>
             </>
           )}
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>

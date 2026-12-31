@@ -3,7 +3,8 @@ PIMv6 Command Mapper
 
 Handles command path generation for `protocols pim6` configuration.
 The protocols pim6 templates are the same on VyOS 1.4 and 1.5, so one class
-holds every command and the registry returns it for both.
+holds every command and the registry returns it for both. An interface name
+that cannot be one CLI word raises ValueError.
 
 Config tree:
   protocols pim6/
@@ -35,8 +36,24 @@ Config tree:
 
 from typing import Any, Dict, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from .config_parse import parse_config as parse_pim6_config
+
+# Lab syntax bounds (protocols pim6, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    # join-prune-interval, keep-alive-timer, register-suppress-time, rp keep-alive-timer
+    "timer": {"min": 1, "max": 65535},
+    "packets": {"min": 1, "max": 255},
+    "dr_priority": {"min": 1, "max": 4294967295},
+    "hello": {"min": 1, "max": 180},
+    "mld_interval": {"min": 1, "max": 65535},
+    "last_member_query_count": {"min": 1, "max": 255},
+    "last_member_query_interval": {"min": 100, "max": 6553500},
+    "max_response_time": {"min": 100, "max": 6553500},
+    "mld_version": {"min": 1, "max": 2},
+}
 
 
 class Pim6Mapper(BaseFeatureMapper):
@@ -45,8 +62,14 @@ class Pim6Mapper(BaseFeatureMapper):
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         return parse_pim6_config(self, full_config)
 
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
     def _base(self) -> List[str]:
         return ["protocols", "pim6"]
+
+    def _interface(self, iface: str) -> List[str]:
+        return self._base() + ["interface", interface_name("interface", iface)]
 
     # ========================================================================
     # Global Paths
@@ -109,71 +132,71 @@ class Pim6Mapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_dr_priority(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "dr-priority", value]
+        return self._interface(iface) + ["dr-priority", value]
 
     def get_interface_dr_priority_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "dr-priority"]
+        return self._interface(iface) + ["dr-priority"]
 
     def get_interface_hello(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "hello", value]
+        return self._interface(iface) + ["hello", value]
 
     def get_interface_hello_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "hello"]
+        return self._interface(iface) + ["hello"]
 
     def get_interface_no_bsm(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "no-bsm"]
+        return self._interface(iface) + ["no-bsm"]
 
     def get_interface_no_unicast_bsm(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "no-unicast-bsm"]
+        return self._interface(iface) + ["no-unicast-bsm"]
 
     def get_interface_passive(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "passive"]
+        return self._interface(iface) + ["passive"]
 
     # ========================================================================
     # Interface MLD Paths
     # ========================================================================
 
     def get_interface_mld(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld"]
+        return self._interface(iface) + ["mld"]
 
     def get_interface_mld_disable(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "disable"]
+        return self._interface(iface) + ["mld", "disable"]
 
     def get_interface_mld_interval(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "interval", value]
+        return self._interface(iface) + ["mld", "interval", value]
 
     def get_interface_mld_interval_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "interval"]
+        return self._interface(iface) + ["mld", "interval"]
 
     def get_interface_mld_last_member_query_count(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "last-member-query-count", value]
+        return self._interface(iface) + ["mld", "last-member-query-count", value]
 
     def get_interface_mld_last_member_query_count_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "last-member-query-count"]
+        return self._interface(iface) + ["mld", "last-member-query-count"]
 
     def get_interface_mld_last_member_query_interval(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "last-member-query-interval", value]
+        return self._interface(iface) + ["mld", "last-member-query-interval", value]
 
     def get_interface_mld_last_member_query_interval_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "last-member-query-interval"]
+        return self._interface(iface) + ["mld", "last-member-query-interval"]
 
     def get_interface_mld_max_response_time(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "max-response-time", value]
+        return self._interface(iface) + ["mld", "max-response-time", value]
 
     def get_interface_mld_max_response_time_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "max-response-time"]
+        return self._interface(iface) + ["mld", "max-response-time"]
 
     def get_interface_mld_version(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "version", value]
+        return self._interface(iface) + ["mld", "version", value]
 
     def get_interface_mld_version_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "version"]
+        return self._interface(iface) + ["mld", "version"]
 
     def get_interface_mld_join(self, iface: str, group: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "join", group]
+        return self._interface(iface) + ["mld", "join", group]
 
     def get_interface_mld_join_source(self, iface: str, group: str, source: str) -> List[str]:
-        return self._base() + ["interface", iface, "mld", "join", group, "source", source]
+        return self._interface(iface) + ["mld", "join", group, "source", source]

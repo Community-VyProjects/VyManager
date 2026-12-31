@@ -7,6 +7,7 @@ passes a session lookup's HTTPException through.
 """
 
 import datetime
+import importlib
 from types import SimpleNamespace
 
 import pytest
@@ -233,6 +234,9 @@ def test_bare_pki_root_is_configured(monkeypatch, commit):
         ("openvpn", "OVPN1", "key", "OVPNKEY"),
         ("certificate", "LE", "private_key", None),
     ],
+    # The CA key is made at import, so it differs in every process; as part of
+    # the test id it would give each parallel worker a different test list.
+    ids=["ca", "certificate", "dh", "key-pair", "openvpn", "certificate-without-a-key"],
 )
 def test_reveal_returns_the_raw_value(client, item_type, item_name, field, value):
     test_client, _executed, _generated = client
@@ -357,14 +361,6 @@ def test_bad_requests_are_400_and_send_nothing(client, operations, item_name, st
     test_client, executed, _generated = client
     resp = _batch(test_client, operations, item_name=item_name)
     assert resp.status_code == status, resp.text
-    assert executed == []
-
-
-@pytest.mark.parametrize("item_name", ["", "   "])
-def test_blank_item_name_is_422(client, item_name):
-    test_client, executed, _generated = client
-    resp = test_client.post("/vyos/pki/batch", json={"item_name": item_name, "operations": [{"op": "create_ca"}]})
-    assert resp.status_code == 422
     assert executed == []
 
 
@@ -511,15 +507,6 @@ def test_generate_existing_name_is_409(client, path):
     assert executed == [] and generated == []
 
 
-@pytest.mark.parametrize("path", list(GENERATE))
-@pytest.mark.parametrize("name", ["", "   ", ".dot", "a b", "a/b", "a;rm", "\u00e9t\u00e9"])
-def test_generate_invalid_name_is_422(client, path, name):
-    test_client, executed, generated = client
-    resp = test_client.post(path, json={**GENERATE[path][1], "name": name})
-    assert resp.status_code == 422
-    assert executed == [] and generated == []
-
-
 @pytest.mark.parametrize("name", ["a", "-a", "_a", "9", "a.b+c-d_e"])
 def test_lab_tag_names_are_accepted(client, name):
     test_client, executed, _generated = client
@@ -528,12 +515,115 @@ def test_lab_tag_names_are_accepted(client, name):
     assert executed[0][0] == ("set", ["pki", "key-pair", name])
 
 
-@pytest.mark.parametrize("item_name", [".x", "a b", "a,b"])
-def test_batch_item_name_follows_the_lab_tag(client, item_name):
+NAME_REFUSAL = (
+    "name must start with a letter, digit, hyphen or underscore and contain only "
+    "letters, digits, hyphen, underscore, dot and plus"
+)
+BAD_NAMES = ["", " ", "   ", "a b", " a", "a ", "a'b", 'a"b', ".dot", ".x", "+a", "a,b", "a/b", "a;rm", "a\n", "\u00e9t\u00e9"]
+
+
+@pytest.fixture
+def no_device(monkeypatch, client):
+    """The client, with every device read and key generator set to fail the test."""
+    test_client, executed, generated = client
+
+    def session(_req):
+        raise AssertionError("the session was resolved for a name the request model refuses")
+
+    monkeypatch.setattr(f"{MODULE}.get_session_vyos_service", session)
+    monkeypatch.setattr(f"{MODULE}.dh", SimpleNamespace(generate_parameters=_must_not_run))
+    monkeypatch.setattr(f"{MODULE}.rsa.generate_private_key", _must_not_run)
+    monkeypatch.setattr(f"{MODULE}.ec.generate_private_key", _must_not_run)
+    return test_client, executed, generated
+
+
+def _name_errors(resp, field):
+    assert resp.status_code == 422, resp.text
+    errors = resp.json()["detail"]
+    assert [error["loc"] for error in errors] == [["body", field]]
+    return [error["msg"] for error in errors]
+
+
+@pytest.mark.parametrize("name", BAD_NAMES)
+def test_batch_bad_item_name_is_422_with_the_shared_sentence_before_any_device_call(no_device, name):
+    test_client, executed, generated = no_device
+    resp = test_client.post("/vyos/pki/batch", json={"item_name": name, "operations": [{"op": "create_ca"}]})
+    assert _name_errors(resp, "item_name") == [f"Value error, {NAME_REFUSAL}"]
+    assert executed == [] and generated == []
+
+
+@pytest.mark.parametrize("path", list(GENERATE))
+@pytest.mark.parametrize("name", BAD_NAMES)
+def test_generate_bad_name_is_422_with_the_shared_sentence_before_any_device_call(no_device, path, name):
+    test_client, executed, generated = no_device
+    resp = test_client.post(path, json={**GENERATE[path][1], "name": name})
+    assert _name_errors(resp, "name") == [f"Value error, {NAME_REFUSAL}"]
+    assert executed == [] and generated == []
+
+
+@pytest.mark.parametrize("name", ["a.b+c_d-1", "a", "-a", "_a", "9"])
+def test_lab_tag_names_are_accepted_on_batch_and_generate(client, name):
     test_client, executed, _generated = client
-    resp = test_client.post("/vyos/pki/batch", json={"item_name": item_name, "operations": [{"op": "create_ca"}]})
-    assert resp.status_code == 422
-    assert executed == []
+    resp = _batch(test_client, [{"op": "create_ca"}, {"op": "delete_dh"}], item_name=name)
+    assert resp.json()["success"] is True, resp.text
+    resp = test_client.post("/vyos/pki/generate-ca", json={**GENERATE["/vyos/pki/generate-ca"][1], "name": name})
+    assert resp.json()["success"] is True, resp.text
+    assert executed[0] == [("set", ["pki", "ca", name]), ("delete", ["pki", "dh", name])]
+    assert executed[1][0] == ("set", ["pki", "ca", name])
+
+
+# The routes that can encrypt the private key they generate.
+ENCRYPTING = ["/vyos/pki/generate-ca", "/vyos/pki/generate-key-pair", "/vyos/pki/generate-certificate"]
+PROTECTED = {"ca": "ca", "key_pair": "key-pair", "certificate": "certificate"}
+
+
+@pytest.mark.parametrize("path", ENCRYPTING)
+@pytest.mark.parametrize("passphrase", ["x" * 1024, "\u20ac" * 342], ids=["1024 bytes", "342 characters of 3 bytes"])
+def test_a_passphrase_longer_than_the_encryption_takes_is_400_before_any_key(monkeypatch, client, path, passphrase):
+    """``BestAvailableEncryption`` refuses more than 1023 bytes when the key is serialized."""
+    test_client, executed, generated = client
+    monkeypatch.setattr(f"{MODULE}.rsa.generate_private_key", _must_not_run)
+    monkeypatch.setattr(f"{MODULE}.ec.generate_private_key", _must_not_run)
+    # The refusal comes before the device read: the stub service records each read of the config.
+    service = importlib.import_module(MODULE).get_session_vyos_service(None)
+    reads = []
+    monkeypatch.setattr(service, "get_full_config", lambda refresh=False: reads.append(refresh) or FULL_TREE, raising=False)
+    monkeypatch.setattr(f"{MODULE}.get_session_vyos_service", lambda _req: service)
+    resp = test_client.post(path, json={**GENERATE[path][1], "name": "NEW", "encrypt_key": True, "passphrase": passphrase})
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Passphrase must be at most 1023 bytes"
+    assert reads == [], "the device config was read before the passphrase was refused"
+    assert executed == [] and generated == []
+
+
+@pytest.mark.parametrize("path", ENCRYPTING)
+@pytest.mark.parametrize("passphrase", ["x" * 1023, "\u20ac" * 341], ids=["1023 bytes", "341 characters of 3 bytes"])
+def test_a_passphrase_of_1023_bytes_encrypts_the_key(client, path, passphrase):
+    test_client, executed, _generated = client
+    resp = test_client.post(path, json={**GENERATE[path][1], "name": "NEW", "encrypt_key": True, "passphrase": passphrase})
+    assert resp.json()["success"] is True, resp.text
+    node = PROTECTED[GENERATE[path][0]]
+    assert ("set", ["pki", node, "NEW", "private", "password-protected"]) in executed[0]
+
+
+@pytest.mark.parametrize("path", ENCRYPTING)
+def test_a_long_passphrase_is_not_read_when_the_key_is_not_encrypted(client, path):
+    test_client, executed, _generated = client
+    resp = test_client.post(path, json={**GENERATE[path][1], "name": "NEW", "passphrase": "x" * 1024})
+    assert resp.json()["success"] is True, resp.text
+    assert len(executed) == 1
+
+
+def test_the_name_check_is_the_mapper_s_and_the_router_keeps_no_regex():
+    router_module = importlib.import_module(MODULE)
+    from vyos_mappers.pki.pki import PKIMapper
+
+    assert not hasattr(router_module, "NAME_PATTERN") and not hasattr(router_module, "_check_name")
+    assert PKIMapper.object_name("a.b+c_d-1") == "a.b+c_d-1"
+    for bad in BAD_NAMES:
+        with pytest.raises(ValueError) as refusal:
+            PKIMapper.object_name(bad)
+        assert str(refusal.value) == NAME_REFUSAL
 
 
 @pytest.mark.parametrize("path", ["/vyos/pki/generate-ca", "/vyos/pki/generate-certificate"])
@@ -544,9 +634,10 @@ def test_batch_item_name_follows_the_lab_tag(client, item_name):
         ({"days": 36501}, "days must be between 1 and 36500"),
         ({"country": "USA"}, "country must be a 2-letter code"),
         ({"country": "U1"}, "country must be a 2-letter code"),
-        ({"common_name": ""}, "common_name must be 1 to 64 characters"),
-        ({"common_name": "   "}, "common_name must be 1 to 64 characters"),
-        ({"common_name": "x" * 65}, "common_name must be 1 to 64 characters"),
+        ({"common_name": ""}, "common_name must be 1 to 64 bytes"),
+        ({"common_name": "   "}, "common_name must be 1 to 64 bytes"),
+        ({"common_name": "x" * 65}, "common_name must be 1 to 64 bytes"),
+        ({"common_name": "证" * 22}, "common_name must be 1 to 64 bytes"),
     ],
 )
 def test_subject_is_validated_up_front(client, path, overrides, detail):
@@ -557,10 +648,11 @@ def test_subject_is_validated_up_front(client, path, overrides, detail):
     assert executed == []
 
 
-def test_subject_edges_are_accepted(client):
+@pytest.mark.parametrize("common_name", ["x" * 64, "证" * 21, "😀" * 16])
+def test_subject_edges_are_accepted(client, common_name):
     test_client, executed, _generated = client
     resp = test_client.post("/vyos/pki/generate-ca", json={
-        **GENERATE["/vyos/pki/generate-ca"][1], "name": "NEW", "days": 36500, "country": "de", "common_name": "x" * 64,
+        **GENERATE["/vyos/pki/generate-ca"][1], "name": "NEW", "days": 36500, "country": "de", "common_name": common_name,
     })
     assert resp.json()["success"] is True, resp.text
     assert len(executed) == 1
@@ -657,7 +749,9 @@ def test_session_http_exception_passes_through(monkeypatch, client, method, path
         raise HTTPException(status_code=400, detail="No active VyOS session")
 
     # The session resolves before any key generation: a slow generator never runs.
-    monkeypatch.setattr(f"{MODULE}.dh.generate_parameters", _must_not_run)
+    # Replace the module, not its function: cryptography wraps dh to warn about its
+    # deprecation, and pytest's undo then deletes the function instead of restoring it.
+    monkeypatch.setattr(f"{MODULE}.dh", SimpleNamespace(generate_parameters=_must_not_run))
     monkeypatch.setattr(f"{MODULE}.rsa.generate_private_key", _must_not_run)
     monkeypatch.setattr(f"{MODULE}.get_session_vyos_service", deny)
     kwargs = {"json": body} if body is not None else {}

@@ -26,636 +26,616 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Edit2, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
+  type SyslogFacility,
+  type SyslogRemoteTls,
   type SystemConfig,
   type SystemCapabilities,
+  type VyOSResponse,
 } from "@/lib/api/system-settings";
-import { useToast } from "@/hooks/useToast";
+import {
+  syslogSettingsOps,
+  syslogSettingsValues,
+  type SyslogFacilityTarget,
+  type SyslogTargetKind,
+} from "@/lib/api/system-save-ops";
 import { SyslogRemoteModal } from "./SyslogRemoteModal";
+import { EditableCard, FlagField, TextField, VrfField, useCardDraft, useSettingsSave, type SettingsRun } from "./EditableCard";
+import { changedNumberIssue } from "@/lib/save-issue";
 
 interface Props {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
+}
+
+type RemovalKind = SyslogFacilityTarget | SyslogTargetKind;
+
+interface FacilityCardProps {
+  idPrefix: string;
+  title: string;
+  description?: string;
+  empty: string;
+  target: SyslogFacilityTarget;
+  entries: SyslogFacility[];
+  facilities: string[];
+  levels: string[];
+  isReadOnly: boolean;
+  busy: boolean;
+  run: SettingsRun;
+  onRemove: (facility: string) => void;
+}
+
+/** Local or console facilities: add one, change a level, remove one. */
+function FacilityCard({
+  idPrefix,
+  title,
+  description,
+  empty,
+  target,
+  entries,
+  facilities,
+  levels,
+  isReadOnly,
+  busy,
+  run,
+  onRemove,
+}: FacilityCardProps) {
+  const t = useTranslations("systemSyslog");
+  const tc = useTranslations("common");
+  const free = facilities.filter((facility) => !entries.some((entry) => entry.facility === facility));
+  const [adding, setAdding] = useState(false);
+  const [facility, setFacility] = useState("");
+  const [level, setLevel] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const send = (name: string, next: string): Promise<VyOSResponse> =>
+    systemSettingsService.setSyslogFacility(target, name, next);
+
+  const add = async () => {
+    if (!facility || !level) {
+      setError(t("syslog.facilityLevelRequired"));
+      return;
+    }
+    setError(null);
+    if (await run(() => send(facility, level), t("syslog.facilitySet", { facility }), setError)) setAdding(false);
+  };
+
+  /** A level changed in the table: a refusal names the facility it was for. */
+  const changeLevel = (name: string, next: string) => {
+    setError(null);
+    void run(() => send(name, next), t("syslog.facilitySet", { facility: name }), (message) =>
+      setError(tc("rowError", { name, error: message })),
+    );
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle>{title}</CardTitle>
+            {description && <CardDescription>{description}</CardDescription>}
+          </div>
+          {!isReadOnly && !adding && free.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setFacility("");
+                setLevel("");
+                setError(null);
+                setAdding(true);
+              }}
+            >
+              <Plus className="h-4 w-4 mr-2" />
+              {t("syslog.addFacility")}
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {adding && (
+          <div className="rounded-lg border p-4 space-y-3 bg-muted/30">
+            <FormErrorLine message={error} />
+            <div className="flex gap-3 items-end">
+              <div className="flex-1 space-y-1">
+                <Label htmlFor={`${idPrefix}-facility`} className="text-xs text-muted-foreground">{t("facility")}</Label>
+                <Select value={facility} onValueChange={setFacility}>
+                  <SelectTrigger id={`${idPrefix}-facility`}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {free.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex-1 space-y-1">
+                <Label htmlFor={`${idPrefix}-level`} className="text-xs text-muted-foreground">{t("level")}</Label>
+                <Select value={level} onValueChange={setLevel}>
+                  <SelectTrigger id={`${idPrefix}-level`}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {levels.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button size="sm" onClick={add} disabled={busy}>
+                {busy ? tc("saving") : tc("add")}
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => { setAdding(false); setError(null); }}>
+                {tc("cancel")}
+              </Button>
+            </div>
+          </div>
+        )}
+        {!adding && <FormErrorLine message={error} />}
+        {entries.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{empty}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("facility")}</TableHead>
+                <TableHead>{t("level")}</TableHead>
+                {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {entries.map((entry) => (
+                <TableRow key={entry.facility}>
+                  <TableCell className="font-mono">{entry.facility}</TableCell>
+                  <TableCell className="w-48">
+                    {isReadOnly ? (
+                      <span className="font-mono">{entry.level}</span>
+                    ) : (
+                      <Select
+                        value={entry.level}
+                        disabled={busy}
+                        onValueChange={(next) => changeLevel(entry.facility, next)}
+                      >
+                        <SelectTrigger aria-label={t("syslog.levelOf", { facility: entry.facility })}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {levels.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </TableCell>
+                  {!isReadOnly && (
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={tc("removeValue", { value: entry.facility })}
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => onRemove(entry.facility)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+interface TargetRow {
+  name: string;
+  facilities: SyslogFacility[];
+  port?: number | null;
+  protocol?: string | null;
+  sourceAddress?: string | null;
+  vrf?: string | null;
+  tls?: SyslogRemoteTls | null;
+  includeTimezone?: boolean;
+  octetCounted?: boolean;
+  archiveFile?: number | null;
+  archiveSize?: number | null;
+}
+
+interface TargetCardProps {
+  kind: SyslogTargetKind;
+  title: string;
+  description?: string;
+  addLabel: string;
+  nameLabel: string;
+  empty: string;
+  rows: TargetRow[];
+  /** Remote hosts have a VRF of their own (1.5). */
+  vrfColumn?: boolean;
+  /** Remote hosts have TLS (1.5). */
+  tlsColumn?: boolean;
+  isReadOnly: boolean;
+  busy: boolean;
+  onEdit: (name: string | null) => void;
+  onRemove: (name: string) => void;
+}
+
+/** Remote hosts, and the 1.4 file and user targets. */
+function TargetCard({
+  kind,
+  title,
+  description,
+  addLabel,
+  nameLabel,
+  empty,
+  rows,
+  vrfColumn = false,
+  tlsColumn = false,
+  isReadOnly,
+  busy,
+  onEdit,
+  onRemove,
+}: TargetCardProps) {
+  const t = useTranslations("systemSyslog");
+  const tc = useTranslations("common");
+  const remote = kind === "remote";
+  const file = kind === "file";
+  const columns = 2 + (remote ? 4 : 0) + (vrfColumn ? 1 : 0) + (tlsColumn ? 1 : 0) + (file ? 2 : 0) + (isReadOnly ? 0 : 1);
+  const orDefault = (value: string | number | null | undefined) =>
+    value ?? <span className="text-muted-foreground">{tc("default")}</span>;
+  /** Each TLS leaf with its label: the auth mode always, the others when set. */
+  const tlsLines = (tls: SyslogRemoteTls) => (
+    <dl className="space-y-0.5">
+      {([
+        [t("tlsAuthMode"), tls.auth_mode ?? tc("default")],
+        [t("tlsCaCertificate"), tls.ca_certificate],
+        [t("tlsCertificate"), tls.certificate],
+        [t("tlsPermittedPeers"), tls.permitted_peers.join(", ")],
+      ] as const).map(
+        ([label, value]) =>
+          value && (
+            <div key={label} className="flex gap-1">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="font-mono break-all">{value}</dd>
+            </div>
+          ),
+      )}
+    </dl>
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle>{title}</CardTitle>
+            {description && <CardDescription>{description}</CardDescription>}
+          </div>
+          {!isReadOnly && (
+            <Button size="sm" disabled={busy} onClick={() => onEdit(null)}>
+              <Plus className="h-4 w-4 mr-2" />
+              {addLabel}
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{nameLabel}</TableHead>
+              {remote && <TableHead>{tc("port")}</TableHead>}
+              {remote && <TableHead>{t("protocol")}</TableHead>}
+              {remote && <TableHead>{tc("sourceAddress")}</TableHead>}
+              {vrfColumn && <TableHead>{tc("vrf")}</TableHead>}
+              {tlsColumn && <TableHead>{t("tls")}</TableHead>}
+              <TableHead>{t("syslog.facilities")}</TableHead>
+              {remote && <TableHead>{t("syslog.format")}</TableHead>}
+              {file && <TableHead>{t("archiveFile")}</TableHead>}
+              {file && <TableHead>{t("archiveSize")}</TableHead>}
+              {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={columns} className="text-center text-muted-foreground py-6">
+                  {empty}
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((row) => (
+                <TableRow key={row.name}>
+                  <TableCell className="font-mono">{row.name}</TableCell>
+                  {remote && <TableCell>{orDefault(row.port)}</TableCell>}
+                  {remote && <TableCell>{orDefault(row.protocol)}</TableCell>}
+                  {remote && (
+                    <TableCell className="font-mono">
+                      {row.sourceAddress ?? <span className="font-sans text-muted-foreground">{tc("notSet")}</span>}
+                    </TableCell>
+                  )}
+                  {vrfColumn && <TableCell className="font-mono">{orDefault(row.vrf)}</TableCell>}
+                  {tlsColumn && (
+                    <TableCell className="text-xs">
+                      {row.tls ? tlsLines(row.tls) : <span className="text-muted-foreground">{tc("disabled")}</span>}
+                    </TableCell>
+                  )}
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1">
+                      {row.facilities.map((entry) => (
+                        <Badge key={entry.facility} variant="outline" className="text-xs font-mono">
+                          {entry.facility}/{entry.level}
+                        </Badge>
+                      ))}
+                    </div>
+                  </TableCell>
+                  {remote && (
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {row.includeTimezone && <Badge variant="outline" className="text-xs">{tc("timezone")}</Badge>}
+                        {row.octetCounted && <Badge variant="outline" className="text-xs">{t("syslog.octetCountedBadge")}</Badge>}
+                        {!row.includeTimezone && !row.octetCounted && (
+                          <span className="text-xs text-muted-foreground">{tc("default")}</span>
+                        )}
+                      </div>
+                    </TableCell>
+                  )}
+                  {file && <TableCell>{orDefault(row.archiveFile)}</TableCell>}
+                  {file && <TableCell>{orDefault(row.archiveSize)}</TableCell>}
+                  {!isReadOnly && (
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={tc("edit")}
+                        onClick={() => onEdit(row.name)}
+                      >
+                        <Edit2 className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={tc("removeValue", { value: row.name })}
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => onRemove(row.name)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
 }
 
 export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemSyslog");
   const tc = useTranslations("common");
-  const { toast } = useToast();
-  const { syslog: { facilities, levels, supports_console, supports_file, supports_user, supports_marker_disable, supports_remote_format } } =
-    capabilities;
+  const { facilities, levels, local_target, remote_target } = capabilities.syslog;
+  const { versioned_nodes: nodes } = capabilities;
+  const fileNode = nodes["syslog file"] === true;
+  const userNode = nodes["syslog user"] === true;
+  const vrfNode = nodes["syslog vrf"] === true;
+  const remoteVrfNode = nodes["syslog remote vrf"] === true;
+  const remoteTlsNode = nodes["syslog remote tls"] === true;
+  const markerDisableNode = nodes["syslog marker disable"] === true;
+  const markerIntervalRange = capabilities.ranges.syslog_marker_interval;
 
-  // Local facility add
-  const [addingLocal, setAddingLocal] = useState(false);
-  const [localFac, setLocalFac] = useState("all");
-  const [localLevel, setLocalLevel] = useState("info");
-  const [localSaving, setLocalSaving] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const { busy, run, confirmRun } = useSettingsSave(onRefresh);
 
-  // Console facility add
-  const [addingConsole, setAddingConsole] = useState(false);
-  const [consoleFac, setConsoleFac] = useState("all");
-  const [consoleLevel, setConsoleLevel] = useState("warning");
-  const [consoleSaving, setConsoleSaving] = useState(false);
-  const [consoleError, setConsoleError] = useState<string | null>(null);
+  // Target modal: which kind, which entry (null adds one), and a key so each open starts fresh.
+  const [editKind, setEditKind] = useState<SyslogTargetKind>("remote");
+  const [editName, setEditName] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editKey, setEditKey] = useState(0);
 
-  // Remote host modal
-  const [remoteModalOpen, setRemoteModalOpen] = useState(false);
+  // Remove confirm; the subject outlives close so the text does not flip during the animation.
+  const [removal, setRemoval] = useState<{ kind: RemovalKind; name: string } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  // Delete remote
-  const [deleteRemoteTarget, setDeleteRemoteTarget] = useState<string | null>(null);
-  const [deletingRemote, setDeletingRemote] = useState(false);
+  // General settings (preserve FQDN, marker and the 1.4 VRF), saved together.
+  const loadedSettings = syslogSettingsValues(config);
+  const settings = useCardDraft({
+    loaded: loadedSettings,
+    opsOf: (before, after) => syslogSettingsOps(before, after, markerDisableNode),
+    save: (before, after) => systemSettingsService.saveSyslogSettings(before, after, markerDisableNode),
+    check: (draft) => {
+      const bad = changedNumberIssue(loadedSettings, draft, { markerInterval: markerIntervalRange });
+      return bad ? tc("rangeError", { field: t("syslog.markerInterval"), ...bad.params }) : null;
+    },
+    savedToast: t("syslog.settingsSaved"),
+    onRefresh,
+  });
 
-  // Edit remote format flags (1.5 only)
-  const [formatEditHost, setFormatEditHost] = useState<string | null>(null);
-  const [formatTz, setFormatTz] = useState(false);
-  const [formatOctet, setFormatOctet] = useState(false);
-  const [formatSaving, setFormatSaving] = useState(false);
-
-  const handleSaveRemoteFormat = async () => {
-    if (!formatEditHost) return;
-    setFormatSaving(true);
-    try {
-      const result = await systemSettingsService.setSyslogRemoteFormat(
-        formatEditHost,
-        formatTz,
-        formatOctet,
-      );
-      if (!result.success) {
-        toast.error(t("saveFailed"), result.error ?? t("syslog.updateFormatFailed"));
-      } else {
-        toast.success(t("syslog.formatUpdated"));
-        setFormatEditHost(null);
-        onRefresh();
-      }
-    } catch {
-      toast.error(t("saveFailed"), t("unexpectedError"));
-    } finally {
-      setFormatSaving(false);
-    }
+  const openTarget = (kind: SyslogTargetKind, name: string | null) => {
+    setEditKind(kind);
+    setEditName(name);
+    setEditKey((key) => key + 1);
+    setEditOpen(true);
   };
 
-  // Syslog marker
-  const [editingMarker, setEditingMarker] = useState(false);
-  const [markerInterval, setMarkerInterval] = useState(
-    config.syslog_marker?.interval ? String(config.syslog_marker.interval) : ""
-  );
-  const [markerDisabled, setMarkerDisabled] = useState(config.syslog_marker?.disabled ?? false);
-  const [markerSaving, setMarkerSaving] = useState(false);
-  const [markerError, setMarkerError] = useState<string | null>(null);
-
-  const handleAddLocalFacility = async () => {
-    setLocalSaving(true);
-    setLocalError(null);
-    try {
-      const result = await systemSettingsService.setSyslogLocalFacility(localFac, localLevel);
-      if (!result.success) {
-        setLocalError(result.error ?? t("syslog.setFacilityFailed"));
-      } else {
-        toast.success(t("syslog.localFacilitySet"));
-        setAddingLocal(false);
-        onRefresh();
-      }
-    } catch {
-      setLocalError(t("unexpectedError"));
-    } finally {
-      setLocalSaving(false);
-    }
+  const askRemove = (kind: RemovalKind, name: string) => {
+    setRemoval({ kind, name });
+    setConfirmOpen(true);
   };
 
-  const handleAddConsoleFacility = async () => {
-    setConsoleSaving(true);
-    setConsoleError(null);
-    try {
-      const result = await systemSettingsService.setSyslogConsoleFacility(consoleFac, consoleLevel);
-      if (!result.success) {
-        setConsoleError(result.error ?? t("syslog.setFacilityFailed"));
-      } else {
-        toast.success(t("syslog.consoleFacilitySet"));
-        setAddingConsole(false);
-        onRefresh();
-      }
-    } catch {
-      setConsoleError(t("unexpectedError"));
-    } finally {
-      setConsoleSaving(false);
-    }
+  // Built on every render, so Apply removes against the config shown now (a facility removal reads
+  // whether it is the target's last one).
+  const confirm: PageConfirmAction | null = removal && {
+    title: t("syslog.removeTitle"),
+    description: t.rich("syslog.removeConfirm", { name: removal.name, strong: (chunks) => <strong>{chunks}</strong> }),
+    confirmLabel: tc("apply"),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: () => {
+      const { kind, name } = removal;
+      const send = () =>
+        kind === "local" || kind === "console"
+          ? systemSettingsService.removeSyslogFacility(kind, name, config)
+          : systemSettingsService.deleteSyslogTarget(kind, name);
+      return confirmRun(send, t("syslog.removed", { name }), tc("deleteFailed"));
+    },
   };
 
-  const handleSaveMarker = async () => {
-    setMarkerSaving(true);
-    setMarkerError(null);
-    try {
-      const ops: Promise<unknown>[] = [];
-      if (markerInterval.trim()) {
-        ops.push(systemSettingsService.setSyslogMarkerInterval(parseInt(markerInterval, 10)));
-      } else {
-        ops.push(systemSettingsService.deleteSyslogMarkerInterval());
-      }
-      if (supports_marker_disable) {
-        ops.push(systemSettingsService.setSyslogMarkerDisable(markerDisabled));
-      }
-      await Promise.all(ops);
-      toast.success(t("syslog.markerSaved"));
-      setEditingMarker(false);
-      onRefresh();
-    } catch { setMarkerError(t("unexpectedError")); }
-    finally { setMarkerSaving(false); }
-  };
-
-  const handleDeleteRemoteHost = async () => {
-    if (!deleteRemoteTarget) return;
-    setDeletingRemote(true);
-    try {
-      const result = await systemSettingsService.deleteSyslogRemoteHost(deleteRemoteTarget);
-      if (!result.success) {
-        toast.error(t("deleteFailed"), result.error ?? t("syslog.removeHostFailed"));
-      } else {
-        toast.success(t("syslog.hostRemoved"));
-        onRefresh();
-      }
-    } catch {
-      toast.error(t("deleteFailed"), t("unexpectedError"));
-    } finally {
-      setDeletingRemote(false);
-      setDeleteRemoteTarget(null);
-    }
-  };
+  const remoteRows: TargetRow[] = config.syslog.remote_hosts.map((host) => ({
+    name: host.host,
+    facilities: host.facilities,
+    port: host.port,
+    protocol: host.protocol,
+    sourceAddress: host.source_address,
+    vrf: host.vrf,
+    tls: host.tls,
+    includeTimezone: host.format_include_timezone,
+    octetCounted: host.format_octet_counted,
+  }));
+  const fileRows: TargetRow[] = config.syslog.files.map((file) => ({
+    name: file.filename,
+    facilities: file.facilities,
+    archiveFile: file.archive_file,
+    archiveSize: file.archive_size,
+  }));
+  const userRows: TargetRow[] = config.syslog.users.map((user) => ({ name: user.username, facilities: user.facilities }));
+  const existingNames = { remote: remoteRows, file: fileRows, user: userRows }[editKind].map((row) => row.name);
 
   return (
     <div className="space-y-6">
-      {/* Local Facilities */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("syslog.localTitle")}</CardTitle>
-              <CardDescription>
-                {t("syslog.localDescription", { target: capabilities.syslog.local_target })}
-              </CardDescription>
-            </div>
-            {!isReadOnly && !addingLocal && (
-              <Button size="sm" variant="outline" onClick={() => setAddingLocal(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                {t("syslog.addFacility")}
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Add local facility inline */}
-          {addingLocal && (
-            <div className="rounded-lg border p-4 space-y-3 bg-muted/30">
-              {localError && (
-                <div className="rounded border border-destructive/20 bg-destructive/10 p-2">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="h-4 w-4 text-destructive mt-0.5" />
-                    <pre className="text-xs text-destructive whitespace-pre-wrap font-mono">{localError}</pre>
-                  </div>
-                </div>
-              )}
-              <div className="flex gap-3 items-end">
-                <div className="flex-1 space-y-1">
-                  <span className="text-xs text-muted-foreground">{t("facility")}</span>
-                  <Select value={localFac} onValueChange={setLocalFac}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {facilities.map((f) => <SelectItem key={f} value={f}>{f}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex-1 space-y-1">
-                  <span className="text-xs text-muted-foreground">{t("level")}</span>
-                  <Select value={localLevel} onValueChange={setLocalLevel}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {levels.map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Button size="sm" onClick={handleAddLocalFacility} disabled={localSaving}>
-                  {localSaving ? tc("saving") : t("syslog.apply")}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => { setAddingLocal(false); setLocalError(null); }}>
-                  {tc("cancel")}
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {config.syslog.local_facilities.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("syslog.noLocal")}</p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {config.syslog.local_facilities.map((f) => (
-                <Badge key={f.facility} variant="secondary">
-                  {f.facility} / {f.level}
-                </Badge>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Remote Hosts */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("syslog.remoteTitle")}</CardTitle>
-              <CardDescription>{t("syslog.remoteDescription", { target: capabilities.syslog.remote_target })}</CardDescription>
-            </div>
-            {!isReadOnly && (
-              <Button size="sm" onClick={() => setRemoteModalOpen(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                {t("syslog.addHost")}
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("syslog.host")}</TableHead>
-                <TableHead>{t("port")}</TableHead>
-                <TableHead>{t("syslog.facilities")}</TableHead>
-                {supports_remote_format && <TableHead>{t("syslog.format")}</TableHead>}
-                {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {config.syslog.remote_hosts.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={isReadOnly ? (supports_remote_format ? 4 : 3) : (supports_remote_format ? 5 : 4)} className="text-center text-muted-foreground py-6">
-                    {t("syslog.noRemote")}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                config.syslog.remote_hosts.map((rh) => (
-                  <TableRow key={rh.host}>
-                    <TableCell className="font-mono">{rh.host}</TableCell>
-                    <TableCell>{rh.port ?? <span className="text-muted-foreground">514</span>}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {rh.facilities.map((f) => (
-                          <Badge key={f.facility} variant="outline" className="text-xs">
-                            {f.facility}/{f.level}
-                          </Badge>
-                        ))}
-                      </div>
-                    </TableCell>
-                    {supports_remote_format && (
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {rh.format_include_timezone && (
-                            <Badge variant="outline" className="text-xs">include-timezone</Badge>
-                          )}
-                          {rh.format_octet_counted && (
-                            <Badge variant="outline" className="text-xs">octet-counted</Badge>
-                          )}
-                          {!rh.format_include_timezone && !rh.format_octet_counted && (
-                            <span className="text-xs text-muted-foreground">{tc("default")}</span>
-                          )}
-                        </div>
-                      </TableCell>
-                    )}
-                    {!isReadOnly && (
-                      <TableCell className="text-right">
-                        {supports_remote_format && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setFormatEditHost(rh.host);
-                              setFormatTz(rh.format_include_timezone);
-                              setFormatOctet(rh.format_octet_counted);
-                            }}
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
-                          onClick={() => setDeleteRemoteTarget(rh.host)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
-      {/* Console Facilities (1.5 only) */}
-      {supports_console && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>{t("syslog.consoleTitle")}</CardTitle>
-                <CardDescription>{t("syslog.consoleDescription")}</CardDescription>
-              </div>
-              {!isReadOnly && !addingConsole && (
-                <Button size="sm" variant="outline" onClick={() => setAddingConsole(true)}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  {t("syslog.addFacility")}
-                </Button>
-              )}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {addingConsole && (
-              <div className="rounded-lg border p-4 space-y-3 bg-muted/30">
-                {consoleError && (
-                  <div className="rounded border border-destructive/20 bg-destructive/10 p-2">
-                    <div className="flex items-start gap-2">
-                      <AlertCircle className="h-4 w-4 text-destructive mt-0.5" />
-                      <pre className="text-xs text-destructive whitespace-pre-wrap font-mono">{consoleError}</pre>
-                    </div>
-                  </div>
-                )}
-                <div className="flex gap-3 items-end">
-                  <div className="flex-1 space-y-1">
-                    <span className="text-xs text-muted-foreground">{t("facility")}</span>
-                    <Select value={consoleFac} onValueChange={setConsoleFac}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {facilities.map((f) => <SelectItem key={f} value={f}>{f}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex-1 space-y-1">
-                    <span className="text-xs text-muted-foreground">{t("level")}</span>
-                    <Select value={consoleLevel} onValueChange={setConsoleLevel}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {levels.map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <Button size="sm" onClick={handleAddConsoleFacility} disabled={consoleSaving}>
-                    {consoleSaving ? tc("saving") : t("syslog.apply")}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => { setAddingConsole(false); setConsoleError(null); }}>
-                    {tc("cancel")}
-                  </Button>
-                </div>
-              </div>
-            )}
-            {config.syslog.console_facilities.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("syslog.noConsole")}</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {config.syslog.console_facilities.map((f) => (
-                  <Badge key={f.facility} variant="secondary">
-                    {f.facility} / {f.level}
-                  </Badge>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* File targets (1.4 only) */}
-      {supports_file && config.syslog.files.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("syslog.fileTitle")}</CardTitle>
-            <CardDescription>{t("syslog.fileDescription")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("syslog.filename")}</TableHead>
-                  <TableHead>{t("syslog.facilities")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {config.syslog.files.map((f) => (
-                  <TableRow key={f.filename}>
-                    <TableCell className="font-mono">{f.filename}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {f.facilities.map((fac) => (
-                          <Badge key={fac.facility} variant="outline" className="text-xs">
-                            {fac.facility}/{fac.level}
-                          </Badge>
-                        ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* User targets (1.4 only) */}
-      {supports_user && config.syslog.users.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("syslog.userTitle")}</CardTitle>
-            <CardDescription>{t("syslog.userDescription")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("syslog.username")}</TableHead>
-                  <TableHead>{t("syslog.facilities")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {config.syslog.users.map((u) => (
-                  <TableRow key={u.username}>
-                    <TableCell className="font-mono">{u.username}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {u.facilities.map((f) => (
-                          <Badge key={f.facility} variant="outline" className="text-xs">
-                            {f.facility}/{f.level}
-                          </Badge>
-                        ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Syslog Marker */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("syslog.markerTitle")}</CardTitle>
-              <CardDescription>
-                {t("syslog.markerDescription")}
-              </CardDescription>
-            </div>
-            {!isReadOnly && (
-              editingMarker ? (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => { setEditingMarker(false); setMarkerError(null); }} disabled={markerSaving}>{tc("cancel")}</Button>
-                  <Button size="sm" onClick={handleSaveMarker} disabled={markerSaving}>{markerSaving ? tc("saving") : tc("save")}</Button>
-                </div>
-              ) : (
-                <Button variant="outline" size="sm" onClick={() => {
-                  setMarkerInterval(config.syslog_marker?.interval ? String(config.syslog_marker.interval) : "");
-                  setMarkerDisabled(config.syslog_marker?.disabled ?? false);
-                  setMarkerError(null);
-                  setEditingMarker(true);
-                }}>
-                  <Edit2 className="h-4 w-4 mr-2" />{tc("edit")}
-                </Button>
-              )
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {markerError && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{markerError}</pre>
-              </div>
-            </div>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("syslog.intervalMinutes")}</Label>
-              {editingMarker ? (
-                <Input
-                  type="number"
-                  min="1"
-                  value={markerInterval}
-                  onChange={(e) => setMarkerInterval(e.target.value)}
-                  placeholder={t("syslog.leaveBlankToDisable")}
-                  className="max-w-xs"
-                />
-              ) : (
-                <p className="text-sm font-medium">
-                  {config.syslog_marker?.interval != null
-                    ? t("syslog.minutesValue", { value: config.syslog_marker.interval })
-                    : <span className="text-muted-foreground">{t("notConfigured")}</span>}
-                </p>
-              )}
-            </div>
-            {supports_marker_disable && (
-              <div className="flex items-center justify-between">
-                <Label>{t("syslog.disableMarker")}</Label>
-                {editingMarker ? (
-                  <Checkbox checked={markerDisabled} onCheckedChange={(v) => setMarkerDisabled(!!v)} />
-                ) : (
-                  <span className={`text-sm font-medium ${config.syslog_marker?.disabled ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>
-                    {config.syslog_marker?.disabled ? tc("disabled") : t("syslog.active")}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Modals */}
-      <SyslogRemoteModal
-        open={remoteModalOpen}
-        onOpenChange={setRemoteModalOpen}
+      <FacilityCard
+        idPrefix="syslog-local"
+        title={t("syslog.localTitle")}
+        description={t("syslog.localDescription", { target: local_target })}
+        empty={t("syslog.noLocal")}
+        target="local"
+        entries={config.syslog.local_facilities}
         facilities={facilities}
         levels={levels}
-        supportsFormat={supports_remote_format}
-        onSuccess={onRefresh}
+        isReadOnly={isReadOnly}
+        busy={busy}
+        run={run}
+        onRemove={(name) => askRemove("local", name)}
       />
 
-      <AlertDialog open={!!deleteRemoteTarget} onOpenChange={(o: boolean) => { if (!o) setDeleteRemoteTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("syslog.removeHostTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("syslog.removeHostConfirm", { host: deleteRemoteTarget ?? "", strong: (chunks) => <strong>{chunks}</strong> })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingRemote}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDeleteRemoteHost}
-              disabled={deletingRemote}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deletingRemote ? t("syslog.removing") : t("syslog.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <TargetCard
+        kind="remote"
+        title={t("syslog.remoteTitle")}
+        description={t("syslog.remoteDescription", { target: remote_target })}
+        addLabel={t("syslog.addHost")}
+        nameLabel={t("syslog.host")}
+        empty={t("syslog.noRemote")}
+        rows={remoteRows}
+        vrfColumn={remoteVrfNode}
+        tlsColumn={remoteTlsNode}
+        isReadOnly={isReadOnly}
+        busy={busy}
+        onEdit={(name) => openTarget("remote", name)}
+        onRemove={(name) => askRemove("remote", name)}
+      />
 
-      <AlertDialog open={!!formatEditHost} onOpenChange={(o: boolean) => { if (!o) setFormatEditHost(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("syslog.editFormatTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("syslog.editFormatDescription", { host: formatEditHost ?? "", strong: (chunks) => <strong>{chunks}</strong> })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="space-y-3 py-2">
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="edit-fmt-tz"
-                checked={formatTz}
-                onCheckedChange={(v) => setFormatTz(!!v)}
-              />
-              <Label htmlFor="edit-fmt-tz" className="text-sm font-normal">
-                {t("includeTimezone")}
-              </Label>
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="edit-fmt-octet"
-                checked={formatOctet}
-                onCheckedChange={(v) => setFormatOctet(!!v)}
-              />
-              <Label htmlFor="edit-fmt-octet" className="text-sm font-normal">
-                {t("octetCounted")}
-              </Label>
-            </div>
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={formatSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleSaveRemoteFormat} disabled={formatSaving}>
-              {formatSaving ? tc("saving") : tc("save")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <FacilityCard
+        idPrefix="syslog-console"
+        title={t("syslog.consoleTitle")}
+        empty={t("syslog.noConsole")}
+        target="console"
+        entries={config.syslog.console_facilities}
+        facilities={facilities}
+        levels={levels}
+        isReadOnly={isReadOnly}
+        busy={busy}
+        run={run}
+        onRemove={(name) => askRemove("console", name)}
+      />
+
+      {fileNode && (
+        <TargetCard
+          kind="file"
+          title={t("syslog.fileTitle")}
+          addLabel={t("syslog.addFile")}
+          nameLabel={t("syslog.filename")}
+          empty={t("syslog.noFiles")}
+          rows={fileRows}
+          isReadOnly={isReadOnly}
+          busy={busy}
+          onEdit={(name) => openTarget("file", name)}
+          onRemove={(name) => askRemove("file", name)}
+        />
+      )}
+
+      {userNode && (
+        <TargetCard
+          kind="user"
+          title={t("syslog.userTitle")}
+          addLabel={tc("addUser")}
+          nameLabel={tc("username")}
+          empty={t("syslog.noUsers")}
+          rows={userRows}
+          isReadOnly={isReadOnly}
+          busy={busy}
+          onEdit={(name) => openTarget("user", name)}
+          onRemove={(name) => askRemove("user", name)}
+        />
+      )}
+
+      {/* Preserve FQDN, marker and the 1.4 VRF */}
+      <EditableCard title={t("syslog.settingsTitle")} card={settings} canEdit={!isReadOnly}>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <FlagField
+            id="syslog-preserve-fqdn"
+            label={t("syslog.preserveFqdn")}
+            checked={settings.shown.preserveFqdn}
+            editing={settings.editing}
+            onChange={(preserveFqdn) => settings.update({ preserveFqdn })}
+          />
+          <TextField
+            id="syslog-marker-interval"
+            label={t("syslog.markerInterval")}
+            value={settings.shown.markerInterval}
+            editing={settings.editing}
+            bounds={markerIntervalRange}
+            onChange={(markerInterval) => settings.update({ markerInterval })}
+          />
+          {markerDisableNode && (
+            <FlagField
+              id="syslog-marker-disable"
+              label={t("syslog.disableMarker")}
+              checked={settings.shown.markerDisabled}
+              editing={settings.editing}
+              onChange={(markerDisabled) => settings.update({ markerDisabled })}
+            />
+          )}
+          {vrfNode && (
+            <VrfField
+              id="syslog-vrf"
+              label={tc("vrf")}
+              value={settings.shown.vrf}
+              editing={settings.editing}
+              onChange={(vrf) => settings.update({ vrf })}
+            />
+          )}
+        </div>
+      </EditableCard>
+
+      <SyslogRemoteModal
+        key={editKey}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        kind={editKind}
+        name={editName}
+        config={config}
+        existingNames={existingNames}
+        capabilities={capabilities}
+        saving={busy}
+        run={run}
+      />
+
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

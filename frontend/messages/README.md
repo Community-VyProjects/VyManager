@@ -26,13 +26,16 @@ messages/
    const t = await getTranslations("sites");  // server components
    t("deleteTitle", { name: site.name })      // placeholders use {name}
    ```
-   Use `useTranslations("common")` for shared button text (Save Changes, Creating...,
-   Select interface, and the other sentences named in `messages-parity.test.ts`).
-   Do not copy that sentence into a feature file. A word like Port stays in the
-   feature file, because another language may need a different word there.
-3. Add `messages/<locale>/<feature>.json` with the same keys. `npm run build`
-   runs the parity test first and stops if a locale is missing a key, if shared
-   button text was copied into a feature file, or if a counted noun is not a
+   Use `useTranslations("common")` for every string `common.json` already has
+   (Save Changes, Port, Password, `defaultPlaceholder` for a default value).
+   Do not copy it into a feature file. Keep a feature key only when the screen
+   reads it by a computed name (`labels.${id}`), when the word means something
+   else there and another language may need a different one (the TCP state
+   Close), or when it is one of a set in title case. Each of these is listed in
+   `messages-parity.test.ts`.
+3. Add `messages/<locale>/<feature>.json` with the same keys. `npm test`
+   runs the parity test and fails if a locale is missing a key, if a
+   string from `common.json` was copied into a feature file, or if a counted noun is not a
    real plural. A missing key still falls back to English at runtime, so a bad
    deploy does not blank the page, but it is not a finished translation.
 
@@ -48,7 +51,7 @@ Keys are type-checked against the English files, so a typo is a TypeScript error
    `{count, plural, one {# item} other {# items}}`, not `item(s)`. Chinese has
    no singular: `one` is never chosen, so that branch must say the same thing
    as `other`, or the sentence must work for one item and many.
-4. `npm run build` must pass. That runs the parity test before Next builds.
+4. `npm test` must pass. It runs the parity test; the pull request check runs it too.
 
 ## What not to translate
 

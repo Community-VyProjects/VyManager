@@ -17,6 +17,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.https import HTTPSMapper
 from vyos_builders.https import HTTPSBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -35,6 +36,7 @@ class HTTPSCertificates(BaseModel):
     certificate: Optional[str] = None
     ca_certificate: Optional[str] = None
     dh_params: Optional[str] = None
+    verify_client: Optional[str] = None
 
 
 class HTTPSApiKey(BaseModel):
@@ -55,10 +57,23 @@ class HTTPSGraphQL(BaseModel):
     cors_allow_origins: List[str] = []
 
 
+class HTTPSRestOidc(BaseModel):
+    issuer: Optional[str] = None
+    audience: Optional[str] = None
+    jwks_url: Optional[str] = None
+
+
+class HTTPSRestAuth(BaseModel):
+    expiration: Optional[int] = None
+    secret_length: Optional[int] = None
+    oidc: HTTPSRestOidc = Field(default_factory=HTTPSRestOidc)
+
+
 class HTTPSRestAPI(BaseModel):
     enabled: bool = False
     debug: bool = False
     strict: bool = False
+    authentication: HTTPSRestAuth = Field(default_factory=HTTPSRestAuth)
 
 
 class HTTPSApi(BaseModel):
@@ -114,9 +129,7 @@ async def get_https_capabilities(request: Request):
         service = get_session_vyos_service(request)
         builder = HTTPSBatchBuilder(version=service.get_version())
         caps = builder.get_capabilities()
-        if hasattr(request.state, "instance") and request.state.instance:
-            caps["instance_name"] = request.state.instance.get("name")
-            caps["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(caps, request)
         return caps
     except HTTPException:
         raise

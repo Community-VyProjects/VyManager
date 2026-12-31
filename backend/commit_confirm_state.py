@@ -15,14 +15,16 @@ Callers pass an instance id; it is mapped to the router here.
 """
 
 import asyncio
+import contextlib
 import contextvars
 import logging
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Iterator, List, Optional
 
 import device_keys
+from ordered_writes import OrderedWrites, column_time
 
 logger = logging.getLogger(__name__)
 
@@ -145,20 +147,48 @@ def known_action(instance_id: str) -> Optional[str]:
         return _known_actions.get(device_keys.key_for(instance_id))
 
 
+_armed: contextvars.ContextVar[Optional[List[CommitConfirmSession]]] = contextvars.ContextVar(
+    "commit_confirm_armed", default=None,
+)
+
+
+@contextlib.contextmanager
+def armed_here() -> Iterator[List[CommitConfirmSession]]:
+    """Collect the sessions recorded (``set_active``) by the calls made inside the block.
+
+    For a caller that must know the timer its own commit armed: asking for the
+    router's pending session afterwards misses one that has already run out
+    (a commit the router finished long after its reply) and could find
+    another's.
+    """
+    found: List[CommitConfirmSession] = []
+    token = _armed.set(found)
+    try:
+        yield found
+    finally:
+        _armed.reset(token)
+
+
 def set_active(
     instance_id: str,
     confirm_time_minutes: int,
     action: str = DEFAULT_ACTION,
     unsaved_before: bool = False,
+    armed_seconds_ago: float = 0.0,
 ) -> CommitConfirmSession:
     """Record a new pending commit-confirm on the router the commit went to.
+
+    ``armed_seconds_ago``: how long before this call the router may have
+    armed its timer (the outcome of a commit it ran after answering is only
+    known later). The countdown runs from then, so it never shows more time
+    than the router has left.
 
     Keyed by the router the row names (``candidate_key``), not by whether its
     credentials were verified yet: a lost reply (502/504) can arm the timer
     before any read verified the row, and the router blocks everyone then.
     A verified row's key is the same router.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc) - timedelta(seconds=max(0.0, armed_seconds_ago))
     actor = current_actor.get()
     router = device_keys.candidate_key(instance_id)
     session = CommitConfirmSession(
@@ -177,7 +207,13 @@ def set_active(
     )
     with _lock:
         _sessions[session.device_key] = session
-    _store.save(session)
+        # Queued under the lock, so the writes are queued in the order the
+        # memory changed: a clear's delete cannot get ahead of this save.
+        not_queued = _store.save(session)
+    _store.warn(not_queued)
+    noted = _armed.get()
+    if noted is not None:
+        noted.append(session)
     logger.info(
         "Commit-confirm started on %s via instance %s (%d min, action=%s)",
         session.device_key, instance_id, confirm_time_minutes, action,
@@ -193,8 +229,9 @@ def _active_on(key: str) -> Optional[CommitConfirmSession]:
         if not session.is_expired():
             return session
         del _sessions[key]
+        not_queued = _store.delete(session)
+    _store.warn(not_queued)
     logger.info("Commit-confirm expired on %s — VyOS should have reverted", key)
-    _store.delete(session)
     return None
 
 
@@ -212,13 +249,39 @@ def blocking(instance_id: str) -> Optional[CommitConfirmSession]:
     return get_active(instance_id) or _active_on(device_keys.candidate_key(instance_id))
 
 
+def may_confirm(session: CommitConfirmSession, actor: Optional[Actor], administrator: bool) -> bool:
+    """Whether this caller may stop the session's rollback timer.
+
+    The user who started it, and an administrator. When no starter was
+    recorded (a commit made with no user, or a timer a lost reply armed),
+    nobody is "the starter": then anyone the route lets in may, since a timer
+    nobody can stop takes the change back. An API token's commit is its
+    owner's.
+    """
+    if administrator or not session.started_by_id:
+        return True
+    return bool(actor and actor.user_id == session.started_by_id)
+
+
+def not_yours(session: CommitConfirmSession, shares: bool = True) -> str:
+    """What a caller who may not confirm is told; the starter is named as the banner names them.
+
+    ``shares`` False: the caller's row has not shown it can reach this router
+    (it only names it), so it is told no name, as the banner would show it none.
+    """
+    name = session.starter_label() if shares else None
+    who = f"{name}, who started this commit-confirm," if name else "the user who started this commit-confirm,"
+    return f"Only {who} or an administrator can confirm it."
+
+
 def clear(instance_id: str) -> None:
     """Clear the router's session (after confirm)."""
     key = device_keys.key_for(instance_id)
     with _lock:
         found = _sessions.pop(key, None)
+        not_queued = _store.delete(found) if found is not None else None
+    _store.warn(not_queued)
     if found is not None:
-        _store.delete(found)
         logger.info("Commit-confirm cleared on %s", key)
 
 
@@ -239,7 +302,11 @@ def status(instance_id: str, service: Any = None, enabled: Optional[bool] = None
             and getattr(config, "commit_confirm_enabled", False)
             and supports_commit_confirm(getattr(config, "version", None))
         )
-    session = get_active(instance_id)
+    return describe(get_active(instance_id), instance_id, enabled)
+
+
+def describe(session: Optional[CommitConfirmSession], instance_id: str, enabled: bool) -> Dict[str, Any]:
+    """``status`` for a session the caller already holds, so what it adds is about the same one."""
     if session is not None:
         return {**session.to_dict(), "enabled": enabled}
     return {
@@ -253,75 +320,13 @@ def status(instance_id: str, service: Any = None, enabled: Optional[bool] = None
 # Persistence
 # ============================================================================
 
-class _Store:
-    """Write-through to ``commit_confirm_sessions``.
-
-    set_active and clear run on threadpool workers, so a write is handed to
-    the app's event loop and not waited for: the in-memory state stays the
-    authority while the process lives, and a failed write is logged. Writes
-    run one after another in the order they were made (each waits for the
-    previous one), so a delete never overtakes the save of a newer session.
-    """
+class _Store(OrderedWrites):
+    """Write-through to ``commit_confirm_sessions`` (see ``ordered_writes``)."""
 
     def __init__(self) -> None:
-        self._pool: Any = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._last: Optional[asyncio.Task] = None
-        self._tasks: Set[asyncio.Task] = set()
+        super().__init__("commit-confirm state")
 
-    def attach(self, pool: Any, loop: asyncio.AbstractEventLoop) -> None:
-        self._pool, self._loop = pool, loop
-
-    async def flush_and_detach(self) -> None:
-        """Wait for the writes already made (shutdown, before the pool closes)."""
-        await asyncio.sleep(0)  # let writes handed over from workers start
-        last = self._last
-        self.detach()
-        if last is not None:
-            await asyncio.wait({last}, timeout=5)
-
-    def detach(self) -> None:
-        # The chain belongs to this loop; a later attach starts a new one.
-        self._pool, self._loop, self._last = None, None, None
-        self._tasks = set()
-
-    def _start(self, pool: Any, write) -> None:
-        """Runs on the loop: chain the write after the previous one."""
-        previous = self._last
-
-        async def ordered():
-            if previous is not None:
-                await asyncio.wait({previous})
-            await write(pool)
-
-        task = asyncio.get_running_loop().create_task(ordered())
-        self._last = task
-        self._tasks.add(task)
-        task.add_done_callback(self._done)
-
-    def _done(self, task: asyncio.Task) -> None:
-        self._tasks.discard(task)
-        if not task.cancelled() and task.exception() is not None:
-            logger.error("Could not persist commit-confirm state: %s", task.exception())
-
-    def _schedule(self, write) -> None:
-        pool, loop = self._pool, self._loop
-        if pool is None or loop is None:
-            return
-        try:
-            try:
-                running = asyncio.get_running_loop()
-            except RuntimeError:
-                running = None
-            if running is loop:
-                self._start(pool, write)
-            else:
-                loop.call_soon_threadsafe(self._start, pool, write)
-        except RuntimeError:
-            # The loop is closing (shutdown); the in-memory state still holds.
-            logger.warning("Commit-confirm state not persisted: the event loop is closed")
-
-    def save(self, session: CommitConfirmSession) -> None:
+    def save(self, session: CommitConfirmSession) -> Optional[str]:
         async def write(pool):
             async with pool.acquire() as conn:
                 await conn.execute(
@@ -342,29 +347,22 @@ class _Store:
                         "unsavedBefore" = EXCLUDED."unsavedBefore"
                     """,
                     session.device_key, session.instance_id,
-                    _naive_utc(session.started_at), _naive_utc(session.expires_at),
+                    column_time(session.started_at), column_time(session.expires_at),
                     session.confirm_time_minutes, session.action,
                     session.started_by_id, session.started_by_name, session.started_by_org,
                     session.unsaved_before,
                 )
-        self._schedule(write)
+        return self.schedule(write)
 
-    def delete(self, session: CommitConfirmSession) -> None:
+    def delete(self, session: CommitConfirmSession) -> Optional[str]:
         """Delete this session's row only, never a newer one on the same router."""
         async def remove(pool):
             async with pool.acquire() as conn:
                 await conn.execute(
                     'DELETE FROM commit_confirm_sessions WHERE "deviceKey" = $1 AND "startedAt" = $2',
-                    session.device_key, _naive_utc(session.started_at),
+                    session.device_key, column_time(session.started_at),
                 )
-        self._schedule(remove)
-
-
-def _naive_utc(moment: datetime) -> datetime:
-    # Prisma DateTime columns are TIMESTAMP(3) without time zone, in UTC; the
-    # value is cut to milliseconds so it matches what the column stores.
-    moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
-    return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
+        return self.schedule(remove)
 
 
 _store = _Store()

@@ -25,9 +25,6 @@
     "bfd": "BFD"
   },
   "values": {
-    "auto": "auto",
-    "default": "default",
-    "none": "none",
     "yes": "Yes",
     "no": "No",
     "type": "Type {type}"
@@ -61,7 +58,6 @@
     "abrType": "ABR Type",
     "maximumPaths": "Maximum Paths",
     "referenceBandwidth": "Reference Bandwidth",
-    "referenceBandwidthPlaceholder": "Default (100 Mbps)",
     "passiveInterfaceDefault": "Passive Interface Default",
     "logAdjacencyChanges": "Log Adjacency Changes",
     "logAdjacencyChangesDetail": "Log Adjacency Changes (Detail)",
@@ -112,11 +108,9 @@
     "gracefulRestart": "Graceful Restart",
     "enableGracefulRestart": "Enable Graceful Restart",
     "gracePeriod": "Grace Period (seconds)",
-    "gracePeriodPlaceholder": "Default (120)",
     "enableHelper": "Enable Helper",
     "helperRouterIds": "Helper Router IDs",
     "miscellaneous": "Miscellaneous",
-    "ldpSyncHolddown": "LDP Sync Holddown",
     "refreshTimers": "Refresh Timers",
     "aggregationTimer": "Aggregation Timer",
     "capabilityOpaque": "Capability Opaque",
@@ -149,19 +143,16 @@
     "srPrefixDuplicate": "Each prefix SID prefix can only be used once",
     "summaryTagNoAdvertise": "A summary address cannot have both a tag and no-advertise",
     "srIndexRequired": "Each prefix SID needs an index",
-    "srBlockPair": "Set both the low and high label value of a block",
-    "srBlockOrder": "The low label value must not be above the high label value",
+    "srBlockPair": "Set both {low} and {high}",
+    "srBlockOrder": "{low} must be below {high}",
     "srLocalNeedsGlobal": "A local block needs a global block",
     "routerIdInvalid": "Enter a router ID in IPv4 dotted form",
     "routerIdDuplicate": "This router ID is already listed"
   },
   "delete": {
-    "title": "Delete OSPF {itemType}",
-    "description": "Are you sure you want to delete the OSPF {itemType} <mono>{name}</mono>? This action cannot be undone.",
-    "confirm": "Delete {itemType}",
-    "itemArea": "Area",
-    "itemInterface": "Interface",
-    "itemRedistribute": "Redistribute",
+    "title": "Delete OSPF {type, select, area {Area} interface {Interface} other {Redistribute}}",
+    "description": "Are you sure you want to delete the OSPF {type, select, area {area} interface {interface} other {redistribute}} <mono>{name}</mono>? This action cannot be undone.",
+    "confirm": "Delete {type, select, area {Area} interface {Interface} other {Redistribute}}",
     "tableSuffix": " (table {table})",
     "allDescription": "This removes all OSPF configuration from the router."
   },
@@ -182,6 +173,7 @@
     "importList": "Import List",
     "networkExists": "Network already exists",
     "areaIdRequired": "Area ID is required",
+    "areaIdInvalid": "Area ID must be a number from {min} to {max} or an IPv4 address",
     "translate": "NSSA Translate",
     "substitute": "Substitute",
     "notAdvertise": "Do not advertise",
@@ -215,16 +207,12 @@
     "addKey": "Add Key",
     "keyId": "Key ID",
     "selectInterface": "Please select an interface",
-    "costRange": "Cost must be between 1 and 65535",
-    "priorityRange": "Priority must be between 0 and 255",
-    "ldpSyncHolddownRange": "LDP sync holddown must be between 0 and 10000",
     "helloMultiplier": "Hello Multiplier",
     "passiveDisable": "Not passive",
     "bfdProfile": "BFD Profile",
     "helloMultiplierDeadInterval": "Hello multiplier and dead interval cannot both be set",
     "md5Keys": "MD5 Keys",
-    "md5Key": "MD5 Key",
-    "retransmitWindowRange": "Retransmit window must be between {min} and {max}"
+    "md5Key": "MD5 Key"
   },
   "redistributeModal": {
     "title": "Add Route Redistribution",
@@ -238,11 +226,13 @@
   "auth": {
     "md5KeyRequired": "Add at least one MD5 key",
     "md5KeyIdRequired": "Each MD5 key needs a key ID",
-    "md5KeyIdRange": "MD5 key ID must be 1-255",
     "md5KeyIdDuplicate": "Each MD5 key ID can only be used once",
     "md5KeyValueRequired": "Enter the MD5 key",
     "md5KeyInvalid": "MD5 key must be 1-16 characters with no spaces",
     "plaintextPasswordRequired": "Enter the plaintext password",
     "plaintextPasswordInvalid": "Password must be 1-8 characters with no spaces"
+  },
+  "validation": {
+    "areaNetworkWithInterfaceArea": "Area networks and an interface area cannot be used in the same OSPF instance"
   }
 }

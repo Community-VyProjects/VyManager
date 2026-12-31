@@ -9,8 +9,10 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_trimmed_value_reaches_the_path
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
-from vyos_mappers.ospf.ospf import OspfMapper
+from vyos_mappers.ospf.ospf import RANGES, OspfMapper
 from vyos_mappers.ospf.ospf_versions import get_ospf_mapper
 from vyos_mappers.ospf.ospf_versions.v1_5 import OspfMapperV1_5
 
@@ -91,6 +93,7 @@ BOTH_CASES = [
     ("delete_interface_priority", ("eth0",), "delete", ["interface", "eth0", "priority"]),
     ("delete_interface_retransmit_interval", ("eth0",), "delete", ["interface", "eth0", "retransmit-interval"]),
     ("delete_interface_transmit_delay", ("eth0",), "delete", ["interface", "eth0", "transmit-delay"]),
+    ("delete_ldp_sync", (), "delete", ["ldp-sync"]),
     ("delete_ldp_sync_holddown", (), "delete", ["ldp-sync", "holddown"]),
     ("delete_log_adjacency_changes", (), "delete", ["log-adjacency-changes"]),
     ("delete_log_adjacency_changes_detail", (), "delete", ["log-adjacency-changes", "detail"]),
@@ -203,6 +206,7 @@ BOTH_CASES = [
     ("set_interface_priority", ("eth0", "10"), "set", ["interface", "eth0", "priority", "10"]),
     ("set_interface_retransmit_interval", ("eth0", "10"), "set", ["interface", "eth0", "retransmit-interval", "10"]),
     ("set_interface_transmit_delay", ("eth0", "10"), "set", ["interface", "eth0", "transmit-delay", "10"]),
+    ("set_ldp_sync", (), "set", ["ldp-sync"]),
     ("set_ldp_sync_holddown", ("10",), "set", ["ldp-sync", "holddown", "10"]),
     ("set_log_adjacency_changes", (), "set", ["log-adjacency-changes"]),
     ("set_log_adjacency_changes_detail", (), "set", ["log-adjacency-changes", "detail"]),
@@ -228,10 +232,10 @@ BOTH_CASES = [
     ("set_refresh_timers", ("10",), "set", ["refresh", "timers", "10"]),
     ("set_rfc1583_compatibility", (), "set", ["parameters", "rfc1583-compatibility"]),
     ("set_router_id", ("192.0.2.9",), "set", ["parameters", "router-id", "192.0.2.9"]),
-    ("set_segment_routing_global_block_high", ("10",), "set", ["segment-routing", "global-block", "high-label-value", "10"]),
-    ("set_segment_routing_global_block_low", ("10",), "set", ["segment-routing", "global-block", "low-label-value", "10"]),
-    ("set_segment_routing_local_block_high", ("10",), "set", ["segment-routing", "local-block", "high-label-value", "10"]),
-    ("set_segment_routing_local_block_low", ("10",), "set", ["segment-routing", "local-block", "low-label-value", "10"]),
+    ("set_segment_routing_global_block_high", ("16000",), "set", ["segment-routing", "global-block", "high-label-value", "16000"]),
+    ("set_segment_routing_global_block_low", ("16000",), "set", ["segment-routing", "global-block", "low-label-value", "16000"]),
+    ("set_segment_routing_local_block_high", ("16000",), "set", ["segment-routing", "local-block", "high-label-value", "16000"]),
+    ("set_segment_routing_local_block_low", ("16000",), "set", ["segment-routing", "local-block", "low-label-value", "16000"]),
     ("set_segment_routing_maximum_label_depth", ("10",), "set", ["segment-routing", "maximum-label-depth", "10"]),
     ("set_segment_routing_prefix", ("10.0.0.0/24", "5"), "set", ["segment-routing", "prefix", "10.0.0.0/24", "index", "value", "5"]),
     ("set_segment_routing_prefix_explicit_null", ("10.0.0.0/24",), "set", ["segment-routing", "prefix", "10.0.0.0/24", "index", "explicit-null"]),
@@ -250,9 +254,9 @@ V15_ONLY_CASES = [
     ("delete_interface_authentication_null", ("eth0",), "delete", ["interface", "eth0", "authentication", "null"]),
     ("delete_interface_retransmit_window", ("eth0",), "delete", ["interface", "eth0", "retransmit-window"]),
     ("set_area_virtual_link_authentication_null", ("1", "192.0.2.1"), "set", ["area", "1", "virtual-link", "192.0.2.1", "authentication", "null"]),
-    ("set_area_virtual_link_retransmit_window", ("1", "192.0.2.1", "10"), "set", ["area", "1", "virtual-link", "192.0.2.1", "retransmit-window", "10"]),
+    ("set_area_virtual_link_retransmit_window", ("1", "192.0.2.1", "50"), "set", ["area", "1", "virtual-link", "192.0.2.1", "retransmit-window", "50"]),
     ("set_interface_authentication_null", ("eth0",), "set", ["interface", "eth0", "authentication", "null"]),
-    ("set_interface_retransmit_window", ("eth0", "10"), "set", ["interface", "eth0", "retransmit-window", "10"]),
+    ("set_interface_retransmit_window", ("eth0", "50"), "set", ["interface", "eth0", "retransmit-window", "50"]),
 ]
 
 
@@ -326,10 +330,13 @@ def test_capability_lists_match_the_labs():
     caps_15 = OspfBatchBuilder(version="1.5").get_capabilities()["features"]
     assert caps_14["interfaces"]["authentication_modes"] == ["plaintext-password", "md5"]
     assert caps_15["interfaces"]["authentication_modes"] == ["plaintext-password", "md5", "null"]
+    # Sorted: one accessor, the same order on both versions.
     assert caps_14["redistribute"]["protocols"] == [
-        "connected", "static", "bgp", "kernel", "rip", "isis", "babel",
+        "babel", "bgp", "connected", "isis", "kernel", "rip", "static",
     ]
-    assert caps_15["redistribute"]["protocols"][-1] == "nhrp"
+    assert caps_15["redistribute"]["protocols"] == [
+        "babel", "bgp", "connected", "isis", "kernel", "nhrp", "rip", "static",
+    ]
     for caps in (caps_14, caps_15):
         assert caps["interfaces"]["network_types"] == [
             "broadcast", "non-broadcast", "point-to-multipoint", "point-to-point",
@@ -341,7 +348,8 @@ def test_capability_lists_match_the_labs():
         assert caps["redistribute"]["metric_types"] == ["1", "2"]
         assert caps["segment_routing"]["prefix_flags"] == ["explicit-null", "no-php-flag"]
         assert caps["default_information"]["metric_types"] == ["1", "2"]
-        assert caps["access_list"]["export_values"] == ["bgp", "connected", "kernel", "rip", "static"]
+        assert caps["access_list"]["export_values"] == ["bgp", "connected", "isis", "kernel", "rip", "static"]
+        assert caps["ldp_sync"]["supported"] is True
 
 
 def test_redistribute_nhrp_is_15_only():
@@ -361,3 +369,300 @@ def test_redistribute_deletes_reject_table_and_14_nhrp(method):
             getattr(builder, method)(protocol)
         assert builder.is_empty()
     assert _run("1.5", method, ("nhrp",))[0][1][:4] == BASE + ["redistribute", "nhrp"]
+
+
+def test_redistribute_allowlist_is_one_sorted_accessor():
+    """One sorted list; every redistribute getter checks it through the path helper."""
+    for version in ("1.4", "1.5"):
+        protocols = get_ospf_mapper(version).redistribute_protocol_list()
+        assert protocols == sorted(protocols)
+    for name in ("redistribute_protocols", "_require_redistribute"):
+        assert not hasattr(OspfMapper, name), name
+
+
+def test_redistribute_getters_check_the_mapper_list(monkeypatch):
+    monkeypatch.setattr(OspfMapper, "redistribute_protocol_list", lambda self: ["static"])
+    mapper = OspfMapper("1.4")
+    assert mapper.get_redistribute("static") == BASE + ["redistribute", "static"]
+    with pytest.raises(ValueError, match="redistribute connected is not supported"):
+        mapper.get_redistribute_route_map_delete("connected")
+
+
+ROUTE_MAP_OPS = [
+    ("set_redistribute_route_map", ("connected",)),
+    ("set_redistribute_table_route_map", ("100",)),
+    ("set_default_information_originate_route_map", ()),
+]
+ACCESS_LIST_OPS = [
+    ("set_area_export_list", ("1",)),
+    ("set_area_import_list", ("1",)),
+    ("set_access_list", ()),
+    ("set_access_list_export", (), ("bgp",)),
+]
+
+
+@pytest.mark.parametrize("op, lead", ROUTE_MAP_OPS)
+@pytest.mark.parametrize("name", ["", "a b", ".rm", "rm;x", "r\u00e9"])
+def test_route_map_name_follows_the_lab_regex(op, lead, name):
+    builder = OspfBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^route_map name must"):
+        getattr(builder, op)(*lead, name)
+    assert builder.is_empty()
+
+
+@pytest.mark.parametrize("op, lead", ROUTE_MAP_OPS)
+@pytest.mark.parametrize("name", ["RM", "_rm-1.a+b", "9"])
+def test_route_map_name_the_lab_takes(op, lead, name):
+    assert _run("1.5", op, (*lead, name))[0][1][-1] == name
+
+
+@pytest.mark.parametrize("row", ACCESS_LIST_OPS, ids=[row[0] for row in ACCESS_LIST_OPS])
+@pytest.mark.parametrize("acl", ["", "ACL", "-1", "4294967296", "1 2", "\u0663"])
+def test_access_list_is_a_lab_number(row, acl):
+    op, lead, tail = (row + ((),))[:3]
+    builder = OspfBatchBuilder(version="1.4")
+    with pytest.raises(ValueError, match="^access-list must be a number from 0 to 4294967295$"):
+        getattr(builder, op)(*lead, acl, *tail)
+    assert builder.is_empty()
+
+
+@pytest.mark.parametrize("row", ACCESS_LIST_OPS, ids=[row[0] for row in ACCESS_LIST_OPS])
+@pytest.mark.parametrize("acl", ["0", "4294967295", "010"])
+def test_access_list_numbers_the_lab_takes(row, acl):
+    op, lead, tail = (row + ((),))[:3]
+    assert acl in _run("1.4", op, (*lead, acl, *tail))[0][1]
+
+
+@pytest.mark.parametrize("name", ["", "a b", "p.1", "x" * 33, "p\u00e9"])
+def test_bfd_profile_name_follows_the_lab(name):
+    builder = OspfBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^bfd profile name must be 1-32"):
+        builder.set_interface_bfd_profile("eth0", name)
+    assert builder.is_empty()
+
+
+def test_bfd_profile_name_the_lab_takes():
+    assert _run("1.5", "set_interface_bfd_profile", ("eth0", "-_aZ9" + "x" * 27))[0][1][-1] == "-_aZ9" + "x" * 27
+
+
+# Ops whose value is one of a mapper allowed list: (op, leading args, list accessor, error key).
+CHOICE_OPS = [
+    ("set_abr_type", (), "abr_types", "abr_type"),
+    ("set_area_type_nssa_translate", ("0",), "nssa_translate_values", "translate"),
+    ("set_area_authentication", ("0",), "area_authentication_values", "authentication"),
+    ("set_area_shortcut", ("0",), "area_shortcut_values", "shortcut"),
+    ("set_interface_network", ("eth0",), "network_types", "network"),
+    ("set_redistribute_metric_type", ("connected",), "metric_types", "metric_type"),
+    ("set_redistribute_table_metric_type", ("100",), "metric_types", "metric_type"),
+    ("set_default_information_originate_metric_type", (), "metric_types", "metric_type"),
+    ("set_access_list_export", ("10",), "access_list_export_values", "export"),
+]
+
+
+@pytest.mark.parametrize("op, lead, accessor, key", CHOICE_OPS, ids=[row[0] for row in CHOICE_OPS])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_enumerated_values_come_from_the_mapper_list(version, op, lead, accessor, key):
+    builder = OspfBatchBuilder(version=version)
+    allowed = getattr(builder.m, accessor)()
+    for value in allowed:
+        assert _run(version, op, (*lead, value))[0][1][-1] == value
+    for bad in ("", "bogus", allowed[0] + " x"):
+        with pytest.raises(ValueError, match=f"^{key} must be one of: "):
+            getattr(builder, op)(*lead, bad)
+    assert builder.is_empty()
+
+
+
+@pytest.mark.parametrize("op, args, tail", [
+    ("set_access_list", (" 10 ",), ["access-list", "10"]),
+    ("set_redistribute_route_map", ("bgp", " RM "), ["redistribute", "bgp", "route-map", "RM"]),
+    ("set_interface_bfd_profile", ("eth0", " BFD "), ["interface", "eth0", "bfd", "profile", "BFD"]),
+    ("set_abr_type", (" cisco ",), ["parameters", "abr-type", "cisco"]),
+])
+def test_surrounding_whitespace_is_trimmed_before_the_shared_check(op, args, tail):
+    check_trimmed_value_reaches_the_path(OspfBatchBuilder(version="1.5"), op, args, BASE + tail)
+
+
+INTERFACE_ROWS = interface_rows(OspfBatchBuilder, BOTH_CASES) + interface_rows(OspfBatchBuilder, V15_ONLY_CASES, versions=("1.5",))
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(OspfBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(OspfBatchBuilder)
+
+
+# (range key, lab bounds, the set ops whose last or key-id argument it checks, their leading arguments)
+RANGED_OPS = [
+    ("reference_bandwidth", 1, 4294967, ["set_auto_cost_reference_bandwidth"], ()),
+    ("metric", 0, 16777214, ["set_default_metric", "set_default_information_originate_metric"], ()),
+    ("metric", 0, 16777214, ["set_redistribute_metric"], ("bgp",)),
+    ("metric", 0, 16777214, ["set_redistribute_table_metric"], ("100",)),
+    ("redistribute_table", 1, 200, ["set_redistribute_table"], ()),
+    ("maximum_paths", 1, 64, ["set_maximum_paths"], ()),
+    ("distance", 1, 255, [
+        "set_distance_global", "set_distance_ospf_external", "set_distance_ospf_inter_area", "set_distance_ospf_intra_area",
+    ], ()),
+    ("area_cost", 0, 16777215, ["set_area_type_stub_default_cost", "set_area_type_nssa_default_cost"], ("1",)),
+    ("area_cost", 0, 16777215, ["set_area_range_cost"], ("1", "10.0.0.0/24")),
+    ("cost", 1, 65535, ["set_interface_cost"], ("eth0",)),
+    ("priority", 0, 255, ["set_interface_priority"], ("eth0",)),
+    ("priority", 0, 255, ["set_neighbor_priority"], ("192.0.2.1",)),
+    ("bandwidth", 1, 100000, ["set_interface_bandwidth"], ("eth0",)),
+    ("dead_interval", 1, 65535, ["set_interface_dead_interval"], ("eth0",)),
+    ("dead_interval", 1, 65535, ["set_area_virtual_link_dead_interval"], ("1", "192.0.2.1")),
+    ("hello_interval", 1, 65535, ["set_interface_hello_interval"], ("eth0",)),
+    ("hello_interval", 1, 65535, ["set_area_virtual_link_hello_interval"], ("1", "192.0.2.1")),
+    ("hello_multiplier", 1, 10, ["set_interface_hello_multiplier"], ("eth0",)),
+    ("retransmit_interval", 1, 65535, ["set_interface_retransmit_interval"], ("eth0",)),
+    ("retransmit_interval", 1, 65535, ["set_area_virtual_link_retransmit_interval"], ("1", "192.0.2.1")),
+    ("retransmit_window", 20, 1000, ["set_interface_retransmit_window"], ("eth0",)),
+    ("retransmit_window", 20, 1000, ["set_area_virtual_link_retransmit_window"], ("1", "192.0.2.1")),
+    ("transmit_delay", 1, 65535, ["set_interface_transmit_delay"], ("eth0",)),
+    ("transmit_delay", 1, 65535, ["set_area_virtual_link_transmit_delay"], ("1", "192.0.2.1")),
+    ("md5_key_id", 1, 255, ["set_interface_authentication_md5_key_id"], ("eth0",)),
+    ("ldp_sync_holddown", 0, 10000, ["set_ldp_sync_holddown"], ()),
+    ("ldp_sync_holddown", 0, 10000, ["set_interface_ldp_sync_holddown"], ("eth0",)),
+    ("poll_interval", 1, 65535, ["set_neighbor_poll_interval"], ("192.0.2.1",)),
+    ("summary_tag", 1, 4294967295, ["set_summary_address_tag"], ("10.0.0.0/8",)),
+    ("spf_timer", 0, 600000, [
+        "set_timers_throttle_spf_delay", "set_timers_throttle_spf_initial_holdtime", "set_timers_throttle_spf_max_holdtime",
+    ], ()),
+    ("max_metric_on_shutdown", 5, 100, ["set_max_metric_router_lsa_on_shutdown"], ()),
+    ("max_metric_on_startup", 5, 86400, ["set_max_metric_router_lsa_on_startup"], ()),
+    ("grace_period", 5, 1800, ["set_graceful_restart_grace_period"], ()),
+    ("supported_grace_time", 10, 1800, ["set_graceful_restart_helper_supported_grace_time"], ()),
+    ("refresh_timers", 10, 1800, ["set_refresh_timers"], ()),
+    ("aggregation_timer", 5, 1800, ["set_aggregation_timer"], ()),
+    ("sr_label", 16, 1048575, [
+        "set_segment_routing_global_block_low", "set_segment_routing_global_block_high",
+        "set_segment_routing_local_block_low", "set_segment_routing_local_block_high",
+    ], ()),
+    ("sr_label_depth", 1, 16, ["set_segment_routing_maximum_label_depth"], ()),
+    ("sr_prefix_index", 0, 65535, ["set_segment_routing_prefix"], ("10.0.0.1/32",)),
+]
+
+
+# The range keys of a number that names a stored node; the access-list and area keys have their own tests.
+STORED_KEYS = {"md5_key_id"}
+
+
+@pytest.mark.parametrize(
+    "key, low, high, op, lead",
+    [(key, low, high, op, lead) for key, low, high, ops, lead in RANGED_OPS for op in ops],
+)
+def test_numeric_ops_take_the_lab_range_only(key, low, high, op, lead):
+    assert OspfBatchBuilder(version="1.5").get_capabilities()["ranges"][key] == {"min": low, "max": high}
+    # An MD5 key id is a tag node and keeps its stored spelling; every other row is a number the op
+    # writes (a leaf, or the redistribute table tag it creates).
+    padded = f"0{high}"
+    for value in (str(low), str(high), *([padded] if key in STORED_KEYS else [])):
+        assert _run("1.5", op, (*lead, value))[0][1][-1] == value
+    refused = [] if key in STORED_KEYS else [padded, f"00{low}"]
+    for bad in ("", "abc", "50abc", "1e2", "20.9", "-1", str(high + 1), *([str(low - 1)] if low else []), *refused):
+        builder = OspfBatchBuilder(version="1.5")
+        with pytest.raises(ValueError, match=f"^{key} must be a number from {low} to {high}$"):
+            getattr(builder, op)(*lead, bad)
+        assert builder.is_empty()
+
+
+@pytest.mark.parametrize("op, lead", [
+    ("set_interface_authentication_md5_key_id_md5_key", ("eth0",)),
+    ("set_area_virtual_link_authentication_md5_key_id_md5_key", ("1", "192.0.2.1")),
+])
+def test_md5_key_ops_check_the_key_id_and_keep_the_stored_spelling(op, lead):
+    assert _run("1.5", op, (*lead, "007", "secret"))[0][1][-3:] == ["007", "md5-key", "secret"]
+    builder = OspfBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^md5_key_id must be a number from 1 to 255$"):
+        getattr(builder, op)(*lead, "256", "secret")
+    assert builder.is_empty()
+
+
+# (op, arguments after the table, the path after the table)
+TABLE_OPS = [
+    ("set_redistribute_table_metric", ("10",), ["metric", "10"]),
+    ("set_redistribute_table_metric_type", ("2",), ["metric-type", "2"]),
+    ("set_redistribute_table_route_map", ("RM",), ["route-map", "RM"]),
+    ("delete_redistribute_table_metric", (), ["metric"]),
+    ("delete_redistribute_table_metric_type", (), ["metric-type"]),
+    ("delete_redistribute_table_route_map", (), ["route-map"]),
+    ("delete_redistribute_table", (), []),
+]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("op, rest, tail", TABLE_OPS, ids=[row[0] for row in TABLE_OPS])
+def test_a_stored_redistribute_table_keeps_its_spelling_below_the_tag_and_in_deletes(version, op, rest, tail):
+    """Lab, both versions: the tag has val_help `u32:1-200` and no validator, and the CLI stores
+    `010` as its own tag beside `10`. A set below the tag takes a number of the range in any
+    padding; a delete takes whatever one word the device holds."""
+    for table in ("1", "200", "010", " 0200 "):
+        path = _run(version, op, (table, *rest))[0][1]
+        assert path == BASE + ["redistribute", "table", table.strip(), *tail]
+    out_of_range = ("abc", "0", "000", "201", "0201", "-1", "1.5")
+    if op.startswith("delete_"):
+        for stored in out_of_range:
+            assert _run(version, op, (stored, *rest))[0][1] == BASE + ["redistribute", "table", stored, *tail]
+        refused, refusal = ("", "10 0", "10\t0"), "^redistribute table "
+    else:
+        refused, refusal = ("", "１０", "10 0", *out_of_range), "^redistribute_table must be a number from 1 to 200$"
+    for bad in refused:
+        builder = OspfBatchBuilder(version=version)
+        with pytest.raises(ValueError, match=refusal):
+            getattr(builder, op)(bad, *rest)
+        assert builder.is_empty()
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_a_new_redistribute_table_is_a_plain_number_in_the_lab_range(version):
+    assert _run(version, "set_redistribute_table", (" 200 ",)) == [("set", BASE + ["redistribute", "table", "200"])]
+    for bad in ("", "abc", "0", "201", "010", "0200", "-1", "1.5", "１０"):
+        builder = OspfBatchBuilder(version=version)
+        with pytest.raises(ValueError, match="^redistribute_table must be a number from 1 to 200$"):
+            builder.set_redistribute_table(bad)
+        assert builder.is_empty()
+
+
+def _area_ops():
+    """(op, leading arguments, trailing arguments) of every set op that names an area."""
+    for name, method in inspect.getmembers(OspfBatchBuilder, inspect.isfunction):
+        parameters = list(inspect.signature(method).parameters)[1:]
+        if name.startswith("set_") and "area_id" in parameters:
+            row = next(args for op, args, *_ in BOTH_CASES + V15_ONLY_CASES if op == name)
+            yield name, (), row[1:]
+    yield "set_interface_area", ("eth0",), ()
+
+
+@pytest.mark.parametrize("op, lead, rest", list(_area_ops()), ids=lambda value: value if isinstance(value, str) else "")
+def test_area_id_is_a_number_in_range_or_an_ipv4_address(op, lead, rest):
+    for area in ("0", "01", "4294967295", "0.0.0.1"):
+        assert area in _run("1.5", op, (*lead, area, *rest))[0][1]
+    for bad in ("", "64e", "1e3", "-1", "4294967296", "1.2.3"):
+        builder = OspfBatchBuilder(version="1.5")
+        with pytest.raises(ValueError, match="^area_id must be 0-4294967295 or an IPv4 address$"):
+            getattr(builder, op)(*lead, bad, *rest)
+        assert builder.is_empty()
+
+
+def test_capabilities_serve_every_range_on_both_versions():
+    v14, v15 = (OspfBatchBuilder(version=version).get_capabilities()["ranges"] for version in ("1.4", "1.5"))
+    assert {key for key, *_ in RANGED_OPS} | {"area_id", "access_list"} == set(v15)
+    assert RANGES["redistribute_table"] == {"min": 1, "max": 200}
+    assert RANGES["area_id"] == RANGES["access_list"] == {"min": 0, "max": 4294967295}
+    # retransmit-window is a 1.5 leaf, and so is its bound.
+    assert v14 == RANGES
+    assert v15 == {**RANGES, "retransmit_window": {"min": 20, "max": 1000}}
+
+
+@pytest.mark.parametrize("op, lead", [
+    ("set_interface_retransmit_window", ("eth0",)),
+    ("set_area_virtual_link_retransmit_window", ("1", "192.0.2.1")),
+])
+def test_retransmit_window_is_refused_as_a_missing_leaf_on_1_4(op, lead):
+    with pytest.raises(ValueError, match="retransmit-window is not supported on this device"):
+        getattr(OspfBatchBuilder(version="1.4"), op)(*lead, "50")

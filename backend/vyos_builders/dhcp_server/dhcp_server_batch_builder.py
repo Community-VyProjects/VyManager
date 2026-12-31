@@ -5,7 +5,7 @@ Provides all DHCP batch operations following the standard pattern.
 Handles version-specific differences through the mapper layer.
 """
 
-from typing import Any, Dict, List, Sequence, Tuple, cast
+from typing import Any, Dict, List, Optional, Sequence, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcp_server.dhcp_server import DHCPServerMapper
 from vyos_mappers.dhcp_server.dhcp_server_catalog import leaf_for
@@ -49,32 +49,32 @@ class DHCPServerBatchBuilder(BatchBuilder):
 
     def set_global_disable(self) -> "DHCPServerBatchBuilder":
         """Disable the global DHCP server."""
-        path = self.mappers[self.mapper_key].get_global_disable()
+        path = self._mapper().get_global_disable()
         return self.add_set(path)
 
     def delete_global_disable(self) -> "DHCPServerBatchBuilder":
         """Enable the global DHCP server."""
-        path = self.mappers[self.mapper_key].get_global_disable_path()
+        path = self._mapper().get_global_disable_path()
         return self.add_delete(path)
 
     def set_listen_address(self, address: str) -> "DHCPServerBatchBuilder":
         """Set DHCP listen address."""
-        path = self.mappers[self.mapper_key].get_listen_address(address)
+        path = self._mapper().get_listen_address(address)
         return self.add_set(path)
 
     def delete_listen_address(self, address: str) -> "DHCPServerBatchBuilder":
         """Delete DHCP listen address."""
-        path = self.mappers[self.mapper_key].get_listen_address_path(address)
+        path = self._mapper().get_listen_address_path(address)
         return self.add_delete(path)
 
     def set_hostfile_update(self) -> "DHCPServerBatchBuilder":
         """Enable hostfile-update."""
-        path = self.mappers[self.mapper_key].get_hostfile_update()
+        path = self._mapper().get_hostfile_update()
         return self.add_set(path)
 
     def delete_hostfile_update(self) -> "DHCPServerBatchBuilder":
         """Disable hostfile-update."""
-        path = self.mappers[self.mapper_key].get_hostfile_update_path()
+        path = self._mapper().get_hostfile_update_path()
         return self.add_delete(path)
 
     def set_host_decl_name(self) -> "DHCPServerBatchBuilder":
@@ -101,19 +101,19 @@ class DHCPServerBatchBuilder(BatchBuilder):
 
     def set_shared_network(self, network_name: str) -> "DHCPServerBatchBuilder":
         """Create shared network."""
-        path = self.mappers[self.mapper_key].get_shared_network(network_name)
+        path = self._mapper().get_shared_network(network_name)
         return self.add_set(path)
 
     def delete_shared_network(self, network_name: str) -> "DHCPServerBatchBuilder":
         """Delete shared network."""
-        path = self.mappers[self.mapper_key].get_shared_network_path(network_name)
+        path = self._mapper().get_shared_network_path(network_name)
         return self.add_delete(path)
 
     def set_shared_network_authoritative(
         self, network_name: str
     ) -> "DHCPServerBatchBuilder":
         """Set shared network authoritative."""
-        path = self.mappers[self.mapper_key].get_shared_network_authoritative(
+        path = self._mapper().get_shared_network_authoritative(
             network_name
         )
         return self.add_set(path)
@@ -122,7 +122,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str
     ) -> "DHCPServerBatchBuilder":
         """Delete shared network authoritative."""
-        path = self.mappers[self.mapper_key].get_shared_network_authoritative_path(
+        path = self._mapper().get_shared_network_authoritative_path(
             network_name
         )
         return self.add_delete(path)
@@ -131,7 +131,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, name_server: str
     ) -> "DHCPServerBatchBuilder":
         """Set shared network name-server."""
-        path = self.mappers[self.mapper_key].get_shared_network_name_server(
+        path = self._mapper().get_shared_network_name_server(
             network_name, name_server
         )
         return self.add_set(path)
@@ -140,7 +140,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, name_server: str
     ) -> "DHCPServerBatchBuilder":
         """Delete shared network name-server."""
-        path = self.mappers[self.mapper_key].get_shared_network_name_server_path(
+        path = self._mapper().get_shared_network_name_server_path(
             network_name, name_server
         )
         return self.add_delete(path)
@@ -149,7 +149,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, domain_name: str
     ) -> "DHCPServerBatchBuilder":
         """Set shared network domain-name."""
-        path = self.mappers[self.mapper_key].get_shared_network_domain_name(
+        path = self._mapper().get_shared_network_domain_name(
             network_name, domain_name
         )
         return self.add_set(path)
@@ -158,7 +158,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str
     ) -> "DHCPServerBatchBuilder":
         """Delete shared network domain-name."""
-        path = self.mappers[self.mapper_key].get_shared_network_domain_name_path(
+        path = self._mapper().get_shared_network_domain_name_path(
             network_name
         )
         return self.add_delete(path)
@@ -167,7 +167,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, domain_search: str
     ) -> "DHCPServerBatchBuilder":
         """Set shared network domain-search."""
-        path = self.mappers[self.mapper_key].get_shared_network_domain_search(
+        path = self._mapper().get_shared_network_domain_search(
             network_name, domain_search
         )
         return self.add_set(path)
@@ -176,14 +176,14 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, domain_search: str
     ) -> "DHCPServerBatchBuilder":
         """Delete shared network domain-search."""
-        path = self.mappers[self.mapper_key].get_shared_network_domain_search_path(
+        path = self._mapper().get_shared_network_domain_search_path(
             network_name, domain_search
         )
         return self.add_delete(path)
 
     def set_shared_network_ping_check(self, network_name: str) -> "DHCPServerBatchBuilder":
         """Enable shared network ping-check."""
-        path = self.mappers[self.mapper_key].get_shared_network_ping_check(
+        path = self._mapper().get_shared_network_ping_check(
             network_name
         )
         return self.add_set(path)
@@ -192,33 +192,33 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str
     ) -> "DHCPServerBatchBuilder":
         """Disable shared network ping-check."""
-        path = self.mappers[self.mapper_key].get_shared_network_ping_check_path(
+        path = self._mapper().get_shared_network_ping_check_path(
             network_name
         )
         return self.add_delete(path)
 
     def set_shared_network_disable(self, network_name: str) -> "DHCPServerBatchBuilder":
         """Disable a shared network."""
-        path = self.mappers[self.mapper_key].get_shared_network_disable(network_name)
+        path = self._mapper().get_shared_network_disable(network_name)
         return self.add_set(path)
 
     def delete_shared_network_disable(self, network_name: str) -> "DHCPServerBatchBuilder":
         """Enable a shared network."""
-        path = self.mappers[self.mapper_key].get_shared_network_disable_path(network_name)
+        path = self._mapper().get_shared_network_disable_path(network_name)
         return self.add_delete(path)
 
     def set_shared_network_description(
         self, network_name: str, description: str
     ) -> "DHCPServerBatchBuilder":
         """Set shared network description."""
-        path = self.mappers[self.mapper_key].get_shared_network_description(
+        path = self._mapper().get_shared_network_description(
             network_name, description
         )
         return self.add_set(path)
 
     def delete_shared_network_description(self, network_name: str) -> "DHCPServerBatchBuilder":
         """Delete shared network description."""
-        path = self.mappers[self.mapper_key].get_shared_network_description_path(network_name)
+        path = self._mapper().get_shared_network_description_path(network_name)
         return self.add_delete(path)
 
     # ========================================================================
@@ -227,12 +227,12 @@ class DHCPServerBatchBuilder(BatchBuilder):
 
     def set_subnet(self, network_name: str, subnet: str) -> "DHCPServerBatchBuilder":
         """Create subnet."""
-        path = self.mappers[self.mapper_key].get_subnet(network_name, subnet)
+        path = self._mapper().get_subnet(network_name, subnet)
         return self.add_set(path)
 
     def delete_subnet(self, network_name: str, subnet: str) -> "DHCPServerBatchBuilder":
         """Delete subnet."""
-        path = self.mappers[self.mapper_key].get_subnet_path(network_name, subnet)
+        path = self._mapper().get_subnet_path(network_name, subnet)
         return self.add_delete(path)
 
     def set_subnet_subnet_id(
@@ -248,7 +248,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, router: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet default-router (version-aware)."""
-        path = self.mappers[self.mapper_key].get_subnet_default_router(
+        path = self._mapper().get_subnet_default_router(
             network_name, subnet, router
         )
         return self.add_set(path)
@@ -257,7 +257,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet default-router."""
-        path = self.mappers[self.mapper_key].get_subnet_default_router_path(
+        path = self._mapper().get_subnet_default_router_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -266,7 +266,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, name_server: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet name-server (version-aware)."""
-        path = self.mappers[self.mapper_key].get_subnet_name_server(
+        path = self._mapper().get_subnet_name_server(
             network_name, subnet, name_server
         )
         return self.add_set(path)
@@ -275,7 +275,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, name_server: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet name-server."""
-        path = self.mappers[self.mapper_key].get_subnet_name_server_path(
+        path = self._mapper().get_subnet_name_server_path(
             network_name, subnet, name_server
         )
         return self.add_delete(path)
@@ -284,7 +284,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, domain_name: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet domain-name (version-aware)."""
-        path = self.mappers[self.mapper_key].get_subnet_domain_name(
+        path = self._mapper().get_subnet_domain_name(
             network_name, subnet, domain_name
         )
         return self.add_set(path)
@@ -293,7 +293,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet domain-name."""
-        path = self.mappers[self.mapper_key].get_subnet_domain_name_path(
+        path = self._mapper().get_subnet_domain_name_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -302,7 +302,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, lease: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet lease time."""
-        path = self.mappers[self.mapper_key].get_subnet_lease(
+        path = self._mapper().get_subnet_lease(
             network_name, subnet, lease
         )
         return self.add_set(path)
@@ -311,7 +311,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet lease."""
-        path = self.mappers[self.mapper_key].get_subnet_lease_path(
+        path = self._mapper().get_subnet_lease_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -320,7 +320,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, domain_search: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet domain-search."""
-        path = self.mappers[self.mapper_key].get_subnet_domain_search(
+        path = self._mapper().get_subnet_domain_search(
             network_name, subnet, domain_search
         )
         return self.add_set(path)
@@ -329,7 +329,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, domain_search: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet domain-search."""
-        path = self.mappers[self.mapper_key].get_subnet_domain_search_path(
+        path = self._mapper().get_subnet_domain_search_path(
             network_name, subnet, domain_search
         )
         return self.add_delete(path)
@@ -338,7 +338,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Enable subnet ping-check."""
-        path = self.mappers[self.mapper_key].get_subnet_ping_check(
+        path = self._mapper().get_subnet_ping_check(
             network_name, subnet
         )
         return self.add_set(path)
@@ -347,7 +347,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Disable subnet ping-check."""
-        path = self.mappers[self.mapper_key].get_subnet_ping_check_path(
+        path = self._mapper().get_subnet_ping_check_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -370,7 +370,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, description: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet description."""
-        path = self.mappers[self.mapper_key].get_subnet_description(
+        path = self._mapper().get_subnet_description(
             network_name, subnet, description
         )
         return self.add_set(path)
@@ -379,7 +379,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet description."""
-        path = self.mappers[self.mapper_key].get_subnet_description_path(
+        path = self._mapper().get_subnet_description_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -392,7 +392,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, range_id: str
     ) -> "DHCPServerBatchBuilder":
         """Create subnet range."""
-        path = self.mappers[self.mapper_key].get_subnet_range(
+        path = self._mapper().get_subnet_range(
             network_name, subnet, range_id
         )
         return self.add_set(path)
@@ -401,7 +401,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, range_id: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet range."""
-        path = self.mappers[self.mapper_key].get_subnet_range_path(
+        path = self._mapper().get_subnet_range_path(
             network_name, subnet, range_id
         )
         return self.add_delete(path)
@@ -410,7 +410,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, range_id: str, start: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet range start address."""
-        path = self.mappers[self.mapper_key].get_subnet_range_start(
+        path = self._mapper().get_subnet_range_start(
             network_name, subnet, range_id, start
         )
         return self.add_set(path)
@@ -419,7 +419,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, range_id: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet range start address."""
-        path = self.mappers[self.mapper_key].get_subnet_range_start_path(
+        path = self._mapper().get_subnet_range_start_path(
             network_name, subnet, range_id
         )
         return self.add_delete(path)
@@ -428,7 +428,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, range_id: str, stop: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet range stop address."""
-        path = self.mappers[self.mapper_key].get_subnet_range_stop(
+        path = self._mapper().get_subnet_range_stop(
             network_name, subnet, range_id, stop
         )
         return self.add_set(path)
@@ -437,7 +437,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, range_id: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet range stop address."""
-        path = self.mappers[self.mapper_key].get_subnet_range_stop_path(
+        path = self._mapper().get_subnet_range_stop_path(
             network_name, subnet, range_id
         )
         return self.add_delete(path)
@@ -450,7 +450,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, address: str
     ) -> "DHCPServerBatchBuilder":
         """Add subnet exclude address."""
-        path = self.mappers[self.mapper_key].get_subnet_exclude(
+        path = self._mapper().get_subnet_exclude(
             network_name, subnet, address
         )
         return self.add_set(path)
@@ -459,7 +459,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, address: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet exclude address."""
-        path = self.mappers[self.mapper_key].get_subnet_exclude_path(
+        path = self._mapper().get_subnet_exclude_path(
             network_name, subnet, address
         )
         return self.add_delete(path)
@@ -472,7 +472,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, mapping_name: str
     ) -> "DHCPServerBatchBuilder":
         """Create static mapping."""
-        path = self.mappers[self.mapper_key].get_static_mapping(
+        path = self._mapper().get_static_mapping(
             network_name, subnet, mapping_name
         )
         return self.add_set(path)
@@ -481,7 +481,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, mapping_name: str
     ) -> "DHCPServerBatchBuilder":
         """Delete static mapping."""
-        path = self.mappers[self.mapper_key].get_static_mapping_path(
+        path = self._mapper().get_static_mapping_path(
             network_name, subnet, mapping_name
         )
         return self.add_delete(path)
@@ -490,7 +490,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, mapping_name: str, ip_address: str
     ) -> "DHCPServerBatchBuilder":
         """Set static mapping IP address."""
-        path = self.mappers[self.mapper_key].get_static_mapping_ip_address(
+        path = self._mapper().get_static_mapping_ip_address(
             network_name, subnet, mapping_name, ip_address
         )
         return self.add_set(path)
@@ -499,7 +499,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, mapping_name: str
     ) -> "DHCPServerBatchBuilder":
         """Delete static mapping IP address."""
-        path = self.mappers[self.mapper_key].get_static_mapping_ip_address_path(
+        path = self._mapper().get_static_mapping_ip_address_path(
             network_name, subnet, mapping_name
         )
         return self.add_delete(path)
@@ -508,7 +508,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, mapping_name: str, mac_address: str
     ) -> "DHCPServerBatchBuilder":
         """Set static mapping MAC address."""
-        path = self.mappers[self.mapper_key].get_static_mapping_mac_address(
+        path = self._mapper().get_static_mapping_mac_address(
             network_name, subnet, mapping_name, mac_address
         )
         return self.add_set(path)
@@ -517,7 +517,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, mapping_name: str
     ) -> "DHCPServerBatchBuilder":
         """Delete static mapping MAC address."""
-        path = self.mappers[self.mapper_key].get_static_mapping_mac_address_path(
+        path = self._mapper().get_static_mapping_mac_address_path(
             network_name, subnet, mapping_name
         )
         return self.add_delete(path)
@@ -544,7 +544,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, mapping_name: str
     ) -> "DHCPServerBatchBuilder":
         """Disable static mapping."""
-        path = self.mappers[self.mapper_key].get_static_mapping_disable(
+        path = self._mapper().get_static_mapping_disable(
             network_name, subnet, mapping_name
         )
         return self.add_set(path)
@@ -553,7 +553,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, mapping_name: str
     ) -> "DHCPServerBatchBuilder":
         """Enable static mapping."""
-        path = self.mappers[self.mapper_key].get_static_mapping_disable_path(
+        path = self._mapper().get_static_mapping_disable_path(
             network_name, subnet, mapping_name
         )
         return self.add_delete(path)
@@ -586,7 +586,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, bootfile: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet bootfile-name."""
-        path = self.mappers[self.mapper_key].get_subnet_bootfile_name(
+        path = self._mapper().get_subnet_bootfile_name(
             network_name, subnet, bootfile
         )
         return self.add_set(path)
@@ -595,7 +595,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet bootfile-name."""
-        path = self.mappers[self.mapper_key].get_subnet_bootfile_name_path(
+        path = self._mapper().get_subnet_bootfile_name_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -604,7 +604,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, server: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet bootfile-server."""
-        path = self.mappers[self.mapper_key].get_subnet_bootfile_server(
+        path = self._mapper().get_subnet_bootfile_server(
             network_name, subnet, server
         )
         return self.add_set(path)
@@ -613,7 +613,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet bootfile-server."""
-        path = self.mappers[self.mapper_key].get_subnet_bootfile_server_path(
+        path = self._mapper().get_subnet_bootfile_server_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -622,7 +622,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, tftp_server: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet tftp-server-name."""
-        path = self.mappers[self.mapper_key].get_subnet_tftp_server_name(
+        path = self._mapper().get_subnet_tftp_server_name(
             network_name, subnet, tftp_server
         )
         return self.add_set(path)
@@ -631,7 +631,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet tftp-server-name."""
-        path = self.mappers[self.mapper_key].get_subnet_tftp_server_name_path(
+        path = self._mapper().get_subnet_tftp_server_name_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -640,7 +640,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, time_server: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet time-server."""
-        path = self.mappers[self.mapper_key].get_subnet_time_server(
+        path = self._mapper().get_subnet_time_server(
             network_name, subnet, time_server
         )
         return self.add_set(path)
@@ -649,7 +649,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, time_server: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet time-server."""
-        path = self.mappers[self.mapper_key].get_subnet_time_server_path(
+        path = self._mapper().get_subnet_time_server_path(
             network_name, subnet, time_server
         )
         return self.add_delete(path)
@@ -658,7 +658,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, ntp_server: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet ntp-server."""
-        path = self.mappers[self.mapper_key].get_subnet_ntp_server(
+        path = self._mapper().get_subnet_ntp_server(
             network_name, subnet, ntp_server
         )
         return self.add_set(path)
@@ -667,7 +667,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, ntp_server: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet ntp-server."""
-        path = self.mappers[self.mapper_key].get_subnet_ntp_server_path(
+        path = self._mapper().get_subnet_ntp_server_path(
             network_name, subnet, ntp_server
         )
         return self.add_delete(path)
@@ -676,7 +676,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, wins_server: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet wins-server."""
-        path = self.mappers[self.mapper_key].get_subnet_wins_server(
+        path = self._mapper().get_subnet_wins_server(
             network_name, subnet, wins_server
         )
         return self.add_set(path)
@@ -685,7 +685,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, wins_server: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet wins-server."""
-        path = self.mappers[self.mapper_key].get_subnet_wins_server_path(
+        path = self._mapper().get_subnet_wins_server_path(
             network_name, subnet, wins_server
         )
         return self.add_delete(path)
@@ -694,7 +694,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, offset: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet time-offset."""
-        path = self.mappers[self.mapper_key].get_subnet_time_offset(
+        path = self._mapper().get_subnet_time_offset(
             network_name, subnet, offset
         )
         return self.add_set(path)
@@ -703,7 +703,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet time-offset."""
-        path = self.mappers[self.mapper_key].get_subnet_time_offset_path(
+        path = self._mapper().get_subnet_time_offset_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -712,7 +712,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, prefix_length: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet client-prefix-length."""
-        path = self.mappers[self.mapper_key].get_subnet_client_prefix_length(
+        path = self._mapper().get_subnet_client_prefix_length(
             network_name, subnet, prefix_length
         )
         return self.add_set(path)
@@ -721,7 +721,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet client-prefix-length."""
-        path = self.mappers[self.mapper_key].get_subnet_client_prefix_length_path(
+        path = self._mapper().get_subnet_client_prefix_length_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -730,7 +730,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str, url: str
     ) -> "DHCPServerBatchBuilder":
         """Set subnet wpad-url."""
-        path = self.mappers[self.mapper_key].get_subnet_wpad_url(
+        path = self._mapper().get_subnet_wpad_url(
             network_name, subnet, url
         )
         return self.add_set(path)
@@ -739,7 +739,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         self, network_name: str, subnet: str
     ) -> "DHCPServerBatchBuilder":
         """Delete subnet wpad-url."""
-        path = self.mappers[self.mapper_key].get_subnet_wpad_url_path(
+        path = self._mapper().get_subnet_wpad_url_path(
             network_name, subnet
         )
         return self.add_delete(path)
@@ -768,52 +768,52 @@ class DHCPServerBatchBuilder(BatchBuilder):
 
     def set_failover_mode(self, mode: str) -> "DHCPServerBatchBuilder":
         """Set failover mode."""
-        path = self.mappers[self.mapper_key].get_failover_mode(mode)
+        path = self._mapper().get_failover_mode(mode)
         return self.add_set(path)
 
     def delete_failover_mode(self) -> "DHCPServerBatchBuilder":
         """Delete failover mode."""
-        path = self.mappers[self.mapper_key].get_failover_mode_path()
+        path = self._mapper().get_failover_mode_path()
         return self.add_delete(path)
 
     def set_failover_name(self, name: str) -> "DHCPServerBatchBuilder":
         """Set failover name."""
-        path = self.mappers[self.mapper_key].get_failover_name(name)
+        path = self._mapper().get_failover_name(name)
         return self.add_set(path)
 
     def delete_failover_name(self) -> "DHCPServerBatchBuilder":
         """Delete failover name."""
-        path = self.mappers[self.mapper_key].get_failover_name_path()
+        path = self._mapper().get_failover_name_path()
         return self.add_delete(path)
 
     def set_failover_source_address(self, address: str) -> "DHCPServerBatchBuilder":
         """Set failover source-address."""
-        path = self.mappers[self.mapper_key].get_failover_source_address(address)
+        path = self._mapper().get_failover_source_address(address)
         return self.add_set(path)
 
     def delete_failover_source_address(self) -> "DHCPServerBatchBuilder":
         """Delete failover source-address."""
-        path = self.mappers[self.mapper_key].get_failover_source_address_path()
+        path = self._mapper().get_failover_source_address_path()
         return self.add_delete(path)
 
     def set_failover_remote(self, remote: str) -> "DHCPServerBatchBuilder":
         """Set failover remote."""
-        path = self.mappers[self.mapper_key].get_failover_remote(remote)
+        path = self._mapper().get_failover_remote(remote)
         return self.add_set(path)
 
     def delete_failover_remote(self) -> "DHCPServerBatchBuilder":
         """Delete failover remote."""
-        path = self.mappers[self.mapper_key].get_failover_remote_path()
+        path = self._mapper().get_failover_remote_path()
         return self.add_delete(path)
 
     def set_failover_status(self, status: str) -> "DHCPServerBatchBuilder":
         """Set failover status."""
-        path = self.mappers[self.mapper_key].get_failover_status(status)
+        path = self._mapper().get_failover_status(status)
         return self.add_set(path)
 
     def delete_failover_status(self) -> "DHCPServerBatchBuilder":
         """Delete failover status."""
-        path = self.mappers[self.mapper_key].get_failover_status_path()
+        path = self._mapper().get_failover_status_path()
         return self.add_delete(path)
 
     def set_failover_certificate(self, name: str) -> "DHCPServerBatchBuilder":
@@ -845,7 +845,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         return self.add_set(path)
 
     def delete_dynamic_dns_update(self) -> "DHCPServerBatchBuilder":
-        path = self.mappers[self.mapper_key].get_dynamic_dns_update_path()
+        path = self._mapper().get_dynamic_dns_update_path()
         return self.add_delete(path)
 
     def set_ddns_send_updates(self, value: str) -> "DHCPServerBatchBuilder":
@@ -854,13 +854,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         )
         return self.add_set(path)
 
-    def set_ddns_scalar(self, spec: str) -> "DHCPServerBatchBuilder":
-        # Wire format is "<field>|<value>". Partition on the first separator so a
-        # value that itself contains "|" (e.g. a hostname-char-set regex) is kept
-        # intact instead of being truncated by the generic pipe splitter.
-        field, sep, value = spec.partition("|")
-        if not sep:
-            raise ValueError("set_ddns_scalar requires '<field>|<value>'")
+    def set_ddns_scalar(self, field: str, value: str) -> "DHCPServerBatchBuilder":
         path = self._versioned_path(
             f"dynamic-dns-update {field}", "get_ddns_scalar", field, value
         )
@@ -960,76 +954,118 @@ class DHCPServerBatchBuilder(BatchBuilder):
         )
         return self.add_delete(path)
 
-    def _catalog_values(self, spec: str, expect: int) -> Tuple[str, List[str]]:
-        parts = str(spec).split("|")
-        token = parts[0].strip()
-        values = parts[1:]
-        if not token:
+    @staticmethod
+    def _option_name(option: str) -> str:
+        if not option.strip():
             raise ValueError("DHCP option name is required")
-        if len(values) != expect:
-            raise ValueError(f"{token} has the wrong number of values")
-        return token, values
+        return option.strip()
+
+    @staticmethod
+    def _catalog_values(option: str, values: Sequence[Optional[str]], expect: int) -> List[str]:
+        """The values sent, when they are as many as the option has."""
+        given = [value for value in values if value is not None]
+        if len(given) != expect:
+            raise ValueError(f"{option} has the wrong number of values")
+        return given
 
     def _apply_catalog(
         self,
         scope: str,
         anchors: Sequence[str],
-        spec: str,
-        deleting: bool,
+        option: str,
+        values: Sequence[Optional[str]],
+        deleting: bool = False,
     ) -> "DHCPServerBatchBuilder":
+        """Set or delete the option ``option`` of the object ``anchors`` names.
+
+        The option's kind says how many values it takes: a set of a flag none,
+        of ``static-route`` a destination and a next hop, of any other one; a
+        delete only the entry of an option holding several.
+        """
         mapper = self._mapper()
-        token = str(spec).split("|", 1)[0].strip()
-        leaf_kind = leaf_for(token).kind
+        token = self._option_name(option)
+        kind = leaf_for(token).kind
         if deleting:
-            expect = 1 if leaf_kind in ("multi", "route") else 0
+            expect = 1 if kind in ("multi", "route") else 0
         else:
-            expect = 2 if leaf_kind == "route" else (0 if leaf_kind == "flag" else 1)
-        token, values = self._catalog_values(spec, expect)
+            expect = 2 if kind == "route" else (0 if kind == "flag" else 1)
+        given = self._catalog_values(token, values, expect)
         if deleting:
-            path = mapper.catalog_delete(scope, token, anchors, values)
-            return self.add_delete(path)
-        path = mapper.catalog_set(scope, token, anchors, values)
-        return self.add_set(path)
+            return self.add_delete(mapper.catalog_delete(scope, token, anchors, given))
+        return self.add_set(mapper.catalog_set(scope, token, anchors, given))
 
-    def set_subnet_catalog(self, network_name: str, subnet: str, spec: str) -> "DHCPServerBatchBuilder":
-        return self._apply_catalog("subnet", (network_name, subnet), spec, False)
+    def set_subnet_catalog(
+        self, network_name: str, subnet: str, option: str, value: Optional[str] = None, next_hop: Optional[str] = None
+    ) -> "DHCPServerBatchBuilder":
+        """Set an option of a subnet: a flag alone, static-route with its next_hop, any other with a value."""
+        return self._apply_catalog("subnet", (network_name, subnet), option, (value, next_hop))
 
-    def delete_subnet_catalog(self, network_name: str, subnet: str, spec: str) -> "DHCPServerBatchBuilder":
-        return self._apply_catalog("subnet", (network_name, subnet), spec, True)
+    def delete_subnet_catalog(
+        self, network_name: str, subnet: str, option: str, value: Optional[str] = None
+    ) -> "DHCPServerBatchBuilder":
+        """Delete an option of a subnet; one holding several entries needs the entry as value."""
+        return self._apply_catalog("subnet", (network_name, subnet), option, (value,), deleting=True)
 
-    def set_network_catalog(self, network_name: str, spec: str) -> "DHCPServerBatchBuilder":
-        return self._apply_catalog("shared-network", (network_name,), spec, False)
+    def set_network_catalog(
+        self, network_name: str, option: str, value: Optional[str] = None, next_hop: Optional[str] = None
+    ) -> "DHCPServerBatchBuilder":
+        """Set an option of a shared network: a flag alone, static-route with its next_hop, any other with a value."""
+        return self._apply_catalog("shared-network", (network_name,), option, (value, next_hop))
 
-    def delete_network_catalog(self, network_name: str, spec: str) -> "DHCPServerBatchBuilder":
-        return self._apply_catalog("shared-network", (network_name,), spec, True)
+    def delete_network_catalog(
+        self, network_name: str, option: str, value: Optional[str] = None
+    ) -> "DHCPServerBatchBuilder":
+        """Delete an option of a shared network; one holding several entries needs the entry as value."""
+        return self._apply_catalog("shared-network", (network_name,), option, (value,), deleting=True)
 
-    def set_global_catalog(self, spec: str) -> "DHCPServerBatchBuilder":
-        return self._apply_catalog("global", (), spec, False)
+    def set_global_catalog(self, option: str, value: str) -> "DHCPServerBatchBuilder":
+        """Set an option of the DHCP server."""
+        return self._apply_catalog("global", (), option, (value,))
 
-    def delete_global_catalog(self, spec: str) -> "DHCPServerBatchBuilder":
-        return self._apply_catalog("global", (), spec, True)
+    def delete_global_catalog(
+        self, option: str, value: Optional[str] = None
+    ) -> "DHCPServerBatchBuilder":
+        """Delete an option of the DHCP server; one holding several entries needs the entry as value."""
+        return self._apply_catalog("global", (), option, (value,), deleting=True)
 
-    def set_range_catalog(self, network_name: str, subnet: str, spec: str) -> "DHCPServerBatchBuilder":
-        range_id, rest = self._child_spec(spec)
-        return self._apply_catalog("range", (network_name, subnet, range_id), rest, False)
+    def set_range_catalog(
+        self, network_name: str, subnet: str, range_id: str, option: str,
+        value: Optional[str] = None, next_hop: Optional[str] = None,
+    ) -> "DHCPServerBatchBuilder":
+        """Set an option of a range: a flag alone, static-route with its next_hop, any other with a value."""
+        return self._apply_catalog("range", (network_name, subnet, self._child_id(range_id)), option, (value, next_hop))
 
-    def delete_range_catalog(self, network_name: str, subnet: str, spec: str) -> "DHCPServerBatchBuilder":
-        range_id, rest = self._child_spec(spec)
-        return self._apply_catalog("range", (network_name, subnet, range_id), rest, True)
+    def delete_range_catalog(
+        self, network_name: str, subnet: str, range_id: str, option: str, value: Optional[str] = None
+    ) -> "DHCPServerBatchBuilder":
+        """Delete an option of a range; one holding several entries needs the entry as value."""
+        return self._apply_catalog(
+            "range", (network_name, subnet, self._child_id(range_id)), option, (value,), deleting=True
+        )
 
-    def set_mapping_catalog(self, network_name: str, subnet: str, spec: str) -> "DHCPServerBatchBuilder":
-        name, rest = self._child_spec(spec)
-        return self._apply_catalog("static-mapping", (network_name, subnet, name), rest, False)
+    def set_mapping_catalog(
+        self, network_name: str, subnet: str, mapping_name: str, option: str,
+        value: Optional[str] = None, next_hop: Optional[str] = None,
+    ) -> "DHCPServerBatchBuilder":
+        """Set an option of a static mapping: a flag alone, static-route with its next_hop, any other with a value."""
+        return self._apply_catalog(
+            "static-mapping", (network_name, subnet, self._child_id(mapping_name)), option, (value, next_hop)
+        )
 
-    def delete_mapping_catalog(self, network_name: str, subnet: str, spec: str) -> "DHCPServerBatchBuilder":
-        name, rest = self._child_spec(spec)
-        return self._apply_catalog("static-mapping", (network_name, subnet, name), rest, True)
+    def delete_mapping_catalog(
+        self, network_name: str, subnet: str, mapping_name: str, option: str, value: Optional[str] = None
+    ) -> "DHCPServerBatchBuilder":
+        """Delete an option of a static mapping; one holding several entries needs the entry as value."""
+        return self._apply_catalog(
+            "static-mapping", (network_name, subnet, self._child_id(mapping_name)), option, (value,), deleting=True
+        )
 
-    def _child_spec(self, spec: str) -> Tuple[str, str]:
-        parts = str(spec).split("|", 1)
-        if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+    @staticmethod
+    def _child_id(child: str) -> str:
+        """The range or static mapping an option belongs to, trimmed."""
+        if not child.strip():
             raise ValueError("DHCP option requires an id and a name")
-        return parts[0].strip(), parts[1]
+        return child.strip()
 
     def set_client_class(self, name: str) -> "DHCPServerBatchBuilder":
         return self.add_set(self._versioned_path("client-class", "get_client_class", name))
@@ -1139,6 +1175,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
                     "description": "DHCP high-availability peer",
                     "modes": mapper.failover_modes(),
                     "statuses": mapper.failover_statuses(),
+                    "address_families": mapper.failover_address_families(),
                 },
                 "failover_certificate": {
                     "supported": "high-availability certificate" in nodes
@@ -1241,4 +1278,6 @@ class DHCPServerBatchBuilder(BatchBuilder):
                 },
             },
             "catalog": mapper.catalog(),
+            "ranges": mapper.ranges(),
+            "patterns": {"static_mapping_name": mapper.MAPPING_PATTERN},
         }

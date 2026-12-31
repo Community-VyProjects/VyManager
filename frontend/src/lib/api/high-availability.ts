@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "../validators/number-range";
 import {
   haGlobalsSaveOps,
   virtualServerSaveOps,
@@ -126,18 +127,43 @@ export interface HAConfig {
   virtual_servers: VirtualServer[];
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type HARangeKey =
+  | "vrid"
+  | "priority"
+  | "advertise_interval"
+  | "preempt_delay"
+  | "startup_delay"
+  | "garp_interval"
+  | "garp_master_delay"
+  | "garp_master_refresh"
+  | "garp_master_refresh_repeat"
+  | "garp_master_repeat"
+  | "health_check_failure_count"
+  | "health_check_interval"
+  | "port"
+  | "delay_loop"
+  | "fwmark"
+  | "connection_timeout"
+  | "persistence_timeout";
+
+/** The one of a leaf 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type HAV15RangeKey = "health_check_timeout";
+
+export type HARanges = Record<HARangeKey, NumberRange> & Partial<Record<HAV15RangeKey, NumberRange>>;
+
 export interface HACapabilities {
   forward_methods: string[];
   algorithms: string[];
   protocols: string[];
   auth_types: string[];
   vrrp_versions: string[];
-  persistence_timeout: { min: number; max: number };
   features: {
     vrrp_snmp_trap: { supported: boolean; description: string };
     health_check_timeout: { supported: boolean; description: string };
     sync_group_health_check_timeout: { supported: boolean; description: string };
   };
+  ranges: HARanges;
 }
 
 export interface BatchOperation {
@@ -175,11 +201,7 @@ class HighAvailabilityService {
       item_name: itemName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   // ---- VRRP Groups ----

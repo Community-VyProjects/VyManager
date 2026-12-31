@@ -1,0 +1,504 @@
+/**
+ * Batch ops and save checks for the L2TPv3 interface screen. The create and
+ * edit dialogs share one form; a create diffs it against nothing, an edit
+ * against the loaded interface. A changed leaf is set, a cleared leaf is
+ * deleted, an untouched leaf emits nothing. `multi:` leaves (address, ipv6
+ * address eui64) are diffed by value. The save check and the emit read every
+ * value through the same normalizer.
+ *
+ * The router binds the interface from the request; every op takes at most one
+ * extra argument, sent as `value`.
+ */
+import type { L2TPv3BatchOperation, L2TPv3Capabilities, L2TPv3Interface } from "./l2tpv3";
+import { firstFreeName } from "../free-name";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
+import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
+import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
+import { wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
+import { adjustMssProblem } from "@/lib/validators/adjust-mss";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
+import { withDraftValue } from "../multi-value-drafts";
+import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
+import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
+
+// ============================================================================
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
+// ============================================================================
+
+/** The encapsulation that binds a UDP socket to the source address and port. */
+const UDP_ENCAPSULATION = "udp";
+
+const INTERFACE_NAME_RE = /^l2tpeth[0-9]+$/;
+
+// ============================================================================
+// Capabilities
+// ============================================================================
+
+type Caps = L2TPv3Capabilities | null | undefined;
+
+/**
+ * Version-dependent flags: a leaf only 1.5 has, and whether `address` takes an
+ * IPv6 network address (all-zero host bits), which 1.4 refuses.
+ */
+export type L2TPv3VersionedFeature = "ipv6_address_interface_identifier" | "address_ipv6_network";
+
+export function l2tpv3Supports(caps: Caps, flag: L2TPv3VersionedFeature): boolean {
+  return caps?.features?.[flag]?.supported === true;
+}
+
+/** An enumerated leaf's values on this device (empty until capabilities load). */
+export function l2tpv3Values(caps: Caps, leaf: keyof L2TPv3Capabilities["values"]): string[] {
+  return caps?.values?.[leaf] || [];
+}
+
+/** The value the device uses while the leaf is unset (empty until capabilities load). */
+export function l2tpv3Default(caps: Caps, leaf: keyof L2TPv3Capabilities["defaults"]): string {
+  return caps?.defaults?.[leaf] || "";
+}
+
+// ============================================================================
+// Form (what the dialog edits)
+// ============================================================================
+
+export interface L2TPv3Form {
+  name: string;
+  description: string;
+  remote: string;
+  source_address: string;
+  tunnel_id: string;
+  peer_tunnel_id: string;
+  session_id: string;
+  peer_session_id: string;
+  encapsulation: string;
+  destination_port: string;
+  source_port: string;
+  mtu: string;
+  vrf: string;
+  disable: boolean;
+  addresses: string[];
+  // IP
+  ip_adjust_mss: string;
+  ip_arp_cache_timeout: string;
+  ip_disable_arp_filter: boolean;
+  ip_disable_forwarding: boolean;
+  ip_enable_arp_accept: boolean;
+  ip_enable_arp_announce: boolean;
+  ip_enable_arp_ignore: boolean;
+  ip_enable_directed_broadcast: boolean;
+  ip_enable_proxy_arp: boolean;
+  ip_proxy_arp_pvlan: boolean;
+  ip_source_validation: string;
+  // IPv6
+  ipv6_accept_dad: string;
+  ipv6_adjust_mss: string;
+  ipv6_base_reachable_time: string;
+  ipv6_disable_forwarding: boolean;
+  ipv6_dup_addr_detect_transmits: string;
+  ipv6_source_validation: string;
+  ipv6_address_autoconf: boolean;
+  ipv6_address_eui64: string[];
+  ipv6_address_no_default_link_local: boolean;
+  ipv6_address_interface_identifier: string;
+  // Mirror
+  mirror_ingress: string;
+  mirror_egress: string;
+}
+
+/** The dialog's starting form: the loaded interface, or a new one. */
+export function l2tpv3Form(existing: L2TPv3Interface | null, existingNames: string[] = []): L2TPv3Form {
+  return {
+    name: existing ? existing.name : firstFreeName("l2tpeth", existingNames),
+    description: rawText(existing?.description),
+    remote: rawText(existing?.remote),
+    source_address: rawText(existing?.source_address),
+    tunnel_id: rawText(existing?.tunnel_id),
+    peer_tunnel_id: rawText(existing?.peer_tunnel_id),
+    session_id: rawText(existing?.session_id),
+    peer_session_id: rawText(existing?.peer_session_id),
+    encapsulation: rawText(existing?.encapsulation),
+    destination_port: rawText(existing?.destination_port),
+    source_port: rawText(existing?.source_port),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
+    disable: existing?.disable ?? false,
+    addresses: [...(existing?.addresses ?? [])],
+    ip_adjust_mss: rawText(existing?.ip_adjust_mss),
+    ip_arp_cache_timeout: rawText(existing?.ip_arp_cache_timeout),
+    ip_disable_arp_filter: existing?.ip_disable_arp_filter ?? false,
+    ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
+    ip_enable_arp_accept: existing?.ip_enable_arp_accept ?? false,
+    ip_enable_arp_announce: existing?.ip_enable_arp_announce ?? false,
+    ip_enable_arp_ignore: existing?.ip_enable_arp_ignore ?? false,
+    ip_enable_directed_broadcast: existing?.ip_enable_directed_broadcast ?? false,
+    ip_enable_proxy_arp: existing?.ip_enable_proxy_arp ?? false,
+    ip_proxy_arp_pvlan: existing?.ip_proxy_arp_pvlan ?? false,
+    ip_source_validation: rawText(existing?.ip_source_validation),
+    ipv6_accept_dad: rawText(existing?.ipv6_accept_dad),
+    ipv6_adjust_mss: rawText(existing?.ipv6_adjust_mss),
+    ipv6_base_reachable_time: rawText(existing?.ipv6_base_reachable_time),
+    ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
+    ipv6_dup_addr_detect_transmits: rawText(existing?.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: rawText(existing?.ipv6_source_validation),
+    ipv6_address_autoconf: existing?.ipv6_address_autoconf ?? false,
+    ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
+    ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
+    ipv6_address_interface_identifier: rawText(existing?.ipv6_address_interface_identifier),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+  };
+}
+
+/** Text typed into a list's add box but never added; merged into the list on save. */
+export interface L2TPv3Drafts {
+  addresses: string;
+  ipv6_address_eui64: string;
+}
+
+export const NO_DRAFTS: L2TPv3Drafts = { addresses: "", ipv6_address_eui64: "" };
+
+/** The form with each add-box text merged into its list. */
+export function withDrafts(form: L2TPv3Form, drafts: L2TPv3Drafts): L2TPv3Form {
+  return {
+    ...form,
+    addresses: withDraftValue(form.addresses, drafts.addresses),
+    ipv6_address_eui64: withDraftValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
+  };
+}
+
+// ============================================================================
+// Normalizer (read by both the save check and the emit)
+// ============================================================================
+
+function normalize(f: L2TPv3Form, caps: Caps): L2TPv3Form {
+  return {
+    ...f,
+    name: text(f.name),
+    description: text(f.description),
+    remote: text(f.remote),
+    source_address: text(f.source_address),
+    tunnel_id: text(f.tunnel_id),
+    peer_tunnel_id: text(f.peer_tunnel_id),
+    session_id: text(f.session_id),
+    peer_session_id: text(f.peer_session_id),
+    encapsulation: text(f.encapsulation),
+    destination_port: text(f.destination_port),
+    source_port: text(f.source_port),
+    mtu: text(f.mtu),
+    vrf: text(f.vrf),
+    addresses: textList(f.addresses),
+    ip_adjust_mss: text(f.ip_adjust_mss),
+    ip_arp_cache_timeout: text(f.ip_arp_cache_timeout),
+    ip_source_validation: text(f.ip_source_validation),
+    ipv6_accept_dad: text(f.ipv6_accept_dad),
+    ipv6_adjust_mss: text(f.ipv6_adjust_mss),
+    ipv6_base_reachable_time: text(f.ipv6_base_reachable_time),
+    ipv6_dup_addr_detect_transmits: text(f.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: text(f.ipv6_source_validation),
+    ipv6_address_eui64: textList(f.ipv6_address_eui64),
+    // A 1.5-only leaf the device lacks is never read or sent.
+    ipv6_address_interface_identifier: l2tpv3Supports(caps, "ipv6_address_interface_identifier")
+      ? text(f.ipv6_address_interface_identifier)
+      : "",
+    mirror_ingress: text(f.mirror_ingress),
+    mirror_egress: text(f.mirror_egress),
+  };
+}
+
+// ============================================================================
+// Emit helpers
+// ============================================================================
+
+/**
+ * The tunnel leaves. The device cannot change `tunnel-id` or `session-id` of
+ * an existing interface (the apply fails), so those two are sent on create only.
+ */
+function tunnelOps(ops: L2TPv3BatchOperation[], b: L2TPv3Form, a: L2TPv3Form, create: boolean): void {
+  requiredLeaf(ops, "set_source_address", b.source_address, a.source_address);
+  requiredLeaf(ops, "set_remote", b.remote, a.remote);
+  if (create) requiredLeaf(ops, "set_tunnel_id", b.tunnel_id, a.tunnel_id);
+  requiredLeaf(ops, "set_peer_tunnel_id", b.peer_tunnel_id, a.peer_tunnel_id);
+  if (create) requiredLeaf(ops, "set_session_id", b.session_id, a.session_id);
+  requiredLeaf(ops, "set_peer_session_id", b.peer_session_id, a.peer_session_id);
+  leaf(ops, "set_encapsulation", "delete_encapsulation", b.encapsulation, a.encapsulation);
+  leaf(ops, "set_destination_port", "delete_destination_port", b.destination_port, a.destination_port);
+  leaf(ops, "set_source_port", "delete_source_port", b.source_port, a.source_port);
+}
+
+function ipOps(ops: L2TPv3BatchOperation[], b: L2TPv3Form, a: L2TPv3Form): void {
+  leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", b.ip_adjust_mss, a.ip_adjust_mss);
+  leaf(ops, "set_ip_arp_cache_timeout", "delete_ip_arp_cache_timeout", b.ip_arp_cache_timeout, a.ip_arp_cache_timeout);
+  flag(ops, "set_ip_disable_arp_filter", "delete_ip_disable_arp_filter", b.ip_disable_arp_filter, a.ip_disable_arp_filter);
+  flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", b.ip_disable_forwarding, a.ip_disable_forwarding);
+  flag(ops, "set_ip_enable_arp_accept", "delete_ip_enable_arp_accept", b.ip_enable_arp_accept, a.ip_enable_arp_accept);
+  flag(ops, "set_ip_enable_arp_announce", "delete_ip_enable_arp_announce",
+    b.ip_enable_arp_announce, a.ip_enable_arp_announce);
+  flag(ops, "set_ip_enable_arp_ignore", "delete_ip_enable_arp_ignore", b.ip_enable_arp_ignore, a.ip_enable_arp_ignore);
+  flag(ops, "set_ip_enable_directed_broadcast", "delete_ip_enable_directed_broadcast",
+    b.ip_enable_directed_broadcast, a.ip_enable_directed_broadcast);
+  flag(ops, "set_ip_enable_proxy_arp", "delete_ip_enable_proxy_arp", b.ip_enable_proxy_arp, a.ip_enable_proxy_arp);
+  flag(ops, "set_ip_proxy_arp_pvlan", "delete_ip_proxy_arp_pvlan", b.ip_proxy_arp_pvlan, a.ip_proxy_arp_pvlan);
+  leaf(ops, "set_ip_source_validation", "delete_ip_source_validation", b.ip_source_validation, a.ip_source_validation);
+}
+
+function ipv6Ops(ops: L2TPv3BatchOperation[], b: L2TPv3Form, a: L2TPv3Form): void {
+  leaf(ops, "set_ipv6_accept_dad", "delete_ipv6_accept_dad", b.ipv6_accept_dad, a.ipv6_accept_dad);
+  leaf(ops, "set_ipv6_adjust_mss", "delete_ipv6_adjust_mss", b.ipv6_adjust_mss, a.ipv6_adjust_mss);
+  leaf(ops, "set_ipv6_base_reachable_time", "delete_ipv6_base_reachable_time",
+    b.ipv6_base_reachable_time, a.ipv6_base_reachable_time);
+  flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding",
+    b.ipv6_disable_forwarding, a.ipv6_disable_forwarding);
+  leaf(ops, "set_ipv6_dup_addr_detect_transmits", "delete_ipv6_dup_addr_detect_transmits",
+    b.ipv6_dup_addr_detect_transmits, a.ipv6_dup_addr_detect_transmits);
+  leaf(ops, "set_ipv6_source_validation", "delete_ipv6_source_validation",
+    b.ipv6_source_validation, a.ipv6_source_validation);
+  flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", b.ipv6_address_autoconf, a.ipv6_address_autoconf);
+  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64", b.ipv6_address_eui64, a.ipv6_address_eui64);
+  flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
+    b.ipv6_address_no_default_link_local, a.ipv6_address_no_default_link_local);
+  leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier",
+    b.ipv6_address_interface_identifier, a.ipv6_address_interface_identifier);
+}
+
+function diffOps(before: L2TPv3Form, after: L2TPv3Form, create: boolean): L2TPv3BatchOperation[] {
+  const ops: L2TPv3BatchOperation[] = [];
+  tunnelOps(ops, before, after, create);
+  leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
+  multi(ops, "set_interface_address", "delete_interface_address", before.addresses, after.addresses);
+  leaf(ops, "set_interface_mtu", "delete_interface_mtu", before.mtu, after.mtu);
+  leaf(ops, "set_interface_vrf", "delete_interface_vrf", before.vrf, after.vrf);
+  flag(ops, "set_interface_disable", "delete_interface_disable", before.disable, after.disable);
+  ipOps(ops, before, after);
+  ipv6Ops(ops, before, after);
+  // There is no redirect for a bare `mirror {}` to block.
+  mirrorOps(ops, before, after, false);
+  return ops;
+}
+
+/** Ops that create the interface from the form. Run `l2tpv3Problem` first. */
+export function l2tpv3CreateOps(form: L2TPv3Form, caps: Caps): L2TPv3BatchOperation[] {
+  return diffOps(normalize(l2tpv3Form(null), caps), normalize(form, caps), true);
+}
+
+/** Ops that turn the loaded interface into the form. Run `l2tpv3Problem` first. */
+export function l2tpv3UpdateOps(original: L2TPv3Interface, form: L2TPv3Form, caps: Caps): L2TPv3BatchOperation[] {
+  return diffOps(normalize(l2tpv3Form(original), caps), normalize(form, caps), false);
+}
+
+export function l2tpv3DeleteOps(): L2TPv3BatchOperation[] {
+  return [op("delete_interface")];
+}
+
+// ============================================================================
+// Save checks
+// ============================================================================
+
+export type L2TPv3ProblemKey =
+  | "capabilitiesMissing"
+  | "nameRequired"
+  | "namePattern"
+  | "nameExists"
+  | DescriptionProblemKey
+  | "remoteRequired"
+  | "remoteInvalid"
+  | "sourceAddressRequired"
+  | "sourceAddressInvalid"
+  | "addressFamilyMixed"
+  | "tunnelIdRequired"
+  | "tunnelIdRange"
+  | "tunnelIdInUse"
+  | "peerTunnelIdRequired"
+  | "peerTunnelIdRange"
+  | "sessionIdRequired"
+  | "sessionIdRange"
+  | "peerSessionIdRequired"
+  | "peerSessionIdRange"
+  | "destinationPortRange"
+  | "sourcePortRange"
+  | "sourceEndpointInUse"
+  | "mtuRange"
+  | "bridgeMemberVrf"
+  | "addressInvalid"
+  | "bridgeMemberAddress"
+  | "eui64Invalid"
+  | "interfaceIdentifierInvalid"
+  | "mtuNeedsIpv6Off"
+  | "ipAdjustMssInvalid"
+  | "arpCacheTimeoutRange"
+  | "ipv6AdjustMssInvalid"
+  | "baseReachableTimeRange"
+  | "dadTransmitsRange"
+  | MirrorProblemKey;
+
+export interface L2TPv3Problem extends SaveIssue<L2TPv3ProblemKey> {
+  /** Allowed values the message lists. */
+  lists?: Record<string, readonly string[]>;
+}
+
+/** A required id leaf: filled and in range. */
+function idProblem(
+  value: string,
+  range: NumberRange,
+  requiredKey: L2TPv3ProblemKey,
+  rangeKey: L2TPv3ProblemKey,
+): L2TPv3Problem | null {
+  return value ? rangeIssue(rangeKey, value, range) : saveIssue(requiredKey);
+}
+
+/** The leaves that decide which local UDP socket an interface binds. */
+interface SourceEndpoint {
+  source_address: string | null;
+  source_port: string | null;
+  encapsulation: string | null;
+}
+
+/**
+ * The local UDP socket the interface binds (source address and effective
+ * source port), or null when it binds none (`encapsulation ip`) or the device
+ * names no default for an unset leaf.
+ */
+function udpEndpoint(i: SourceEndpoint, caps: Caps): string | null {
+  const encapsulation = text(i.encapsulation) || l2tpv3Default(caps, "encapsulation");
+  const address = text(i.source_address);
+  if (encapsulation !== UDP_ENCAPSULATION || !address) return null;
+  const port = text(i.source_port) || l2tpv3Default(caps, "source_port");
+  if (!port) return null;
+  return `${canonicalAddress(address)} ${wholeText(port)}`;
+}
+
+/** The device state a save is checked against, beyond the interface itself. */
+export interface L2TPv3SaveContext {
+  /** The other configured L2TPv3 interfaces (all of them on create). */
+  others?: L2TPv3Interface[];
+  /** True when the interface is a member of a bridge (false on create). */
+  bridgeMember?: boolean;
+}
+
+/**
+ * An MTU below the IPv6 minimum commits only with IPv6 off: no default
+ * link-local, and no IPv6 address, EUI-64 prefix, SLAAC or interface identifier.
+ */
+function mtuIpv6Problem(n: L2TPv3Form): L2TPv3Problem | null {
+  const below = mtuBelowIpv6Minimum({
+    mtu: n.mtu,
+    addresses: n.addresses,
+    eui64: n.ipv6_address_eui64,
+    autoconf: n.ipv6_address_autoconf,
+    noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
+    interfaceIdentifier: Boolean(n.ipv6_address_interface_identifier),
+  });
+  return below ? saveIssue("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+}
+
+/** The tunnel endpoints and ids: all six are required. */
+function tunnelProblem(
+  n: L2TPv3Form,
+  stored: L2TPv3Form | null,
+  caps: L2TPv3Capabilities,
+  others: L2TPv3Interface[],
+): L2TPv3Problem | null {
+  const ranges = caps.ranges;
+  if (!n.remote) return saveIssue("remoteRequired");
+  if (!isIPAddress(n.remote)) return saveIssue("remoteInvalid", { value: n.remote });
+  if (!n.source_address) return saveIssue("sourceAddressRequired");
+  if (!isIPAddress(n.source_address)) return saveIssue("sourceAddressInvalid", { value: n.source_address });
+  // The tunnel is one family: an IPv4 source with an IPv6 remote fails at apply.
+  if (n.source_address.includes(":") !== n.remote.includes(":")) return saveIssue("addressFamilyMixed");
+  // tunnel-id and session-id cannot change after create, so an edit neither checks nor sends them.
+  if (!stored) {
+    const ids = first(
+      idProblem(n.tunnel_id, ranges.tunnel_id, "tunnelIdRequired", "tunnelIdRange"),
+      idProblem(n.session_id, ranges.session_id, "sessionIdRequired", "sessionIdRange"),
+    );
+    if (ids) return ids;
+    // A second interface on the same tunnel-id shares the first one's kernel
+    // tunnel, and deleting either tears down the other.
+    const sameTunnel = others.find((o) => text(o.tunnel_id) && wholeText(o.tunnel_id) === wholeText(n.tunnel_id));
+    if (sameTunnel) return saveIssue("tunnelIdInUse", { id: n.tunnel_id, name: sameTunnel.name });
+  }
+  const rest = first(
+    idProblem(n.peer_tunnel_id, ranges.peer_tunnel_id, "peerTunnelIdRequired", "peerTunnelIdRange"),
+    idProblem(n.peer_session_id, ranges.peer_session_id, "peerSessionIdRequired", "peerSessionIdRange"),
+    rangeIssue("destinationPortRange", n.destination_port, ranges.destination_port),
+    rangeIssue("sourcePortRange", n.source_port, ranges.source_port),
+  );
+  if (rest) return rest;
+  // Two UDP interfaces cannot bind the same source address and port. A clash
+  // already stored does not block an edit that leaves the endpoint alone.
+  const endpoint = udpEndpoint(n, caps);
+  if (endpoint !== null && !(stored && udpEndpoint(stored, caps) === endpoint)) {
+    const clash = others.find((o) => udpEndpoint(o, caps) === endpoint);
+    if (clash) {
+      return saveIssue("sourceEndpointInUse", {
+        address: n.source_address,
+        port: n.source_port || l2tpv3Default(caps, "source_port"),
+        name: clash.name,
+      });
+    }
+  }
+  return null;
+}
+
+/** The first reason the lab would reject this save, or null. */
+export function l2tpv3Problem(
+  original: L2TPv3Interface | null,
+  form: L2TPv3Form,
+  caps: Caps,
+  ctx: L2TPv3SaveContext = {},
+): L2TPv3Problem | null {
+  if (!caps) return saveIssue("capabilitiesMissing");
+  const ranges = caps.ranges;
+  const mssKeywords = caps.values.adjust_mss_keywords;
+  const n = normalize(form, caps);
+  // A value already stored was committed on this device; only added values
+  // get the checks one version's validator is stricter about.
+  const stored = original ? normalize(l2tpv3Form(original), caps) : null;
+  const added = (value: string, before: string[] | undefined) => !before?.includes(value);
+  const ownName = original ? original.name : n.name;
+  const others = ctx.others ?? [];
+
+  // General
+  if (!original) {
+    if (!n.name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(n.name)) return saveIssue("namePattern");
+    if (others.some((o) => o.name === n.name)) return saveIssue("nameExists", { name: n.name });
+  }
+  const described = descriptionIssue(n.description);
+  if (described) return described;
+  const general = first(tunnelProblem(n, stored, caps, others), rangeIssue("mtuRange", n.mtu, ranges.mtu));
+  if (general) return general;
+  if (ctx.bridgeMember && n.vrf) return saveIssue("bridgeMemberVrf");
+
+  // Addresses
+  const refusesIpv6Network = !l2tpv3Supports(caps, "address_ipv6_network");
+  for (const value of n.addresses) {
+    if (!added(value, stored?.addresses)) continue;
+    if (!isInterfaceAddress(value) || (refusesIpv6Network && ipv6NetworkBelowHostRoute(value))) {
+      return saveIssue("addressInvalid", { value });
+    }
+  }
+  if (ctx.bridgeMember && n.addresses.length > 0) return saveIssue("bridgeMemberAddress");
+  for (const value of n.ipv6_address_eui64) {
+    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return saveIssue("eui64Invalid", { value });
+  }
+  if (n.ipv6_address_interface_identifier && !isInterfaceIdentifier(n.ipv6_address_interface_identifier)) {
+    return saveIssue("interfaceIdentifierInvalid");
+  }
+  const mtu = mtuIpv6Problem(n);
+  if (mtu) return mtu;
+
+  // IP / IPv6
+  const ip = first(
+    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeIssue("arpCacheTimeoutRange", n.ip_arp_cache_timeout, ranges.arp_cache_timeout),
+    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeIssue("baseReachableTimeRange", n.ipv6_base_reachable_time, ranges.base_reachable_time),
+    rangeIssue("dadTransmitsRange", n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits),
+  );
+  if (ip) return ip;
+
+  // Advanced: mirror
+  return mirrorIssue(n, ownName);
+}

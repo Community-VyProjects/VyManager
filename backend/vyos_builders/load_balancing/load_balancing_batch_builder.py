@@ -15,11 +15,8 @@ class LoadBalancingBatchBuilder(BatchBuilder):
       - WAN rule:              item_name = rule number (string)
       - Globals / timeout:     item_name = "" (ignored)
 
-    Composite values use "|" as separator.
-    Examples:
-      - value="facility|level"         for logging operations
-      - value="server_name|address"    for backend server operations
-      - value="rule_id|domain"         for rule sub-operations
+    The batch router splits an op's value on "|" into the parameters after
+    the item name ("server_name|address" for set_rp_backend_server_address).
     """
 
     def __init__(self, version: str):
@@ -37,14 +34,21 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return getattr(mapper, method)(*args)
 
     # =========================================================================
-    # Reverse Proxy — Global Parameters  (item_name ignored)
+    # Reverse proxy  (item_name ignored)
+    # =========================================================================
+
+    def delete_rp(self, _name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_base())
+
+    # =========================================================================
+    # Reverse proxy: global parameters  (item_name ignored)
     # =========================================================================
 
     def set_rp_global_max_connections(self, _name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_global_max_connections_path(value))
 
     def delete_rp_global_max_connections(self, _name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_global_params_path() + ["max-connections"])
+        return self.add_delete(self._m().get_rp_global_max_connections_delete_path())
 
     def set_rp_global_ssl_bind_cipher(self, _name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_global_ssl_bind_cipher_path(value))
@@ -53,26 +57,27 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_delete(self._m().get_rp_global_ssl_bind_cipher_path(value))
 
     def delete_rp_global_ssl_bind_ciphers(self, _name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_global_params_path() + ["ssl-bind-ciphers"])
+        return self.add_delete(self._m().get_rp_global_ssl_bind_ciphers_path())
 
     def set_rp_global_tls_version_min(self, _name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_global_tls_version_min_path(value))
 
     def delete_rp_global_tls_version_min(self, _name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_global_params_path() + ["tls-version-min"])
+        return self.add_delete(self._m().get_rp_global_tls_version_min_delete_path())
 
-    def set_rp_global_logging_facility_level(self, _name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'facility|level'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_global_logging_facility_level_path(parts[0], parts[1]))
+    def delete_rp_global_logging_facility(self, _name: str, facility: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_global_logging_facility_path(facility))
 
-    def delete_rp_global_logging_facility(self, _name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_global_logging_facility_path(value))
+    def delete_rp_global_logging(self, _name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_global_logging_path())
+
+    def set_rp_global_logging_facility_level(
+        self, _name: str, facility: str, level: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_global_logging_facility_level_path(facility, level))
 
     # =========================================================================
-    # Reverse Proxy — Global Timeouts  (item_name ignored)
+    # Reverse proxy: global timeouts  (item_name ignored)
     # =========================================================================
 
     def set_rp_timeout_check(self, _name: str, value: str) -> "LoadBalancingBatchBuilder":
@@ -99,18 +104,24 @@ class LoadBalancingBatchBuilder(BatchBuilder):
     def delete_rp_timeout_server(self, _name: str) -> "LoadBalancingBatchBuilder":
         return self.add_delete(self._versioned_path("timeout", "get_rp_timeout_server_delete_path"))
 
+    def set_rp_timeout_tunnel(self, _name: str, value: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._versioned_path("timeout", "get_rp_timeout_tunnel_path", value))
+
+    def delete_rp_timeout_tunnel(self, _name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._versioned_path("timeout", "get_rp_timeout_tunnel_delete_path"))
+
     # =========================================================================
-    # Reverse Proxy — VRF  (item_name ignored)
+    # Reverse proxy: VRF  (item_name ignored)
     # =========================================================================
 
     def set_rp_vrf(self, _name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_vrf_path(value))
 
     def delete_rp_vrf(self, _name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_base() + ["vrf"])
+        return self.add_delete(self._m().get_rp_vrf_delete_path())
 
     # =========================================================================
-    # Reverse Proxy — Backend  (item_name = backend name)
+    # Reverse proxy: backend  (item_name = backend name)
     # =========================================================================
 
     def create_rp_backend(self, name: str) -> "LoadBalancingBatchBuilder":
@@ -123,31 +134,43 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_rp_backend_description_path(name, value))
 
     def delete_rp_backend_description(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_path(name) + ["description"])
+        return self.add_delete(self._m().get_rp_backend_description_delete_path(name))
 
     def set_rp_backend_balance(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_balance_path(name, value))
 
     def delete_rp_backend_balance(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_path(name) + ["balance"])
+        return self.add_delete(self._m().get_rp_backend_balance_delete_path(name))
 
     def set_rp_backend_mode(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_mode_path(name, value))
 
     def delete_rp_backend_mode(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_path(name) + ["mode"])
+        return self.add_delete(self._m().get_rp_backend_mode_delete_path(name))
 
     def set_rp_backend_health_check(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_health_check_path(name, value))
 
     def delete_rp_backend_health_check(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_path(name) + ["health-check"])
+        return self.add_delete(self._m().get_rp_backend_health_check_delete_path(name))
+
+    def set_rp_backend_http_check(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_http_check_path(name))
+
+    def delete_rp_backend_http_check(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_http_check_path(name))
 
     def set_rp_backend_http_check_method(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_http_check_method_path(name, value))
 
+    def delete_rp_backend_http_check_method(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_http_check_method_delete_path(name))
+
     def set_rp_backend_http_check_uri(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_http_check_uri_path(name, value))
+
+    def delete_rp_backend_http_check_uri(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_http_check_uri_delete_path(name))
 
     def set_rp_backend_http_check_expect_status(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_http_check_expect_status_path(name, value))
@@ -155,34 +178,37 @@ class LoadBalancingBatchBuilder(BatchBuilder):
     def set_rp_backend_http_check_expect_string(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_http_check_expect_string_path(name, value))
 
-    def delete_rp_backend_http_check(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_http_check_path(name))
+    def delete_rp_backend_http_check_expect(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_http_check_expect_path(name))
 
-    def set_rp_backend_http_response_header(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'header|value'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_http_response_header_path(name, parts[0], parts[1]))
+    def delete_rp_backend_http_response_header(self, name: str, header: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_http_response_header_path(name, header))
 
-    def delete_rp_backend_http_response_header(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_http_response_header_key_path(name, value))
+    def set_rp_backend_http_response_header(self, name: str, header: str, value: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_http_response_header_value_path(name, header, value))
 
-    def set_rp_backend_logging_facility_level(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'facility|level'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_logging_facility_level_path(name, parts[0], parts[1]))
+    def set_rp_backend_http_server_close(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._versioned_path("http-server-close", "get_rp_backend_http_server_close_path", name))
 
-    def delete_rp_backend_logging_facility(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_logging_facility_path(name, value))
+    def delete_rp_backend_http_server_close(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._versioned_path("http-server-close", "get_rp_backend_http_server_close_path", name))
+
+    def delete_rp_backend_logging_facility(self, name: str, facility: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_logging_facility_path(name, facility))
+
+    def delete_rp_backend_logging(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_logging_path(name))
+
+    def set_rp_backend_logging_facility_level(
+        self, name: str, facility: str, level: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_logging_facility_level_path(name, facility, level))
 
     def set_rp_backend_ssl_ca_certificate(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_ssl_ca_certificate_path(name, value))
 
     def delete_rp_backend_ssl_ca_certificate(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_ssl_path(name) + ["ca-certificate"])
+        return self.add_delete(self._m().get_rp_backend_ssl_ca_certificate_delete_path(name))
 
     def set_rp_backend_ssl_no_verify(self, name: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_ssl_no_verify_path(name))
@@ -197,165 +223,149 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_rp_backend_timeout_check_path(name, value))
 
     def delete_rp_backend_timeout_check(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_path(name) + ["timeout", "check"])
+        return self.add_delete(self._m().get_rp_backend_timeout_check_delete_path(name))
 
     def set_rp_backend_timeout_connect(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_timeout_connect_path(name, value))
 
     def delete_rp_backend_timeout_connect(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_path(name) + ["timeout", "connect"])
+        return self.add_delete(self._m().get_rp_backend_timeout_connect_delete_path(name))
 
     def set_rp_backend_timeout_server(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_timeout_server_path(name, value))
 
     def delete_rp_backend_timeout_server(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_path(name) + ["timeout", "server"])
+        return self.add_delete(self._m().get_rp_backend_timeout_server_delete_path(name))
 
-    # Backend Servers  (value = "server_name" or "server_name|extra")
+    def set_rp_backend_timeout_tunnel(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(
+            self._versioned_path("backend timeout tunnel", "get_rp_backend_timeout_tunnel_path", name, value)
+        )
 
-    def create_rp_backend_server(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._m().get_rp_backend_server_path(name, value))
-
-    def delete_rp_backend_server(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_server_path(name, value))
-
-    def set_rp_backend_server_address(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'server_name|address'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_server_address_path(name, parts[0], parts[1]))
-
-    def set_rp_backend_server_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'server_name|port'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_server_port_path(name, parts[0], parts[1]))
-
-    def delete_rp_backend_server_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_server_path(name, value) + ["port"])
-
-    def set_rp_backend_server_backup(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._m().get_rp_backend_server_backup_path(name, value))
-
-    def delete_rp_backend_server_backup(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_server_backup_path(name, value))
-
-    def set_rp_backend_server_check(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._m().get_rp_backend_server_check_path(name, value))
-
-    def delete_rp_backend_server_check(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_server_check_path(name, value))
-
-    def set_rp_backend_server_check_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'server_name|port'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("server check port requires server|port")
-        return self.add_set(self._versioned_path(
-            "server check port", "get_rp_backend_server_check_port_path", name, parts[0], parts[1]))
-
-    def delete_rp_backend_server_check_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._versioned_path(
-            "server check port", "get_rp_backend_server_check_port_delete_path", name, value))
-
-    def set_rp_backend_server_send_proxy(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._m().get_rp_backend_server_send_proxy_path(name, value))
-
-    def delete_rp_backend_server_send_proxy(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_server_send_proxy_path(name, value))
-
-    def set_rp_backend_server_send_proxy_v2(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._m().get_rp_backend_server_send_proxy_v2_path(name, value))
-
-    def delete_rp_backend_server_send_proxy_v2(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_server_send_proxy_v2_path(name, value))
-
-    # Backend Rules  (value = "rule_id" or "rule_id|extra")
-
-    def create_rp_backend_rule(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._m().get_rp_backend_rule_path(name, value))
-
-    def delete_rp_backend_rule(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_rule_path(name, value))
-
-    def set_rp_backend_rule_domain_name(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|domain'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_rule_domain_name_path(name, parts[0], parts[1]))
-
-    def delete_rp_backend_rule_domain_name(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|domain'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_delete(self._m().get_rp_backend_rule_domain_name_path(name, parts[0], parts[1]))
-
-    def set_rp_backend_rule_wildcard_domain(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value is the rule id. wildcard-domain is a presence node."""
-        return self.add_set(self._versioned_path(
-            "wildcard-domain", "get_rp_backend_rule_wildcard_domain_path", name, value))
-
-    def delete_rp_backend_rule_wildcard_domain(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._versioned_path(
-            "wildcard-domain", "get_rp_backend_rule_wildcard_domain_path", name, value))
-
-    def set_rp_backend_rule_ssl(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|ssl_option'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_rule_ssl_path(name, parts[0], parts[1]))
-
-    def delete_rp_backend_rule_ssl(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_rule_path(name, value) + ["ssl"])
-
-    def set_rp_backend_rule_url_path_begin(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|path'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_rule_url_path_begin_path(name, parts[0], parts[1]))
-
-    def set_rp_backend_rule_url_path_end(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|path'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_rule_url_path_end_path(name, parts[0], parts[1]))
-
-    def set_rp_backend_rule_url_path_exact(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|path'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_rule_url_path_exact_path(name, parts[0], parts[1]))
-
-    def delete_rp_backend_rule_url_path(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_rule_url_path_path(name, value))
-
-    def set_rp_backend_rule_set_redirect_location(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|url'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_rule_set_redirect_location_path(name, parts[0], parts[1]))
-
-    def set_rp_backend_rule_set_server(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|server_name'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_backend_rule_set_server_path(name, parts[0], parts[1]))
-
-    def delete_rp_backend_rule_set(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_rule_set_path(name, value))
+    def delete_rp_backend_timeout_tunnel(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("backend timeout tunnel", "get_rp_backend_timeout_tunnel_delete_path", name)
+        )
 
     # =========================================================================
-    # Reverse Proxy — Service  (item_name = service name)
+    # Reverse proxy: backend servers  (item_name = backend name)
+    # =========================================================================
+
+    def create_rp_backend_server(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_server_path(name, server_name))
+
+    def delete_rp_backend_server(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_server_delete_path(name, server_name))
+
+    def set_rp_backend_server_address(self, name: str, server_name: str, address: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_server_address_path(name, server_name, address))
+
+    def set_rp_backend_server_port(self, name: str, server_name: str, port: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_server_port_path(name, server_name, port))
+
+    def delete_rp_backend_server_port(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_server_port_delete_path(name, server_name))
+
+    def set_rp_backend_server_backup(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_server_backup_path(name, server_name))
+
+    def delete_rp_backend_server_backup(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_server_backup_path(name, server_name))
+
+    def set_rp_backend_server_check(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_server_check_path(name, server_name))
+
+    def delete_rp_backend_server_check(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_server_check_path(name, server_name))
+
+    def set_rp_backend_server_check_port(self, name: str, server_name: str, port: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(
+            self._versioned_path("server check port", "get_rp_backend_server_check_port_path", name, server_name, port)
+        )
+
+    def delete_rp_backend_server_check_port(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("server check port", "get_rp_backend_server_check_port_delete_path", name, server_name)
+        )
+
+    def set_rp_backend_server_send_proxy(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_server_send_proxy_path(name, server_name))
+
+    def delete_rp_backend_server_send_proxy(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_server_send_proxy_path(name, server_name))
+
+    def set_rp_backend_server_send_proxy_v2(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_server_send_proxy_v2_path(name, server_name))
+
+    def delete_rp_backend_server_send_proxy_v2(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_server_send_proxy_v2_path(name, server_name))
+
+    # =========================================================================
+    # Reverse proxy: backend rules  (item_name = backend name)
+    # =========================================================================
+
+    def create_rp_backend_rule(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_rule_path(name, rule_id))
+
+    def delete_rp_backend_rule(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_rule_path(name, rule_id))
+
+    def set_rp_backend_rule_domain_name(self, name: str, rule_id: str, domain: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_rule_domain_name_path(name, rule_id, domain))
+
+    def delete_rp_backend_rule_domain_name(self, name: str, rule_id: str, domain: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_rule_domain_name_path(name, rule_id, domain))
+
+    def set_rp_backend_rule_wildcard_domain(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(
+            self._versioned_path("wildcard-domain", "get_rp_backend_rule_wildcard_domain_path", name, rule_id)
+        )
+
+    def delete_rp_backend_rule_wildcard_domain(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wildcard-domain", "get_rp_backend_rule_wildcard_domain_path", name, rule_id)
+        )
+
+    def set_rp_backend_rule_ssl(self, name: str, rule_id: str, ssl_option: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_rule_ssl_path(name, rule_id, ssl_option))
+
+    def delete_rp_backend_rule_ssl(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_rule_ssl_delete_path(name, rule_id))
+
+    def set_rp_backend_rule_url_path_begin(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_rule_url_path_begin_path(name, rule_id, path))
+
+    def delete_rp_backend_rule_url_path_begin(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_rule_url_path_begin_path(name, rule_id, path))
+
+    def set_rp_backend_rule_url_path_end(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_rule_url_path_end_path(name, rule_id, path))
+
+    def delete_rp_backend_rule_url_path_end(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_rule_url_path_end_path(name, rule_id, path))
+
+    def set_rp_backend_rule_url_path_exact(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_rule_url_path_exact_path(name, rule_id, path))
+
+    def delete_rp_backend_rule_url_path_exact(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_rule_url_path_exact_path(name, rule_id, path))
+
+    def delete_rp_backend_rule_url_path(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_rule_url_path_path(name, rule_id))
+
+    def set_rp_backend_rule_set_server(self, name: str, rule_id: str, server_name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_rule_set_server_path(name, rule_id, server_name))
+
+    def set_rp_backend_rule_set_redirect_location(
+        self, name: str, rule_id: str, url: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_backend_rule_set_redirect_location_path(name, rule_id, url))
+
+    def delete_rp_backend_rule_set(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_backend_rule_set_path(name, rule_id))
+
+    # =========================================================================
+    # Reverse proxy: service  (item_name = service name)
     # =========================================================================
 
     def create_rp_service(self, name: str) -> "LoadBalancingBatchBuilder":
@@ -368,19 +378,19 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_rp_service_description_path(name, value))
 
     def delete_rp_service_description(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_path(name) + ["description"])
+        return self.add_delete(self._m().get_rp_service_description_delete_path(name))
 
     def set_rp_service_mode(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_service_mode_path(name, value))
 
     def delete_rp_service_mode(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_path(name) + ["mode"])
+        return self.add_delete(self._m().get_rp_service_mode_delete_path(name))
 
     def set_rp_service_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_service_port_path(name, value))
 
     def delete_rp_service_port(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_path(name) + ["port"])
+        return self.add_delete(self._m().get_rp_service_port_delete_path(name))
 
     def set_rp_service_backend(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_service_backend_path(name, value))
@@ -407,36 +417,34 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_rp_service_listen_address_path(name, value))
 
     def delete_rp_service_listen_address(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_listen_address_path(name, value))
+        return self.add_delete(self._m().get_rp_service_listen_address_delete_path(name, value))
 
-    def set_rp_service_listen_address_accept_proxy(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value = address. accept-proxy is a presence node under that address."""
-        return self.add_set(self._versioned_path(
-            "listen-address accept-proxy", "get_rp_service_listen_address_accept_proxy_path", name, value))
+    def set_rp_service_listen_address_accept_proxy(self, name: str, address: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(
+            self._versioned_path("listen-address accept-proxy", "get_rp_service_listen_address_accept_proxy_path", name, address)
+        )
 
-    def delete_rp_service_listen_address_accept_proxy(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._versioned_path(
-            "listen-address accept-proxy", "get_rp_service_listen_address_accept_proxy_path", name, value))
+    def delete_rp_service_listen_address_accept_proxy(self, name: str, address: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("listen-address accept-proxy", "get_rp_service_listen_address_accept_proxy_path", name, address)
+        )
 
-    def set_rp_service_http_response_header(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'header|value'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_service_http_response_header_path(name, parts[0], parts[1]))
+    def delete_rp_service_http_response_header(self, name: str, header: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_http_response_header_path(name, header))
 
-    def delete_rp_service_http_response_header(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_http_response_header_key_path(name, value))
+    def set_rp_service_http_response_header(self, name: str, header: str, value: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_http_response_header_value_path(name, header, value))
 
-    def set_rp_service_logging_facility_level(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'facility|level'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_service_logging_facility_level_path(name, parts[0], parts[1]))
+    def delete_rp_service_logging_facility(self, name: str, facility: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_logging_facility_path(name, facility))
 
-    def delete_rp_service_logging_facility(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_logging_facility_path(name, value))
+    def delete_rp_service_logging(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_logging_path(name))
+
+    def set_rp_service_logging_facility_level(
+        self, name: str, facility: str, level: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_logging_facility_level_path(name, facility, level))
 
     def set_rp_service_tcp_request_inspect_delay(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_service_tcp_request_inspect_delay_path(name, value))
@@ -445,119 +453,106 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_delete(self._m().get_rp_service_tcp_request_path(name))
 
     def set_rp_service_timeout_client(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "service timeout", "get_rp_service_timeout_client_path", name, value))
+        return self.add_set(self._versioned_path("service timeout", "get_rp_service_timeout_client_path", name, value))
 
     def delete_rp_service_timeout(self, name: str) -> "LoadBalancingBatchBuilder":
         return self.add_delete(self._versioned_path("service timeout", "get_rp_service_timeout_path", name))
 
-    # Service http-compression
-
     def set_rp_service_http_compression_algorithm(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "http-compression", "get_rp_service_http_compression_algorithm_path", name, value))
+        return self.add_set(
+            self._versioned_path("http-compression", "get_rp_service_http_compression_algorithm_path", name, value)
+        )
 
     def delete_rp_service_http_compression_algorithm(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._versioned_path(
-            "http-compression", "get_rp_service_http_compression_algorithm_delete_path", name))
+        return self.add_delete(
+            self._versioned_path("http-compression", "get_rp_service_http_compression_algorithm_delete_path", name)
+        )
 
     def set_rp_service_http_compression_mime_type(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "http-compression", "get_rp_service_http_compression_mime_type_path", name, value))
+        return self.add_set(
+            self._versioned_path("http-compression", "get_rp_service_http_compression_mime_type_path", name, value)
+        )
 
     def delete_rp_service_http_compression_mime_type(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._versioned_path(
-            "http-compression", "get_rp_service_http_compression_mime_type_path", name, value))
+        return self.add_delete(
+            self._versioned_path("http-compression", "get_rp_service_http_compression_mime_type_path", name, value)
+        )
 
     def delete_rp_service_http_compression(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._versioned_path(
-            "http-compression", "get_rp_service_http_compression_path", name))
-
-    # Service Rules  (value = "rule_id" or "rule_id|extra")
-
-    def create_rp_service_rule(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._m().get_rp_service_rule_path(name, value))
-
-    def delete_rp_service_rule(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_rule_path(name, value))
-
-    def set_rp_service_rule_domain_name(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|domain'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_service_rule_domain_name_path(name, parts[0], parts[1]))
-
-    def delete_rp_service_rule_domain_name(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|domain'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_delete(self._m().get_rp_service_rule_domain_name_path(name, parts[0], parts[1]))
-
-    def set_rp_service_rule_wildcard_domain(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value is the rule id. wildcard-domain is a presence node."""
-        return self.add_set(self._versioned_path(
-            "wildcard-domain", "get_rp_service_rule_wildcard_domain_path", name, value))
-
-    def delete_rp_service_rule_wildcard_domain(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._versioned_path(
-            "wildcard-domain", "get_rp_service_rule_wildcard_domain_path", name, value))
-
-    def set_rp_service_rule_ssl(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|ssl_option'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_service_rule_ssl_path(name, parts[0], parts[1]))
-
-    def delete_rp_service_rule_ssl(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_rule_path(name, value) + ["ssl"])
-
-    def set_rp_service_rule_url_path_begin(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|path'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_service_rule_url_path_begin_path(name, parts[0], parts[1]))
-
-    def set_rp_service_rule_url_path_end(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|path'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_service_rule_url_path_end_path(name, parts[0], parts[1]))
-
-    def set_rp_service_rule_url_path_exact(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|path'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_service_rule_url_path_exact_path(name, parts[0], parts[1]))
-
-    def delete_rp_service_rule_url_path(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_rule_url_path_path(name, value))
-
-    def set_rp_service_rule_set_backend(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|backend_name'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_service_rule_set_backend_path(name, parts[0], parts[1]))
-
-    def set_rp_service_rule_set_redirect_location(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'rule_id|url'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_rp_service_rule_set_redirect_location_path(name, parts[0], parts[1]))
-
-    def delete_rp_service_rule_set(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_rule_set_path(name, value))
+        return self.add_delete(self._versioned_path("http-compression", "get_rp_service_http_compression_path", name))
 
     # =========================================================================
-    # WAN — Global Options  (item_name ignored)
+    # Reverse proxy: service rules  (item_name = service name)
     # =========================================================================
+
+    def create_rp_service_rule(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_rule_path(name, rule_id))
+
+    def delete_rp_service_rule(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_rule_path(name, rule_id))
+
+    def set_rp_service_rule_domain_name(self, name: str, rule_id: str, domain: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_rule_domain_name_path(name, rule_id, domain))
+
+    def delete_rp_service_rule_domain_name(self, name: str, rule_id: str, domain: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_rule_domain_name_path(name, rule_id, domain))
+
+    def set_rp_service_rule_wildcard_domain(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(
+            self._versioned_path("wildcard-domain", "get_rp_service_rule_wildcard_domain_path", name, rule_id)
+        )
+
+    def delete_rp_service_rule_wildcard_domain(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wildcard-domain", "get_rp_service_rule_wildcard_domain_path", name, rule_id)
+        )
+
+    def set_rp_service_rule_ssl(self, name: str, rule_id: str, ssl_option: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_rule_ssl_path(name, rule_id, ssl_option))
+
+    def delete_rp_service_rule_ssl(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_rule_ssl_delete_path(name, rule_id))
+
+    def set_rp_service_rule_url_path_begin(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_rule_url_path_begin_path(name, rule_id, path))
+
+    def delete_rp_service_rule_url_path_begin(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_rule_url_path_begin_path(name, rule_id, path))
+
+    def set_rp_service_rule_url_path_end(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_rule_url_path_end_path(name, rule_id, path))
+
+    def delete_rp_service_rule_url_path_end(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_rule_url_path_end_path(name, rule_id, path))
+
+    def set_rp_service_rule_url_path_exact(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_rule_url_path_exact_path(name, rule_id, path))
+
+    def delete_rp_service_rule_url_path_exact(self, name: str, rule_id: str, path: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_rule_url_path_exact_path(name, rule_id, path))
+
+    def delete_rp_service_rule_url_path(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_rule_url_path_path(name, rule_id))
+
+    def set_rp_service_rule_set_backend(
+        self, name: str, rule_id: str, backend_name: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_rule_set_backend_path(name, rule_id, backend_name))
+
+    def set_rp_service_rule_set_redirect_location(
+        self, name: str, rule_id: str, url: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_rp_service_rule_set_redirect_location_path(name, rule_id, url))
+
+    def delete_rp_service_rule_set(self, name: str, rule_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_rp_service_rule_set_path(name, rule_id))
+
+    # =========================================================================
+    # WAN: global options  (item_name ignored)
+    # =========================================================================
+
+    def delete_wan(self, _name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_base())
 
     def set_wan_disable_source_nat(self, _name: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_disable_source_nat_path())
@@ -577,23 +572,26 @@ class LoadBalancingBatchBuilder(BatchBuilder):
     def delete_wan_flush_connections(self, _name: str) -> "LoadBalancingBatchBuilder":
         return self.add_delete(self._m().get_wan_flush_connections_path())
 
+    def set_wan_only_default_route(self, _name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._versioned_path("wan only-default-route", "get_wan_only_default_route_path"))
+
+    def delete_wan_only_default_route(self, _name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._versioned_path("wan only-default-route", "get_wan_only_default_route_path"))
+
     def set_wan_hook(self, _name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_hook_path(value))
 
     def delete_wan_hook(self, _name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_base() + ["hook"])
+        return self.add_delete(self._m().get_wan_hook_delete_path())
 
     def set_wan_sticky_connections_inbound(self, _name: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_sticky_connections_inbound_path())
-
-    def delete_wan_sticky_connections_inbound(self, _name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_sticky_connections_inbound_path())
 
     def delete_wan_sticky_connections(self, _name: str) -> "LoadBalancingBatchBuilder":
         return self.add_delete(self._m().get_wan_sticky_connections_path())
 
     # =========================================================================
-    # WAN — Interface Health  (item_name = interface name)
+    # WAN: interface health  (item_name = interface name)
     # =========================================================================
 
     def create_wan_interface_health(self, name: str) -> "LoadBalancingBatchBuilder":
@@ -606,65 +604,65 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_wan_interface_health_nexthop_path(name, value))
 
     def delete_wan_interface_health_nexthop(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_interface_health_path(name) + ["nexthop"])
+        return self.add_delete(self._m().get_wan_interface_health_nexthop_delete_path(name))
 
     def set_wan_interface_health_failure_count(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_interface_health_failure_count_path(name, value))
 
     def delete_wan_interface_health_failure_count(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_interface_health_path(name) + ["failure-count"])
+        return self.add_delete(self._m().get_wan_interface_health_failure_count_delete_path(name))
 
     def set_wan_interface_health_success_count(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_interface_health_success_count_path(name, value))
 
     def delete_wan_interface_health_success_count(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_interface_health_path(name) + ["success-count"])
+        return self.add_delete(self._m().get_wan_interface_health_success_count_delete_path(name))
 
-    def create_wan_interface_health_test(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value = test_id"""
-        return self.add_set(self._m().get_wan_interface_health_test_path(name, value))
+    def create_wan_interface_health_test(self, name: str, test_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_wan_interface_health_test_path(name, test_id))
 
-    def delete_wan_interface_health_test(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value = test_id"""
-        return self.add_delete(self._m().get_wan_interface_health_test_path(name, value))
+    def delete_wan_interface_health_test(self, name: str, test_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_interface_health_test_path(name, test_id))
 
-    def set_wan_interface_health_test_type(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'test_id|type'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_wan_interface_health_test_type_path(name, parts[0], parts[1]))
+    def set_wan_interface_health_test_type(
+        self, name: str, test_id: str, test_type: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_wan_interface_health_test_type_path(name, test_id, test_type))
 
-    def set_wan_interface_health_test_target(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'test_id|target_ip'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_wan_interface_health_test_target_path(name, parts[0], parts[1]))
+    def set_wan_interface_health_test_target(
+        self, name: str, test_id: str, target_ip: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_wan_interface_health_test_target_path(name, test_id, target_ip))
 
-    def set_wan_interface_health_test_resp_time(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'test_id|seconds'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_wan_interface_health_test_resp_time_path(name, parts[0], parts[1]))
+    def delete_wan_interface_health_test_target(self, name: str, test_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_interface_health_test_target_delete_path(name, test_id))
 
-    def set_wan_interface_health_test_ttl_limit(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'test_id|limit'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_wan_interface_health_test_ttl_limit_path(name, parts[0], parts[1]))
+    def set_wan_interface_health_test_resp_time(
+        self, name: str, test_id: str, seconds: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_wan_interface_health_test_resp_time_path(name, test_id, seconds))
 
-    def set_wan_interface_health_test_script(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'test_id|script_path'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_wan_interface_health_test_script_path(name, parts[0], parts[1]))
+    def delete_wan_interface_health_test_resp_time(self, name: str, test_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_interface_health_test_resp_time_delete_path(name, test_id))
+
+    def set_wan_interface_health_test_ttl_limit(
+        self, name: str, test_id: str, limit: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_wan_interface_health_test_ttl_limit_path(name, test_id, limit))
+
+    def delete_wan_interface_health_test_ttl_limit(self, name: str, test_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_interface_health_test_ttl_limit_delete_path(name, test_id))
+
+    def set_wan_interface_health_test_script(
+        self, name: str, test_id: str, script_path: str
+    ) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_wan_interface_health_test_script_path(name, test_id, script_path))
+
+    def delete_wan_interface_health_test_script(self, name: str, test_id: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_interface_health_test_script_delete_path(name, test_id))
 
     # =========================================================================
-    # WAN — Rules  (item_name = rule_id)
+    # WAN: rules  (item_name = rule number)
     # =========================================================================
 
     def create_wan_rule(self, name: str) -> "LoadBalancingBatchBuilder":
@@ -677,13 +675,13 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_wan_rule_description_path(name, value))
 
     def delete_wan_rule_description(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_rule_path(name) + ["description"])
+        return self.add_delete(self._m().get_wan_rule_description_delete_path(name))
 
     def set_wan_rule_inbound_interface(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_rule_inbound_interface_path(name, value))
 
     def delete_wan_rule_inbound_interface(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_rule_path(name) + ["inbound-interface"])
+        return self.add_delete(self._m().get_wan_rule_inbound_interface_delete_path(name))
 
     def set_wan_rule_exclude(self, name: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_rule_exclude_path(name))
@@ -707,33 +705,43 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_wan_rule_protocol_path(name, value))
 
     def delete_wan_rule_protocol(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_rule_path(name) + ["protocol"])
+        return self.add_delete(self._m().get_wan_rule_protocol_delete_path(name))
 
-    def set_wan_rule_interface(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value = interface name (creates interface entry without weight)"""
-        return self.add_set(self._m().get_wan_rule_interface_path(name, value))
+    def set_wan_rule_interface(self, name: str, interface: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_wan_rule_interface_path(name, interface))
 
-    def delete_wan_rule_interface(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_rule_interface_path(name, value))
+    def delete_wan_rule_interface(self, name: str, interface: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_rule_interface_path(name, interface))
 
-    def set_wan_rule_interface_weight(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        """value format: 'interface|weight'"""
-        parts = value.split("|", 1)
-        if len(parts) != 2 or not all(parts):
-            raise ValueError("value requires two |-separated parts")
-        return self.add_set(self._m().get_wan_rule_interface_weight_path(name, parts[0], parts[1]))
+    def set_wan_rule_interface_weight(self, name: str, interface: str, weight: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_wan_rule_interface_weight_path(name, interface, weight))
+
+    def delete_wan_rule_interface_weight(self, name: str, interface: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_rule_interface_weight_delete_path(name, interface))
 
     def set_wan_rule_limit_burst(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_rule_limit_burst_path(name, value))
 
+    def delete_wan_rule_limit_burst(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_rule_limit_burst_delete_path(name))
+
     def set_wan_rule_limit_period(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_rule_limit_period_path(name, value))
+
+    def delete_wan_rule_limit_period(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_rule_limit_period_delete_path(name))
 
     def set_wan_rule_limit_rate(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_rule_limit_rate_path(name, value))
 
+    def delete_wan_rule_limit_rate(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_rule_limit_rate_delete_path(name))
+
     def set_wan_rule_limit_threshold(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_rule_limit_threshold_path(name, value))
+
+    def delete_wan_rule_limit_threshold(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(self._m().get_wan_rule_limit_threshold_delete_path(name))
 
     def delete_wan_rule_limit(self, name: str) -> "LoadBalancingBatchBuilder":
         return self.add_delete(self._m().get_wan_rule_limit_path(name))
@@ -742,13 +750,13 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_wan_rule_source_address_path(name, value))
 
     def delete_wan_rule_source_address(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_rule_source_path(name) + ["address"])
+        return self.add_delete(self._m().get_wan_rule_source_address_delete_path(name))
 
     def set_wan_rule_source_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_rule_source_port_path(name, value))
 
     def delete_wan_rule_source_port(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_rule_source_path(name) + ["port"])
+        return self.add_delete(self._m().get_wan_rule_source_port_delete_path(name))
 
     def delete_wan_rule_source(self, name: str) -> "LoadBalancingBatchBuilder":
         return self.add_delete(self._m().get_wan_rule_source_path(name))
@@ -757,56 +765,100 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_wan_rule_destination_address_path(name, value))
 
     def delete_wan_rule_destination_address(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_rule_destination_path(name) + ["address"])
+        return self.add_delete(self._m().get_wan_rule_destination_address_delete_path(name))
 
     def set_wan_rule_destination_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_wan_rule_destination_port_path(name, value))
 
     def delete_wan_rule_destination_port(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_wan_rule_destination_path(name) + ["port"])
+        return self.add_delete(self._m().get_wan_rule_destination_port_delete_path(name))
 
     def delete_wan_rule_destination(self, name: str) -> "LoadBalancingBatchBuilder":
         return self.add_delete(self._m().get_wan_rule_destination_path(name))
 
     def set_wan_rule_source_group_address(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "wan rule group", "get_wan_rule_source_group_address_path", name, value))
+        return self.add_set(
+            self._versioned_path("wan rule group", "get_wan_rule_source_group_address_path", name, value)
+        )
+
+    def delete_wan_rule_source_group_address(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wan rule group", "get_wan_rule_source_group_address_delete_path", name)
+        )
 
     def set_wan_rule_source_group_network(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "wan rule group", "get_wan_rule_source_group_network_path", name, value))
+        return self.add_set(
+            self._versioned_path("wan rule group", "get_wan_rule_source_group_network_path", name, value)
+        )
+
+    def delete_wan_rule_source_group_network(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wan rule group", "get_wan_rule_source_group_network_delete_path", name)
+        )
 
     def set_wan_rule_source_group_domain(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "wan rule group", "get_wan_rule_source_group_domain_path", name, value))
+        return self.add_set(
+            self._versioned_path("wan rule group", "get_wan_rule_source_group_domain_path", name, value)
+        )
+
+    def delete_wan_rule_source_group_domain(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wan rule group", "get_wan_rule_source_group_domain_delete_path", name)
+        )
 
     def set_wan_rule_source_group_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "wan rule group", "get_wan_rule_source_group_port_path", name, value))
+        return self.add_set(self._versioned_path("wan rule group", "get_wan_rule_source_group_port_path", name, value))
 
-    def set_wan_rule_destination_group_address(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "wan rule group", "get_wan_rule_destination_group_address_path", name, value))
-
-    def set_wan_rule_destination_group_network(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "wan rule group", "get_wan_rule_destination_group_network_path", name, value))
-
-    def set_wan_rule_destination_group_domain(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "wan rule group", "get_wan_rule_destination_group_domain_path", name, value))
-
-    def set_wan_rule_destination_group_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "wan rule group", "get_wan_rule_destination_group_port_path", name, value))
+    def delete_wan_rule_source_group_port(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wan rule group", "get_wan_rule_source_group_port_delete_path", name)
+        )
 
     def delete_wan_rule_source_group(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._versioned_path(
-            "wan rule group", "get_wan_rule_source_group_delete_path", name))
+        return self.add_delete(self._versioned_path("wan rule group", "get_wan_rule_source_group_path", name))
+
+    def set_wan_rule_destination_group_address(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(
+            self._versioned_path("wan rule group", "get_wan_rule_destination_group_address_path", name, value)
+        )
+
+    def delete_wan_rule_destination_group_address(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wan rule group", "get_wan_rule_destination_group_address_delete_path", name)
+        )
+
+    def set_wan_rule_destination_group_network(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(
+            self._versioned_path("wan rule group", "get_wan_rule_destination_group_network_path", name, value)
+        )
+
+    def delete_wan_rule_destination_group_network(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wan rule group", "get_wan_rule_destination_group_network_delete_path", name)
+        )
+
+    def set_wan_rule_destination_group_domain(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(
+            self._versioned_path("wan rule group", "get_wan_rule_destination_group_domain_path", name, value)
+        )
+
+    def delete_wan_rule_destination_group_domain(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wan rule group", "get_wan_rule_destination_group_domain_delete_path", name)
+        )
+
+    def set_wan_rule_destination_group_port(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(
+            self._versioned_path("wan rule group", "get_wan_rule_destination_group_port_path", name, value)
+        )
+
+    def delete_wan_rule_destination_group_port(self, name: str) -> "LoadBalancingBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("wan rule group", "get_wan_rule_destination_group_port_delete_path", name)
+        )
 
     def delete_wan_rule_destination_group(self, name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._versioned_path(
-            "wan rule group", "get_wan_rule_destination_group_delete_path", name))
+        return self.add_delete(self._versioned_path("wan rule group", "get_wan_rule_destination_group_path", name))
 
     # =========================================================================
     # Capabilities
@@ -855,5 +907,37 @@ class LoadBalancingBatchBuilder(BatchBuilder):
                     "supported": "service timeout" in nodes,
                     "description": "Per-service client timeout",
                 },
+                "http_server_close": {
+                    "supported": "http-server-close" in nodes,
+                    "description": "Close the server-side connection after each response",
+                },
+                "backend_tunnel_timeout": {
+                    "supported": "backend timeout tunnel" in nodes,
+                    "description": "Tunnel timeout per backend",
+                },
+                "wan_only_default_route": {
+                    "supported": "wan only-default-route" in nodes,
+                    "description": "Prefer specific routes of the main table over WAN balancing",
+                },
             },
+            "values": {
+                "proxy_modes": m.proxy_modes(),
+                "balance_algorithms": m.balance_algorithms(),
+                "health_checks": m.health_checks(),
+                "http_check_methods": m.http_check_methods(),
+                "ssl_matches": m.ssl_matches(),
+                "log_facilities": m.log_facilities(),
+                "log_levels": m.log_levels(),
+                "tls_versions": m.tls_versions(),
+                "ssl_bind_ciphers": m.ssl_bind_ciphers(),
+                "compression_algorithms": m.compression_algorithms(),
+                "log_format_variables": m.log_format_variables(),
+                "wan_test_types": m.wan_test_types(),
+                "wan_limit_periods": m.wan_limit_periods(),
+                "wan_limit_thresholds": m.wan_limit_thresholds(),
+                "wan_protocols": m.wan_protocols(),
+                "wan_port_protocols": m.wan_port_protocols(),
+            },
+            "defaults": m.defaults(),
+            "ranges": m.ranges(),
         }

@@ -10,12 +10,10 @@ skipped because their imports are the package's re-exports.
 
 import ast
 import symtable
-from pathlib import Path
 
 from tests.annotation_names import annotation_names
+from tests.backend_sources import backend_sources
 
-BACKEND = Path(__file__).resolve().parents[1]
-_SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__"}
 _SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
@@ -211,9 +209,8 @@ def test_future_import_is_not_flagged():
 
 def test_no_unused_imports_in_backend():
     offenders = []
-    for path in sorted(BACKEND.rglob("*.py")):
-        rel = path.relative_to(BACKEND)
-        if _SKIP_DIRS.intersection(rel.parts) or path.name == "__init__.py":
+    for name, source in backend_sources(with_tests=True):
+        if name.endswith("__init__.py"):
             continue
-        offenders += [f"{rel}:{o}" for o in unused_imports(path.read_text())]
+        offenders += [f"{name}:{o}" for o in unused_imports(source)]
     assert offenders == []

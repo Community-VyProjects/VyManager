@@ -1,0 +1,8061 @@
+{
+ "cases": [
+  {
+   "after": {
+    "interfaces": {
+     "dummy": {
+      "dum1083": {}
+     }
+    }
+   },
+   "before": {},
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "description",
+      "a"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.2/32"
+       ]
+      },
+      "dum1083": {}
+     }
+    }
+   },
+   "before": {
+    "interfaces": {
+     "dummy": {
+      "dum1083": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "description"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "address",
+      "10.80.0.2/32"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "source-validation",
+      "loose"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      },
+      "dum1083": {}
+     }
+    }
+   },
+   "before": {
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.2/32"
+       ]
+      },
+      "dum1083": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "address",
+      "10.81.0.3"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "disable"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "y"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      },
+      "dum1083": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "description",
+      "y"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "description": "a",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "10"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "address"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "description",
+      "a"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "disable"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "description": "a",
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1500"
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip",
+      "disable-forwarding"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "30",
+      "action",
+      "permit"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "30",
+      "set"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "10",
+      "description"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "address",
+      "10.80.0.4/32"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "address",
+      "10.81.0.2"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "source-validation",
+      "loose"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "description",
+      "a"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.3"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "address",
+      "10.81.0.2"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "30",
+      "description",
+      "r2"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "mtu",
+      "1300"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "address"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address",
+      "10.81.0.1"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {},
+        "source-validation": "loose"
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.4/32"
+       ],
+       "description": "a",
+       "ip": {},
+       "mtu": "1500"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "address",
+      "10.81.0.4"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "source-validation"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "description"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "source-validation"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "disable"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {
+       "address": [
+        "10.80.0.2/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.2/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "disable"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "description"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {
+       "address": [
+        "10.80.0.2/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {
+       "address": [
+        "10.80.0.2/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "description",
+      "p"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "disable"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {
+       "address": [
+        "10.80.0.2/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {
+       "address": [
+        "10.80.0.2/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "20",
+      "match"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "description": "two words"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "description"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "description",
+      "a"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "description",
+      "two words"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "description": "two words"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "description": "two words"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "description": "two words"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "mtu"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "description",
+      "y"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "disable"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "address",
+      "10.81.0.1"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p"
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "10"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "mtu",
+      "1400"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "30",
+      "set",
+      "tag",
+      "100"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "20",
+      "action",
+      "permit"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "address",
+      "10.80.0.2/32"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "description"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "address",
+      "10.80.0.3/32"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32"
+       ]
+      },
+      "dum1083": {
+       "description": "b",
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.2"
+        ]
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "description",
+      "b"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "description",
+      "q"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "description",
+      "y"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32"
+       ]
+      },
+      "dum1083": {
+       "description": "b",
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "description",
+      "q"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "address",
+      "10.80.0.3/32"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "address",
+      "10.80.0.4/32"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "permit"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "description",
+      "x"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "disable"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "10",
+      "action",
+      "permit"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "deny"
+        },
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "permit"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "permit"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "20",
+      "action",
+      "deny"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "deny"
+        },
+        "30": {
+         "action": "deny",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "permit"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "deny"
+        },
+        "30": {
+         "action": "permit",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "permit"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "30",
+      "action",
+      "deny"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "description",
+      "q"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "address"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "deny"
+        },
+        "30": {
+         "action": "deny",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "permit"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "deny"
+        },
+        "30": {
+         "action": "deny",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "permit"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address",
+      "10.81.0.4"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ],
+       "description": "b"
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "deny"
+        },
+        "30": {
+         "action": "deny",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "deny"
+        },
+        "30": {
+         "action": "deny",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "permit"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "description",
+      "b"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "mtu",
+      "1400"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "30",
+      "set",
+      "metric"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "description",
+      "p"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "10",
+      "match",
+      "interface",
+      "dum1081"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ],
+       "description": "b"
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "deny"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ],
+       "description": "b"
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "20": {
+         "action": "deny"
+        },
+        "30": {
+         "action": "deny",
+         "description": "r2",
+         "set": {
+          "tag": "100"
+         }
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "description",
+      "p"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "30"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address",
+      "10.81.0.2"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "10",
+      "action",
+      "permit"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "deny"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ],
+       "description": "b"
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "deny"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "address",
+      "10.80.0.4/32"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "30",
+      "action",
+      "permit"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "disable"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "description"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "deny"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "address",
+      "10.80.0.4/32"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "description"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address",
+      "10.81.0.3"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "20",
+      "action",
+      "permit"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "mtu",
+      "1400"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "description",
+      "a"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "20",
+      "match"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip",
+      "disable-forwarding"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "disable"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "mtu",
+      "1400"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address",
+      "10.81.0.4"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1400"
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "mtu",
+      "1400"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "p",
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "description"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "description": "x"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "description"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip",
+      "disable-forwarding"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "20",
+      "action",
+      "permit"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "10",
+      "action",
+      "deny"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "source-validation"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "address"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {
+       "description": "p",
+       "rule": {
+        "10": {
+         "action": "permit",
+         "match": {
+          "interface": "dum1081"
+         }
+        },
+        "20": {
+         "action": "permit"
+        },
+        "30": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "address"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "ip",
+      "source-validation"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "mtu",
+      "1400"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "description",
+      "b"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {}
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny"
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "10",
+      "set",
+      "metric",
+      "9"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "address",
+      "10.81.0.2"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ],
+        "description": "y"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ]
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ]
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "description",
+      "y"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "disable"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "description",
+      "y"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "mtu",
+      "1300"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ],
+        "description": "y"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ],
+        "description": "y"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "description": "b",
+       "ip": {
+        "disable-forwarding": {}
+       },
+       "mtu": "1300"
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "mtu",
+      "1400"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "y"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.4",
+         "10.81.0.2",
+         "10.81.0.3"
+        ],
+        "description": "y"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address",
+      "10.81.0.1"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "description"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "ip",
+      "source-validation",
+      "loose"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "description",
+      "q"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "x"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {},
+      "dum1083": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "y"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "disable": {},
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1082": {
+       "address": [
+        "10.80.0.3/32",
+        "10.80.0.4/32"
+       ]
+      },
+      "dum1083": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "mtu"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "address"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "description",
+      "x"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "x"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {},
+      "dum1083": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "x"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {},
+      "dum1083": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        },
+        "20": {
+         "action": "permit"
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "20"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "x"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "x"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {},
+      "dum1083": {
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {
+       "description": "q",
+       "rule": {
+        "10": {
+         "action": "deny",
+         "set": {
+          "metric": "9"
+         }
+        }
+       }
+      },
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "description"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "30",
+      "description"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "x"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "strict"
+       }
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "x"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "description"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "10"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "source-validation",
+      "strict"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1",
+      "rule",
+      "20",
+      "description"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {},
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "strict"
+       }
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "description": "x"
+       },
+       "FX2": {
+        "address": [
+         "10.81.0.2"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "strict"
+       }
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "description"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "strict"
+       }
+      },
+      "dum1082": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX1": {
+        "address": [
+         "10.81.0.3",
+         "10.81.0.1"
+        ]
+       },
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "strict"
+       }
+      },
+      "dum1082": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "description"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "disable"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {
+        "source-validation": "strict"
+       }
+      },
+      "dum1082": {
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "source-validation"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "description",
+      "two words"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "source-validation"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip",
+      "source-validation"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {}
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM2": {}
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {
+        "source-validation": "loose"
+       }
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM1": {},
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "mtu",
+      "1400"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "ip",
+      "source-validation"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "mtu"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX1",
+      "address"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM1"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.1"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {}
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {}
+      }
+     }
+    },
+    "policy": {
+     "route-map": {
+      "FXRM2": {}
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2",
+      "address",
+      "10.81.0.1"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "10",
+      "description"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.1"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {}
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.1"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {}
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "ip",
+      "disable-forwarding"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.1"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words"
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {}
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.1"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words",
+       "ip": {
+        "disable-forwarding": {}
+       }
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {}
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "20",
+      "action",
+      "permit"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1082",
+      "ip"
+     ]
+    },
+    {
+     "op": "set",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "30",
+      "action",
+      "deny"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2",
+      "rule",
+      "30",
+      "match"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "policy",
+      "route-map",
+      "FXRM2"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1081",
+      "description",
+      "a"
+     ]
+    }
+   ]
+  },
+  {
+   "after": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.1"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words"
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {}
+      }
+     }
+    }
+   },
+   "before": {
+    "firewall": {
+     "group": {
+      "address-group": {
+       "FX2": {
+        "address": [
+         "10.81.0.1"
+        ],
+        "description": "y"
+       }
+      }
+     }
+    },
+    "interfaces": {
+     "dummy": {
+      "dum1081": {
+       "ip": {}
+      },
+      "dum1082": {
+       "description": "two words"
+      },
+      "dum1083": {
+       "address": [
+        "10.80.0.3/32"
+       ],
+       "disable": {},
+       "ip": {}
+      }
+     }
+    }
+   },
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "firewall",
+      "group",
+      "address-group",
+      "FX2"
+     ]
+    },
+    {
+     "op": "delete",
+     "path": [
+      "interfaces",
+      "dummy",
+      "dum1083",
+      "mtu"
+     ]
+    }
+   ]
+  }
+ ],
+ "scopes": [
+  {
+   "base": [
+    "interfaces",
+    "dummy"
+   ],
+   "names": [
+    "dum1081",
+    "dum1082",
+    "dum1083"
+   ]
+  },
+  {
+   "base": [
+    "firewall",
+    "group",
+    "address-group"
+   ],
+   "names": [
+    "FX1",
+    "FX2"
+   ]
+  },
+  {
+   "base": [
+    "policy",
+    "route-map"
+   ],
+   "names": [
+    "FXRM1",
+    "FXRM2"
+   ]
+  }
+ ]
+}

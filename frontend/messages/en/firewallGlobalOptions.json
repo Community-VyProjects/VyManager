@@ -7,8 +7,6 @@
   "saveSuccess": "Configuration saved successfully",
   "saveFailed": "Failed to save configuration",
   "options": {
-    "notSetDefault": "Not Set (Default)",
-    "notSet": "Not Set",
     "enable": "Enable",
     "disable": "Disable",
     "accept": "Accept",
@@ -19,7 +17,6 @@
     "emerg": "Emergency",
     "alert": "Alert",
     "crit": "Critical",
-    "err": "Error",
     "warn": "Warning",
     "notice": "Notice",
     "info": "Info",
@@ -76,15 +73,12 @@
     "provider": "Provider",
     "accountId": "MaxMind Account ID",
     "licenseKey": "MaxMind License Key",
-    "lite": "Use MaxMind GeoLite2",
-    "sourceAddress": "Source Address",
-    "vrf": "VRF"
+    "lite": "Use MaxMind GeoLite2"
   },
   "timeouts": {
     "title": "Connection Timeouts",
     "icmp": "ICMP (sec)",
     "other": "Other (sec)",
-    "established": "Established",
     "close": "Close",
     "closeWait": "Close Wait",
     "finWait": "FIN Wait",
@@ -95,14 +89,15 @@
     "stream": "Stream",
     "udpOther": "Other",
     "tcp": "TCP",
-    "udp": "UDP"
+    "udp": "UDP",
+    "tcpName": "TCP {label} (sec)",
+    "udpName": "UDP {label} (sec)"
   },
   "errors": {
-    "resolverIntervalRange": "Resolver interval must be between {min} and {max} seconds",
-    "timeoutRange": "Each timeout must be between {min} and {max} seconds",
+    "maxmindAccountQuote": "The MaxMind account ID contains the quote character {character}, which a config value cannot hold",
+    "maxmindKeyQuote": "The MaxMind license key contains the quote character {character}, which a config value cannot hold",
     "maxmindAccountRequired": "The MaxMind provider needs an account ID",
     "maxmindKeyRequired": "The MaxMind provider needs a license key",
-    "licenseKeyIsMask": "Enter the license key itself, not the mask",
     "sourceAddressInvalid": "Source address must be an IPv4 or IPv6 address"
   }
 }

@@ -1,35 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
-import type { ConfigDiff, CommitConfirmStatus } from "@/lib/api/config";
-import type { PowerStatusResponse } from "@/lib/api/power";
-import { configService } from "@/lib/api/config";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BannerFeed, NO_BANNERS, type BannerEvent, type BannerState } from "@/lib/banner-feed";
+import { configService, type CommitConfirmStatus } from "@/lib/api/config";
 import { powerService } from "@/lib/api/power";
+import { notifyPendingChanged, signalsPending } from "@/lib/pending-signal";
+import { hearEvent } from "@/lib/commit-signal";
+import { apiClient } from "@/lib/api/client";
 
 // ============================================================================
 // Types
 // ============================================================================
 
-export type BannerSSEStatus = "disconnected" | "connecting" | "connected" | "error";
-
-export interface BannerState {
-  configDiff: ConfigDiff | null;
-  commitConfirm: CommitConfirmStatus | null;
-  powerStatus: PowerStatusResponse | null;
-}
-
 export interface BannerSSEState {
-  status: BannerSSEStatus;
   data: BannerState;
-}
-
-interface SSEEvent {
-  type: string;
-  data: {
-    config_diff?: ConfigDiff | null;
-    commit_confirm?: CommitConfirmStatus | null;
-    power_status?: PowerStatusResponse | null;
-  } | null;
+  /** The timer's state after the user's own confirm: reads begun before it are older. Dropped once the session is another. */
+  setCommitConfirm: (status: CommitConfirmStatus) => void;
 }
 
 // ============================================================================
@@ -38,116 +24,51 @@ interface SSEEvent {
 
 const RECONNECT_DELAY_MS = 3000;
 
-export function useBannerEvents(): BannerSSEState {
-  const [status, setStatus] = useState<BannerSSEStatus>("disconnected");
-  const [data, setData] = useState<BannerState>({
-    configDiff: null,
-    commitConfirm: null,
-    powerStatus: null,
-  });
+/**
+ * `session` names the router session the stream is about: another one connects again, since a
+ * stream stays with the router it was opened for. null: not known yet, nothing is opened.
+ */
+export function useBannerEvents(session: string | null): BannerSSEState {
+  const [data, setData] = useState<BannerState>(NO_BANNERS);
+  const [feed] = useState(() => new BannerFeed(
+    {
+      configDiff: () => apiClient.background(() => configService.getDiff()),
+      commitConfirm: () => apiClient.background(() => configService.getCommitConfirmStatus()),
+      powerStatus: () => apiClient.background(() => powerService.getStatus()),
+    },
+    (parts) => setData((prev) => ({ ...prev, ...parts })),
+  ));
   const esRef = useRef<EventSource | null>(null);
+  const openFor = useRef<string | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Fetch individual pieces of state on demand (when mutation signals arrive
-  // with null data, meaning "something changed, go re-fetch")
-  const refreshConfigDiff = useCallback(async () => {
-    try {
-      const diff = await configService.getDiff();
-      setData((prev) => ({ ...prev, configDiff: diff }));
-    } catch {
-      // Ignore — next SSE push or poll will catch up
-    }
-  }, []);
-
-  const refreshCommitConfirm = useCallback(async () => {
-    try {
-      const cc = await configService.getCommitConfirmStatus();
-      setData((prev) => ({ ...prev, commitConfirm: cc }));
-    } catch {
-      // Ignore
-    }
-  }, []);
-
-  const refreshPowerStatus = useCallback(async () => {
-    try {
-      const ps = await powerService.getStatus();
-      setData((prev) => ({ ...prev, powerStatus: ps }));
-    } catch {
-      // Ignore
-    }
-  }, []);
-
   useEffect(() => {
+    openFor.current = session;
+    if (session === null) return;
     let disposed = false;
-
     const connect = () => {
       if (disposed) return;
 
-      setStatus("connecting");
-
       const es = new EventSource("/api/vyos/events/banners");
       esRef.current = es;
-
-      es.onopen = () => {
-        if (!disposed) {
-          setStatus("connected");
-        }
-      };
 
       es.onmessage = (event: MessageEvent) => {
         if (disposed) return;
 
         try {
-          const parsed = JSON.parse(event.data) as SSEEvent;
+          const parsed = JSON.parse(event.data) as BannerEvent;
 
-          switch (parsed.type) {
-            case "banner_state": {
-              // Full state push (initial connect or poller detected change)
-              const d = parsed.data;
-              if (d) {
-                setData({
-                  configDiff: d.config_diff ?? null,
-                  commitConfirm: d.commit_confirm ?? null,
-                  powerStatus: d.power_status ?? null,
-                });
-              }
-              break;
-            }
-            case "config_diff": {
-              // Mutation signal — data may be null (re-fetch) or contain actual state
-              if (parsed.data === null) {
-                refreshConfigDiff();
-              } else {
-                const d = parsed.data;
-                if (d.config_diff) {
-                  setData((prev) => ({ ...prev, configDiff: d.config_diff ?? null }));
-                }
-              }
-              break;
-            }
-            case "commit_confirm": {
-              if (parsed.data === null) {
-                refreshCommitConfirm();
-              } else {
-                const d = parsed.data;
-                if (d.commit_confirm) {
-                  setData((prev) => ({ ...prev, commitConfirm: d.commit_confirm ?? null }));
-                }
-              }
-              break;
-            }
-            case "power_status": {
-              if (parsed.data === null) {
-                refreshPowerStatus();
-              } else {
-                const d = parsed.data;
-                if (d.power_status) {
-                  setData((prev) => ({ ...prev, powerStatus: d.power_status ?? null }));
-                }
-              }
-              break;
-            }
+          // Someone staged, removed or committed changes on this router, or the stream
+          // (re)connected: the pending-changes banner fetches its list again.
+          if (signalsPending(parsed.type)) {
+            notifyPendingChanged();
           }
+
+          // An entry reached the router's history (a commit, or a removal of pending changes):
+          // whoever shows them asks for that entry.
+          hearEvent(parsed.type, parsed.data);
+
+          feed.hear(parsed);
         } catch {
           // Ignore malformed payloads
         }
@@ -156,7 +77,6 @@ export function useBannerEvents(): BannerSSEState {
       es.onerror = () => {
         if (disposed) return;
 
-        setStatus("error");
         es.close();
         esRef.current = null;
 
@@ -169,6 +89,7 @@ export function useBannerEvents(): BannerSSEState {
 
     return () => {
       disposed = true;
+      openFor.current = null;
       if (esRef.current) {
         esRef.current.close();
         esRef.current = null;
@@ -177,9 +98,15 @@ export function useBannerEvents(): BannerSSEState {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
-      setStatus("disconnected");
+      // What the banners said was about this session's router.
+      feed.push(NO_BANNERS);
     };
-  }, [refreshConfigDiff, refreshCommitConfirm, refreshPowerStatus]);
+  }, [feed, session]);
 
-  return { status, data };
+  const setCommitConfirm = useCallback((commitConfirm: CommitConfirmStatus) => {
+    // A confirm can be answered after the session turned to another router: it says nothing about that one.
+    if (session !== null && openFor.current === session) feed.push({ commitConfirm });
+  }, [feed, session]);
+
+  return { data, setCommitConfirm };
 }

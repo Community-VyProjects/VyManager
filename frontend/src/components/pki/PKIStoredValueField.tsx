@@ -1,10 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { StoredValue } from "@/lib/api/pki-save-ops";
+import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
 
 interface PKIStoredValueFieldProps {
   id: string;
@@ -13,15 +13,24 @@ interface PKIStoredValueFieldProps {
   onChange: (value: StoredValue) => void;
   /** The item already holds this value on the router. */
   stored: boolean;
+  /** The form of the value to paste, shown while none is stored. */
+  placeholder: string;
   rows?: number;
 }
 
 /**
- * Edit-mode field for a value the config response does not show (certificate,
- * key, DH parameters, shared secret): empty keeps it, typed text replaces it,
- * and the remove box deletes the stored value.
+ * A certificate, key, DH parameters or shared secret. The dialog never shows a stored one: empty
+ * keeps it, typed text replaces it, and the remove box deletes it.
  */
-export function PKIStoredValueField({ id, label, value, onChange, stored, rows = 4 }: PKIStoredValueFieldProps) {
+export function PKIStoredValueField({
+  id,
+  label,
+  value,
+  onChange,
+  stored,
+  placeholder,
+  rows = 4,
+}: PKIStoredValueFieldProps) {
   const t = useTranslations("pki");
   return (
     <div className="space-y-2">
@@ -30,21 +39,19 @@ export function PKIStoredValueField({ id, label, value, onChange, stored, rows =
         id={id}
         value={value.text}
         onChange={(e) => onChange({ ...value, text: e.target.value })}
-        placeholder={t("shared.leaveEmpty")}
+        placeholder={stored ? t("shared.leaveEmpty") : placeholder}
         className="font-mono text-xs"
         rows={rows}
         disabled={value.remove}
         autoComplete="off"
       />
       {stored && (
-        <div className="flex items-center space-x-2">
-          <Checkbox
-            id={`${id}-remove`}
-            checked={value.remove}
-            onCheckedChange={(v) => onChange({ text: "", remove: !!v })}
-          />
-          <Label htmlFor={`${id}-remove`}>{t("shared.removeStoredValue")}</Label>
-        </div>
+        <CheckField
+          id={`${id}-remove`}
+          label={t("shared.removeStoredValue", { label })}
+          checked={value.remove}
+          onChange={(remove) => onChange({ text: "", remove })}
+        />
       )}
     </div>
   );

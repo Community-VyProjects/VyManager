@@ -4,7 +4,7 @@
     "description": "你已在其他设备上登录。要退出其他会话并在此继续吗？",
     "securityNotice": "安全提示",
     "securityText": "继续操作将退出你在其他设备上的活动会话。此操作无法撤销。",
-    "listTitle": "活动会话：",
+    "listTitle": "活动会话",
     "unknownDevice": "未知设备",
     "browser": "{name} 浏览器",
     "webBrowser": "Web 浏览器",
@@ -14,7 +14,6 @@
     "daysAgo": "{count} 天前",
     "ip": "IP：{ip}",
     "signedIn": "登录时间：{when}",
-    "error": "错误",
     "revokeFailed": "退出其他会话失败",
     "signingOut": "正在退出其他会话...",
     "continue": "继续并退出其他会话"
@@ -37,7 +36,6 @@
   "enroll": {
     "startFailed": "无法开始注册",
     "invalidCode": "验证器验证码无效",
-    "password": "密码",
     "setUp": "设置验证器",
     "scanWithBackup": "使用验证器应用扫描此二维码，保存恢复码，然后输入验证码。",
     "secret": "密钥：{secret}",

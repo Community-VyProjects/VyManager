@@ -1,0 +1,87 @@
+import type { BatchOperation, SLAServerConfig, SLAServers } from "./sla";
+import { parseWhole, type NumberRange } from "../validators/number-range";
+import { rangeIssue, type SaveIssue } from "../save-issue";
+import { leaf, text } from "../save-ops";
+
+export type SLAServer = "owamp" | "twamp";
+
+const OPS: Record<SLAServer, { set: string; del: string; setPort: string; delPort: string }> = {
+  owamp: {
+    set: "set_owamp_server",
+    del: "delete_owamp_server",
+    setPort: "set_owamp_server_port",
+    delPort: "delete_owamp_server_port",
+  },
+  twamp: {
+    set: "set_twamp_server",
+    del: "delete_twamp_server",
+    setPort: "set_twamp_server_port",
+    delPort: "delete_twamp_server_port",
+  },
+};
+
+/** The settings modal's raw field values. */
+export interface SLADraft {
+  owampEnabled: boolean;
+  owampPort: string;
+  twampEnabled: boolean;
+  twampPort: string;
+}
+
+export function slaDraft(config: SLAServers): SLADraft {
+  return {
+    owampEnabled: config.owamp_server.enabled,
+    owampPort: text(config.owamp_server.port),
+    twampEnabled: config.twamp_server.enabled,
+    twampPort: text(config.twamp_server.port),
+  };
+}
+
+export type PortProblem = SaveIssue<"portRange">;
+
+/**
+ * Why the typed port of an enabled server cannot be saved, or null. Blank is the default port.
+ * A disabled server's port is not sent.
+ */
+export function portProblem(enabled: boolean, value: string, range: NumberRange): PortProblem | null {
+  if (!enabled) return null;
+  return rangeIssue("portRange", value, range);
+}
+
+/** What the save check and the emit both read. A disabled server has no port. */
+export function normalizeSlaDraft(draft: SLADraft): SLAServers {
+  const server = (enabled: boolean, port: string): SLAServerConfig => ({
+    enabled,
+    port: enabled ? parseWhole(port) : null,
+  });
+  return {
+    owamp_server: server(draft.owampEnabled, draft.owampPort),
+    twamp_server: server(draft.twampEnabled, draft.twampPort),
+  };
+}
+
+function serverOps(server: SLAServer, before: SLAServerConfig, after: SLAServerConfig): BatchOperation[] {
+  const ops = OPS[server];
+  if (!after.enabled) return before.enabled ? [{ op: ops.del }] : [];
+  const out: BatchOperation[] = [];
+  if (!before.enabled) out.push({ op: ops.set });
+  const beforePort = before.enabled ? before.port : null;
+  leaf(out, ops.setPort, ops.delPort, beforePort, after.port);
+  return out;
+}
+
+/**
+ * Every op for the settings save: a server turned on is set (with its port),
+ * turned off is deleted with its port, and a changed port is set or cleared.
+ */
+export function slaSaveOps(original: SLAServers, updated: SLAServers): BatchOperation[] {
+  return [
+    ...serverOps("owamp", original.owamp_server, updated.owamp_server),
+    ...serverOps("twamp", original.twamp_server, updated.twamp_server),
+  ];
+}
+
+/** `delete service sla`, bare node included. */
+export function slaDeleteOps(): BatchOperation[] {
+  return [{ op: "delete_sla" }];
+}

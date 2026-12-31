@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import type { IsisLabel, IsisProblem } from "@/lib/api/isis-save-ops";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 /** Message key of the label each save check names. */
 const LABEL_KEYS = {
@@ -23,6 +24,10 @@ const LABEL_KEYS = {
   timeToLearn: "advanced.timeToLearn",
   globalBlock: "segmentRouting.globalBlock",
   localBlock: "segmentRouting.localBlock",
+  globalBlockLow: "advanced.srgbLow",
+  globalBlockHigh: "advanced.srgbHigh",
+  localBlockLow: "advanced.srlbLow",
+  localBlockHigh: "advanced.srlbHigh",
   maximumLabelDepth: "segmentRouting.maximumLabelDepth",
   prefixIndex: "segmentRouting.indexValue",
   prefixAbsolute: "segmentRouting.absoluteValue",
@@ -38,12 +43,15 @@ const LABEL_KEYS = {
 /** Turns a save-check result into its translated message. */
 export function useIsisProblemText(): (problem: IsisProblem) => string {
   const t = useTranslations("isis");
-  return (problem) =>
-    t(`errors.${problem.key}`, {
-      label: problem.label ? t(LABEL_KEYS[problem.label]) : "",
-      name: problem.name ?? "",
-      level: problem.level ?? "",
-      min: problem.min ?? 0,
-      max: problem.max ?? 0,
-    });
+  const tc = useTranslations("common");
+  return (issue) => {
+    if (issue.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    const label = issue.label ? t(LABEL_KEYS[issue.label]) : "";
+    if (isSecretMaskProblem(issue.problem)) return tc(issue.problem, { field: label });
+    if (issue.problem === "range" || issue.problem === "rowRange") {
+      const error = tc("rangeError", { field: label, ...issue.params });
+      return issue.params.name ? tc("rowError", { name: issue.params.name, error }) : error;
+    }
+    return t(`errors.${issue.problem}`, { label, ...issue.params });
+  };
 }

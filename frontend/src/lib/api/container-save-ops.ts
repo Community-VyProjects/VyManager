@@ -16,30 +16,48 @@ import type {
   ContainerHealthCheck,
   ContainerInstance,
   ContainerNetworkConfig,
+  ContainerPort,
+  ContainerRanges,
   ContainerRegistry,
   ContainerValues,
   ContainerVerifyRules,
 } from "./container";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
-
-/** The registry password loads as this mask; the save never sends it. */
-export const MASKED_SECRET = "***";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { ipv6Groups } from "../validators/ipv6-address";
+import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
+import { isMacAddress } from "../validators/mac-address";
+import { inRange, wholeText } from "../validators/number-range";
+import { isPortRangeValue, PORT_RANGE } from "../validators/port-multi";
+import { isHostName } from "../validators/host-name";
+import { isPlainName } from "../validators/tag-name";
+import { withDraftValue } from "../multi-value-drafts";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  multi,
+  op,
+  rawText,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+} from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
 
 // ============================================================================
 // Lab bounds (node.def syntax and val_help on both labs)
 // ============================================================================
 
-export interface NumericRange {
-  min: number;
-  max: number;
-}
-
 export const CONTAINER_NAME_RE = /^[a-zA-Z0-9][-a-zA-Z0-9]{0,62}$/;
 export const NETWORK_NAME_RE = /^[-_a-zA-Z0-9]{1,11}$/;
 export const REGISTRY_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}(?::[0-9]{1,5})?$/;
-export const ENVIRONMENT_NAME_RE = /^[-_a-zA-Z0-9]+$/;
 export const LABEL_NAME_RE = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
-export const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
 /** command, entrypoint and arguments: ASCII without `"` and `'`. */
 export const COMMAND_RE = /^[ !#-%&(-~]+$/;
 export const CPU_QUOTA_RE = /^(0|[1-9]\d*)(\.\d{1,3})?$/;
@@ -50,102 +68,14 @@ export const MACVLAN_PARENT_RE = /^(bond|br|eth)[0-9]+(\.[0-9]+)?$/;
  * keeps only eth/bond/br parents and one VLAN level.
  */
 export const MACVLAN_PARENT_TYPES = ["ethernet", "bonding", "bridge", "vif"];
-const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
-/** registry mirror host-name validator. */
-const MIRROR_HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;
-/** A service name the port-range validator looks up in /etc/services; the commit decides. */
-const SERVICE_NAME_RE = /^[A-Za-z][-A-Za-z0-9_.+]*$/;
 
-export const DESCRIPTION_MAX = 255;
 export const IMAGE_MAX = 255;
 export const LABEL_VALUE_MAX = 255;
 export const REGISTRY_USERNAME_MAX = 128;
-export const MEMORY_RANGE: NumericRange = { min: 0, max: 16384 };
-export const SHARED_MEMORY_RANGE: NumericRange = { min: 0, max: 8192 };
-export const ID_RANGE: NumericRange = { min: 0, max: 65535 };
-export const STOP_TIMEOUT_RANGE: NumericRange = { min: 1, max: 60 };
-export const HEALTH_INTERVAL_RANGE: NumericRange = { min: 1, max: 16384 };
-export const HEALTH_RETRY_RANGE: NumericRange = { min: 0, max: 255 };
-export const HEALTH_TIMEOUT_RANGE: NumericRange = { min: 1, max: 16384 };
-export const PORT_RANGE: NumericRange = { min: 1, max: 65535 };
-export const NETWORK_MTU_RANGE: NumericRange = { min: 68, max: 16000 };
-export const TMPFS_SIZE_RANGE: NumericRange = { min: 1, max: 65535 };
-export const MIRROR_PORT_RANGE: NumericRange = { min: 1, max: 65535 };
-
 
 // ============================================================================
-// Normalizers and emit helpers
+// Emit helpers
 // ============================================================================
-
-/** Text leaf as both the save checks and the emit read it. */
-export function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** A value that keeps its spaces (environment, label and sysctl values, secrets). */
-function raw(value: string | null | undefined): string {
-  return value ?? "";
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: (string | null | undefined)[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const value of values ?? []) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
-function join(...parts: string[]): string {
-  return parts.join(",");
-}
-
-/** Single-value leaf under `prefix` parts: set when changed, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  prefix: string[],
-  before: string,
-  after: string,
-): void {
-  if (before === after) return;
-  if (after) ops.push({ op: setOp, value: join(...prefix, after) });
-  else ops.push({ op: deleteOp, value: join(...prefix) });
-}
-
-/** A leaf the lab requires: a change is a set (it replaces the value); it is never deleted alone. */
-function required(ops: BatchOperation[], setOp: string, prefix: string[], before: string, after: string): void {
-  if (after && after !== before) ops.push({ op: setOp, value: join(...prefix, after) });
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: BatchOperation[], setOp: string, deleteOp: string, prefix: string[], before: boolean, after: boolean): void {
-  if (before !== after) ops.push({ op: after ? setOp : deleteOp, value: join(...prefix) });
-}
-
-/** `multi:` leaf: per-value set and delete; an emptied list deletes the node once. */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string | null,
-  prefix: string[],
-  before: string[],
-  after: string[],
-): void {
-  if (deleteAllOp && after.length === 0 && before.length > 0) {
-    ops.push({ op: deleteAllOp, value: join(...prefix) });
-    return;
-  }
-  for (const v of before) {
-    if (!after.includes(v)) ops.push({ op: deleteOp, value: join(...prefix, v) });
-  }
-  for (const v of after) {
-    if (!before.includes(v)) ops.push({ op: setOp, value: join(...prefix, v) });
-  }
-}
 
 /** Name-keyed tag entries: removed ones are deleted, new ones created, kept ones diffed. */
 function entries<T>(
@@ -172,19 +102,6 @@ function entries<T>(
   }
 }
 
-function inRange(value: string, range: NumericRange): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
-function isAscii(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    if (value.charCodeAt(i) > 0x7f) return false;
-  }
-  return true;
-}
-
 // ---- IP addresses -----------------------------------------------------------
 
 interface IpValue {
@@ -192,37 +109,15 @@ interface IpValue {
   bytes: number[];
 }
 
+/** The four octets of an address the lab `ipv4-address` validator takes. */
 function ipv4Bytes(value: string): number[] | null {
-  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
-  if (!match) return null;
-  const parts = match.slice(1);
-  if (parts.some((part) => part.length > 1 && part.startsWith("0"))) return null;
-  const octets = parts.map(Number);
-  return octets.every((octet) => octet <= 255) ? octets : null;
+  return isIPv4Address(value) ? value.split(".").map(Number) : null;
 }
 
+/** The sixteen bytes of an address the lab `ipv6-address` validator takes. */
 function ipv6Bytes(value: string): number[] | null {
-  if (!/^[0-9A-Fa-f:.]+$/.test(value)) return null;
-  const halves = value.split("::");
-  if (halves.length > 2) return null;
-  const head = halves[0] === "" ? [] : halves[0].split(":");
-  const tail = halves.length === 2 && halves[1] !== "" ? halves[1].split(":") : [];
-  const last = halves.length === 2 ? tail : head;
-  let v4: number[] | null = null;
-  if (last.length > 0 && last[last.length - 1].includes(".")) {
-    v4 = ipv4Bytes(last.pop() as string);
-    if (!v4) return null;
-  }
-  if ([...head, ...tail].some((group) => !/^[0-9A-Fa-f]{1,4}$/.test(group))) return null;
-  const count = head.length + tail.length + (v4 ? 2 : 0);
-  if (halves.length === 1 ? count !== 8 : count > 7) return null;
-  const words = [
-    ...head.map((group) => parseInt(group, 16)),
-    ...new Array<number>(halves.length === 2 ? 8 - count : 0).fill(0),
-    ...tail.map((group) => parseInt(group, 16)),
-  ];
-  const bytes = words.flatMap((word) => [word >> 8, word & 0xff]);
-  return v4 ? [...bytes, ...v4] : bytes;
+  const groups = ipv6Groups(value);
+  return groups ? groups.flatMap((word) => [word >> 8, word & 0xff]) : null;
 }
 
 function parseIp(value: string): IpValue | null {
@@ -249,19 +144,10 @@ function bitsMatch(a: number[], b: number[], length: number): boolean {
 function parsePrefix(value: string): IpPrefix | null {
   const slash = value.indexOf("/");
   if (slash < 0) return null;
-  const lengthText = value.slice(slash + 1);
-  if (!/^(0|[1-9]\d{0,2})$/.test(lengthText)) return null;
   const ip = parseIp(value.slice(0, slash));
   if (!ip) return null;
-  const length = Number(lengthText);
-  if (ip.family === 4) {
-    return isIPv4Prefix(value) ? { ...ip, length } : null;
-  }
-  if (length > 128) return null;
-  for (let bit = length; bit < 128; bit++) {
-    if (ip.bytes[bit >> 3] & (0x80 >> (bit & 7))) return null;
-  }
-  return { ...ip, length };
+  const valid = isIPPrefix(value);
+  return valid ? { ...ip, length: Number(value.slice(slash + 1)) } : null;
 }
 
 function prefixContains(prefix: IpPrefix, ip: IpValue): boolean {
@@ -284,63 +170,34 @@ function isFirstHost(prefix: IpPrefix, ip: IpValue): boolean {
 /** The network's first prefix of each family (the lab verify reads the first one). */
 function prefixesByFamily(net: ContainerNetworkConfig): Map<number, { value: string; prefix: IpPrefix }> {
   const out = new Map<number, { value: string; prefix: IpPrefix }>();
-  for (const value of list(net.prefixes)) {
+  for (const value of textList(net.prefixes)) {
     const prefix = parsePrefix(value);
     if (prefix && !out.has(prefix.family)) out.set(prefix.family, { value, prefix });
   }
   return out;
 }
 
-type AttachmentAddressIssue =
-  | { key: "networkAddressNoPrefix"; values: { address: string; network: string } }
-  | { key: "networkAddressOutsidePrefix"; values: { address: string; prefix: string } }
-  | { key: "networkAddressReserved"; values: { address: string } };
+type AttachmentAddressIssue = SaveIssue<
+  | "networkAddressNoPrefix"
+  | "networkAddressOutsidePrefix"
+  | "networkAddressReserved"
+>;
 
 /** Where an attachment address breaks the network's prefixes (both labs). */
 function attachmentAddressIssue(address: string, ip: IpValue, net: ContainerNetworkConfig): AttachmentAddressIssue | null {
   const own = prefixesByFamily(net).get(ip.family);
-  if (!own) return { key: "networkAddressNoPrefix", values: { address, network: text(net.name) } };
+  if (!own) return saveIssue("networkAddressNoPrefix", { address, network: text(net.name) });
   if (!prefixContains(own.prefix, ip)) {
-    return { key: "networkAddressOutsidePrefix", values: { address, prefix: own.value } };
+    return saveIssue("networkAddressOutsidePrefix", { address, prefix: own.value });
   }
-  if (isFirstHost(own.prefix, ip)) return { key: "networkAddressReserved", values: { address } };
+  if (isFirstHost(own.prefix, ip)) return saveIssue("networkAddressReserved", { address });
   return null;
 }
 
-/** ip-address, plus a link-local IPv6 address with a zone (listen-address, mirror address). */
-function parseListenIp(value: string): IpValue | null {
-  const zone = value.indexOf("%");
-  if (zone < 0) return parseIp(value);
-  const ip = parseIp(value.slice(0, zone));
-  return ip && ip.family === 6 && ip.bytes[0] === 0xfe && (ip.bytes[1] & 0xc0) === 0x80 && zone < value.length - 1
-    ? ip
-    : null;
-}
-
-/** port-range: one port, start-end, or a service name. */
-function isPortRange(value: string): boolean {
-  const range = /^([0-9]{1,5})-([0-9]{1,5})$/.exec(value);
-  if (range) {
-    return inRange(range[1], PORT_RANGE) && inRange(range[2], PORT_RANGE) && Number(range[1]) <= Number(range[2]);
-  }
-  if (/^[0-9]+$/.test(value)) return inRange(value, PORT_RANGE);
-  return SERVICE_NAME_RE.test(value);
-}
-
 /** A save check result: a message key and the values it names. */
-export interface SaveProblem<K extends string> {
-  key: K;
-  values?: Record<string, string | number>;
+export interface SaveProblem<K extends string> extends SaveIssue<K> {
   /** The row list a per-row problem belongs to. */
   section?: ContainerSection;
-}
-
-function problem<K extends string>(
-  key: K,
-  values?: Record<string, string | number>,
-  section?: ContainerSection,
-): SaveProblem<K> {
-  return { key, values, section };
 }
 
 // ============================================================================
@@ -429,13 +286,52 @@ export function emptyContainer(name = ""): ContainerInstance {
   };
 }
 
+/** A port row of the container editor: it holds the add-box text of its own listen addresses. */
+export type ContainerPortRow = ContainerPort & { listenDraft?: string };
+
+/** The container as the editor holds it. */
+export type ContainerForm = Omit<ContainerInstance, "ports"> & { ports: ContainerPortRow[] };
+
+/** The add-box text of the attachment addresses and the name servers. */
+export interface ContainerDrafts {
+  addresses: string;
+  nameServers: string;
+}
+
+/**
+ * The form with port row `index` patched, from the form as it is when the edit lands: the chip
+ * editor sends a row's addresses and its cleared add box in one event, and neither may undo the other.
+ */
+export function containerPortPatched(form: ContainerForm, index: number, patch: Partial<ContainerPortRow>): ContainerForm {
+  return { ...form, ports: form.ports.map((row, i) => (i === index ? { ...row, ...patch } : row)) };
+}
+
+export const NO_CONTAINER_DRAFTS: ContainerDrafts = { addresses: "", nameServers: "" };
+
+/**
+ * The container with each add-box text merged into its list. The attachment text
+ * belongs to the one attachment; a port row's text is merged into that row and dropped.
+ */
+export function containerWithDrafts(form: ContainerForm, drafts: ContainerDrafts): ContainerInstance {
+  return {
+    ...form,
+    name_servers: withDraftValue(form.name_servers, drafts.nameServers),
+    networks: form.networks.map((net, index) =>
+      index === 0 ? { ...net, addresses: withDraftValue(net.addresses, drafts.addresses) } : net),
+    ports: form.ports.map(({ listenDraft, ...row }) => ({
+      ...row,
+      listen_addresses: withDraftValue(row.listen_addresses, listenDraft ?? ""),
+    })),
+  };
+}
+
 function healthFields(health: ContainerHealthCheck | null | undefined): HealthFields | null {
   if (!health) return null;
   const fields = {
     command: text(health.command),
-    interval: text(health.interval),
-    retry: text(health.retry),
-    timeout: text(health.timeout),
+    interval: wholeText(health.interval),
+    retry: wholeText(health.retry),
+    timeout: wholeText(health.timeout),
   };
   return fields.command || fields.interval || fields.retry || fields.timeout ? fields : null;
 }
@@ -465,31 +361,31 @@ function normalizeContainer(c: ContainerInstance): NormalizedContainer {
     command: text(c.command),
     entrypoint: text(c.entrypoint),
     cpuQuota: text(c.cpu_quota),
-    memory: text(c.memory),
-    sharedMemory: text(c.shared_memory),
-    uid: text(c.uid),
-    gid: text(c.gid),
+    memory: wholeText(c.memory),
+    sharedMemory: wholeText(c.shared_memory),
+    uid: wholeText(c.uid),
+    gid: wholeText(c.gid),
     hostName: text(c.host_name),
     logDriver: text(c.log_driver),
     restart: text(c.restart),
-    stopTimeout: text(c.stop_timeout),
+    stopTimeout: wholeText(c.stop_timeout),
     health: healthFields(c.health_check),
-    capabilities: list(c.capabilities),
-    nameServers: list(c.name_servers),
+    capabilities: textList(c.capabilities),
+    nameServers: textList(c.name_servers),
     network: attachment
-      ? { name: text(attachment.name), addresses: list(attachment.addresses), mac: text(attachment.mac) }
+      ? { name: text(attachment.name), addresses: textList(attachment.addresses), mac: text(attachment.mac) }
       : null,
     devices: byName(c.devices, (d) => ({ source: text(d.source), destination: text(d.destination) })),
-    environments: byName(c.environments, (e) => raw(e.value)),
-    labels: byName(c.labels, (l) => raw(l.value)),
+    environments: byName(c.environments, (e) => rawText(e.value)),
+    labels: byName(c.labels, (l) => rawText(l.value)),
     ports: byName(c.ports, (p) => ({
       source: text(p.source),
       destination: text(p.destination),
       protocol: text(p.protocol),
-      listen: list(p.listen_addresses),
+      listen: textList(p.listen_addresses),
     })),
-    sysctl: byName(c.sysctl_params, (s) => raw(s.value)),
-    tmpfs: byName(c.tmpfs_mounts, (t) => ({ destination: text(t.destination), size: text(t.size) })),
+    sysctl: byName(c.sysctl_params, (s) => rawText(s.value)),
+    tmpfs: byName(c.tmpfs_mounts, (t) => ({ destination: text(t.destination), size: wholeText(t.size) })),
     volumes: byName(c.volumes, (v) => ({
       source: text(v.source),
       destination: text(v.destination),
@@ -514,123 +410,123 @@ export function containerOps(
   const ops: BatchOperation[] = [];
   if (!original) ops.push({ op: "set_name", value: n });
 
-  required(ops, "set_name_image", [n], before.image, after.image);
-  leaf(ops, "set_name_description", "delete_name_description", [n], before.description, after.description);
-  flag(ops, "set_name_disable", "delete_name_disable", [n], before.disabled, after.disabled);
-  leaf(ops, "set_name_restart", "delete_name_restart", [n], before.restart, after.restart);
+  requiredLeaf(ops, "set_name_image", before.image, after.image, n);
+  leaf(ops, "set_name_description", "delete_name_description", before.description, after.description, n);
+  flag(ops, "set_name_disable", "delete_name_disable", before.disabled, after.disabled, n);
+  leaf(ops, "set_name_restart", "delete_name_restart", before.restart, after.restart, n);
   if (features.log_driver) {
-    leaf(ops, "set_name_log_driver", "delete_name_log_driver", [n], before.logDriver, after.logDriver);
+    leaf(ops, "set_name_log_driver", "delete_name_log_driver", before.logDriver, after.logDriver, n);
   }
-  leaf(ops, "set_name_command", "delete_name_command", [n], before.command, after.command);
-  leaf(ops, "set_name_entrypoint", "delete_name_entrypoint", [n], before.entrypoint, after.entrypoint);
-  leaf(ops, "set_name_arguments", "delete_name_arguments", [n], before.arguments, after.arguments);
-  leaf(ops, "set_name_cpu_quota", "delete_name_cpu_quota", [n], before.cpuQuota, after.cpuQuota);
-  leaf(ops, "set_name_memory", "delete_name_memory", [n], before.memory, after.memory);
-  leaf(ops, "set_name_shared_memory", "delete_name_shared_memory", [n], before.sharedMemory, after.sharedMemory);
-  leaf(ops, "set_name_uid", "delete_name_uid", [n], before.uid, after.uid);
-  leaf(ops, "set_name_gid", "delete_name_gid", [n], before.gid, after.gid);
-  leaf(ops, "set_name_host_name", "delete_name_host_name", [n], before.hostName, after.hostName);
+  leaf(ops, "set_name_command", "delete_name_command", before.command, after.command, n);
+  leaf(ops, "set_name_entrypoint", "delete_name_entrypoint", before.entrypoint, after.entrypoint, n);
+  leaf(ops, "set_name_arguments", "delete_name_arguments", before.arguments, after.arguments, n);
+  leaf(ops, "set_name_cpu_quota", "delete_name_cpu_quota", before.cpuQuota, after.cpuQuota, n);
+  leaf(ops, "set_name_memory", "delete_name_memory", before.memory, after.memory, n);
+  leaf(ops, "set_name_shared_memory", "delete_name_shared_memory", before.sharedMemory, after.sharedMemory, n);
+  leaf(ops, "set_name_uid", "delete_name_uid", before.uid, after.uid, n);
+  leaf(ops, "set_name_gid", "delete_name_gid", before.gid, after.gid, n);
+  leaf(ops, "set_name_host_name", "delete_name_host_name", before.hostName, after.hostName, n);
   if (features.stop_timeout) {
-    leaf(ops, "set_name_stop_timeout", "delete_name_stop_timeout", [n], before.stopTimeout, after.stopTimeout);
+    leaf(ops, "set_name_stop_timeout", "delete_name_stop_timeout", before.stopTimeout, after.stopTimeout, n);
   }
-  flag(ops, "set_name_allow_host_networks", "delete_name_allow_host_networks", [n],
-    before.allowHostNetworks, after.allowHostNetworks);
-  flag(ops, "set_name_allow_host_pid", "delete_name_allow_host_pid", [n], before.allowHostPid, after.allowHostPid);
-  flag(ops, "set_name_privileged", "delete_name_privileged", [n], before.privileged, after.privileged);
+  flag(ops, "set_name_allow_host_networks", "delete_name_allow_host_networks",
+    before.allowHostNetworks, after.allowHostNetworks, n);
+  flag(ops, "set_name_allow_host_pid", "delete_name_allow_host_pid", before.allowHostPid, after.allowHostPid, n);
+  flag(ops, "set_name_privileged", "delete_name_privileged", before.privileged, after.privileged, n);
   if (features.allow_host_cgroups) {
-    flag(ops, "set_name_allow_host_cgroups", "delete_name_allow_host_cgroups", [n],
-      before.allowHostCgroups, after.allowHostCgroups);
+    flag(ops, "set_name_allow_host_cgroups", "delete_name_allow_host_cgroups",
+      before.allowHostCgroups, after.allowHostCgroups, n);
   }
 
-  multi(ops, "set_name_capability", "delete_name_capability", "delete_name_capabilities", [n],
-    before.capabilities, after.capabilities);
-  multi(ops, "set_name_name_server", "delete_name_name_server", "delete_name_name_servers", [n],
-    before.nameServers, after.nameServers);
+  multi(ops, "set_name_capability", "delete_name_capability",
+    before.capabilities, after.capabilities, { clearOp: "delete_name_capabilities", target: n });
+  multi(ops, "set_name_name_server", "delete_name_name_server",
+    before.nameServers, after.nameServers, { clearOp: "delete_name_name_servers", target: n });
 
   networkAttachmentOps(ops, n, before, after, features);
   if (features.health_check) healthCheckOps(ops, n, before, after);
 
   entries(ops, before.devices, after.devices, {
     create: (key, d) => [
-      { op: "set_name_device", value: join(n, key) },
-      { op: "set_name_device_source", value: join(n, key, d.source) },
-      { op: "set_name_device_destination", value: join(n, key, d.destination) },
+      op("set_name_device", [n, key]),
+      op("set_name_device_source", [n, key, d.source]),
+      op("set_name_device_destination", [n, key, d.destination]),
     ],
-    remove: (key) => ({ op: "delete_name_device", value: join(n, key) }),
+    remove: (key) => op("delete_name_device", [n, key]),
     update: (key, was, now) => {
       const out: BatchOperation[] = [];
-      required(out, "set_name_device_source", [n, key], was.source, now.source);
-      required(out, "set_name_device_destination", [n, key], was.destination, now.destination);
+      requiredLeaf(out, "set_name_device_source", was.source, now.source, [n, key]);
+      requiredLeaf(out, "set_name_device_destination", was.destination, now.destination, [n, key]);
       return out;
     },
   });
 
   entries(ops, before.environments, after.environments, {
     create: (key, value) => [
-      { op: "set_name_environment", value: join(n, key) },
-      { op: "set_name_environment_value", value: join(n, key, value) },
+      op("set_name_environment", [n, key]),
+      op("set_name_environment_value", [n, key, value]),
     ],
-    remove: (key) => ({ op: "delete_name_environment", value: join(n, key) }),
-    update: (key, was, now) => (was === now ? [] : [{ op: "set_name_environment_value", value: join(n, key, now) }]),
+    remove: (key) => op("delete_name_environment", [n, key]),
+    update: (key, was, now) => (was === now ? [] : [op("set_name_environment_value", [n, key, now])]),
     removeAll: { op: "delete_name_environments", value: n },
   });
 
   entries(ops, before.labels, after.labels, {
     create: (key, value) => [
-      { op: "set_name_label", value: join(n, key) },
-      { op: "set_name_label_value", value: join(n, key, value) },
+      op("set_name_label", [n, key]),
+      op("set_name_label_value", [n, key, value]),
     ],
-    remove: (key) => ({ op: "delete_name_label", value: join(n, key) }),
-    update: (key, was, now) => (was === now ? [] : [{ op: "set_name_label_value", value: join(n, key, now) }]),
+    remove: (key) => op("delete_name_label", [n, key]),
+    update: (key, was, now) => (was === now ? [] : [op("set_name_label_value", [n, key, now])]),
     removeAll: { op: "delete_name_labels", value: n },
   });
 
   entries(ops, before.ports, after.ports, {
     create: (key, p) => {
       const out: BatchOperation[] = [
-        { op: "set_name_port", value: join(n, key) },
-        { op: "set_name_port_source", value: join(n, key, p.source) },
-        { op: "set_name_port_destination", value: join(n, key, p.destination) },
+        op("set_name_port", [n, key]),
+        op("set_name_port_source", [n, key, p.source]),
+        op("set_name_port_destination", [n, key, p.destination]),
       ];
-      if (p.protocol) out.push({ op: "set_name_port_protocol", value: join(n, key, p.protocol) });
-      for (const address of p.listen) out.push({ op: "set_name_port_listen_address", value: join(n, key, address) });
+      if (p.protocol) out.push(op("set_name_port_protocol", [n, key, p.protocol]));
+      for (const address of p.listen) out.push(op("set_name_port_listen_address", [n, key, address]));
       return out;
     },
-    remove: (key) => ({ op: "delete_name_port", value: join(n, key) }),
+    remove: (key) => op("delete_name_port", [n, key]),
     update: (key, was, now) => {
       const out: BatchOperation[] = [];
-      required(out, "set_name_port_source", [n, key], was.source, now.source);
-      required(out, "set_name_port_destination", [n, key], was.destination, now.destination);
-      leaf(out, "set_name_port_protocol", "delete_name_port_protocol", [n, key], was.protocol, now.protocol);
+      requiredLeaf(out, "set_name_port_source", was.source, now.source, [n, key]);
+      requiredLeaf(out, "set_name_port_destination", was.destination, now.destination, [n, key]);
+      leaf(out, "set_name_port_protocol", "delete_name_port_protocol", was.protocol, now.protocol, [n, key]);
       multi(out, "set_name_port_listen_address", "delete_name_port_listen_address",
-        "delete_name_port_listen_addresses", [n, key], was.listen, now.listen);
+        was.listen, now.listen, { clearOp: "delete_name_port_listen_addresses", target: [n, key] });
       return out;
     },
   });
 
   entries(ops, before.sysctl, after.sysctl, {
     create: (key, value) => [
-      { op: "set_name_sysctl_parameter", value: join(n, key) },
-      { op: "set_name_sysctl_parameter_value", value: join(n, key, value) },
+      op("set_name_sysctl_parameter", [n, key]),
+      op("set_name_sysctl_parameter_value", [n, key, value]),
     ],
-    remove: (key) => ({ op: "delete_name_sysctl_parameter", value: join(n, key) }),
+    remove: (key) => op("delete_name_sysctl_parameter", [n, key]),
     update: (key, was, now) =>
-      was === now ? [] : [{ op: "set_name_sysctl_parameter_value", value: join(n, key, now) }],
+      was === now ? [] : [op("set_name_sysctl_parameter_value", [n, key, now])],
     removeAll: { op: "delete_name_sysctl", value: n },
   });
 
   if (features.tmpfs) {
     entries(ops, before.tmpfs, after.tmpfs, {
       create: (key, t) => [
-        { op: "set_name_tmpfs", value: join(n, key) },
-        { op: "set_name_tmpfs_destination", value: join(n, key, t.destination) },
-        { op: "set_name_tmpfs_size", value: join(n, key, t.size) },
+        op("set_name_tmpfs", [n, key]),
+        op("set_name_tmpfs_destination", [n, key, t.destination]),
+        op("set_name_tmpfs_size", [n, key, t.size]),
       ],
-      remove: (key) => ({ op: "delete_name_tmpfs", value: join(n, key) }),
+      remove: (key) => op("delete_name_tmpfs", [n, key]),
       update: (key, was, now) => {
         const out: BatchOperation[] = [];
-        required(out, "set_name_tmpfs_destination", [n, key], was.destination, now.destination);
-        required(out, "set_name_tmpfs_size", [n, key], was.size, now.size);
+        requiredLeaf(out, "set_name_tmpfs_destination", was.destination, now.destination, [n, key]);
+        requiredLeaf(out, "set_name_tmpfs_size", was.size, now.size, [n, key]);
         return out;
       },
     });
@@ -639,22 +535,21 @@ export function containerOps(
   entries(ops, before.volumes, after.volumes, {
     create: (key, v) => {
       const out: BatchOperation[] = [
-        { op: "set_name_volume", value: join(n, key) },
-        { op: "set_name_volume_source", value: join(n, key, v.source) },
-        { op: "set_name_volume_destination", value: join(n, key, v.destination) },
+        op("set_name_volume", [n, key]),
+        op("set_name_volume_source", [n, key, v.source]),
+        op("set_name_volume_destination", [n, key, v.destination]),
       ];
-      if (v.mode) out.push({ op: "set_name_volume_mode", value: join(n, key, v.mode) });
-      if (v.propagation) out.push({ op: "set_name_volume_propagation", value: join(n, key, v.propagation) });
+      if (v.mode) out.push(op("set_name_volume_mode", [n, key, v.mode]));
+      if (v.propagation) out.push(op("set_name_volume_propagation", [n, key, v.propagation]));
       return out;
     },
-    remove: (key) => ({ op: "delete_name_volume", value: join(n, key) }),
+    remove: (key) => op("delete_name_volume", [n, key]),
     update: (key, was, now) => {
       const out: BatchOperation[] = [];
-      required(out, "set_name_volume_source", [n, key], was.source, now.source);
-      required(out, "set_name_volume_destination", [n, key], was.destination, now.destination);
-      leaf(out, "set_name_volume_mode", "delete_name_volume_mode", [n, key], was.mode, now.mode);
-      leaf(out, "set_name_volume_propagation", "delete_name_volume_propagation", [n, key],
-        was.propagation, now.propagation);
+      requiredLeaf(out, "set_name_volume_source", was.source, now.source, [n, key]);
+      requiredLeaf(out, "set_name_volume_destination", was.destination, now.destination, [n, key]);
+      leaf(out, "set_name_volume_mode", "delete_name_volume_mode", was.mode, now.mode, [n, key]);
+      leaf(out, "set_name_volume_propagation", "delete_name_volume_propagation", was.propagation, now.propagation, [n, key]);
       return out;
     },
   });
@@ -673,21 +568,21 @@ function networkAttachmentOps(
   const was = before.network;
   const now = after.network;
   if (was && now && was.name === now.name) {
-    multi(ops, "set_name_network_address", "delete_name_network_address", "delete_name_network_addresses",
-      [n, now.name], was.addresses, now.addresses);
+    multi(ops, "set_name_network_address", "delete_name_network_address",
+      was.addresses, now.addresses, { clearOp: "delete_name_network_addresses", target: [n, now.name] });
     if (features.network_mac) {
-      leaf(ops, "set_name_network_mac", "delete_name_network_mac", [n, now.name], was.mac, now.mac);
+      leaf(ops, "set_name_network_mac", "delete_name_network_mac", was.mac, now.mac, [n, now.name]);
     }
     return;
   }
-  if (was) ops.push({ op: "delete_name_network", value: join(n, was.name) });
+  if (was) ops.push(op("delete_name_network", [n, was.name]));
   if (!now) return;
-  ops.push({ op: "set_name_network", value: join(n, now.name) });
+  ops.push(op("set_name_network", [n, now.name]));
   for (const address of now.addresses) {
-    ops.push({ op: "set_name_network_address", value: join(n, now.name, address) });
+    ops.push(op("set_name_network_address", [n, now.name, address]));
   }
   if (features.network_mac && now.mac) {
-    ops.push({ op: "set_name_network_mac", value: join(n, now.name, now.mac) });
+    ops.push(op("set_name_network_mac", [n, now.name, now.mac]));
   }
 }
 
@@ -702,7 +597,7 @@ function healthCheckOps(ops: BatchOperation[], n: string, before: NormalizedCont
   const empty: HealthFields = { command: "", interval: "", retry: "", timeout: "" };
   const base = was ?? empty;
   for (const field of ["command", "interval", "retry", "timeout"] as const) {
-    leaf(ops, `set_name_health_check_${field}`, `delete_name_health_check_${field}`, [n], base[field], now[field]);
+    leaf(ops, `set_name_health_check_${field}`, `delete_name_health_check_${field}`, base[field], now[field], n);
   }
 }
 
@@ -715,7 +610,7 @@ export type ContainerProblemKey =
   | "nameExists"
   | "imageRequired"
   | "imageInvalid"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "commandInvalid"
   | "entrypointInvalid"
   | "argumentsInvalid"
@@ -766,12 +661,15 @@ export type ContainerProblem = SaveProblem<ContainerProblemKey>;
 
 export interface ContainerProblemContext {
   features: ContainerFeatures;
+  ranges: ContainerRanges;
   /** Every configured container name (a create may not reuse one). */
   existingNames: string[];
   /** Configured networks (name-server needs the attached network's no-name-server). */
   networks: ContainerNetworkConfig[];
   /** Keyword values the MAC and health-check interval accept besides an address or a number. */
   values: Pick<ContainerValues, "network_mac_keywords" | "health_check_interval_keywords">;
+  /** The health-check interval was typed as seconds: only a number is valid, not a keyword or a blank. */
+  intervalInSeconds?: boolean;
   /** Verify rules that differ by version (capabilities). */
   rules: ContainerVerifyRules;
   /** Every configured container (the one being edited is skipped by name). */
@@ -779,11 +677,11 @@ export interface ContainerProblemContext {
 }
 
 /** Name check shared by the container modal and the app wizard. */
-export function containerNameProblem(name: string, existingNames: string[]): ContainerProblem | null {
+export function containerNameProblem(name: string, existingNames: string[]): SaveProblem<"nameRequired" | "nameInvalid" | "nameExists"> | null {
   const n = text(name);
-  if (!n) return problem("nameRequired");
-  if (!CONTAINER_NAME_RE.test(n)) return problem("nameInvalid");
-  if (existingNames.includes(n)) return problem("nameExists", { name: n });
+  if (!n) return saveIssue("nameRequired");
+  if (!CONTAINER_NAME_RE.test(n)) return saveIssue("nameInvalid");
+  if (existingNames.includes(n)) return saveIssue("nameExists", { name: n });
   return null;
 }
 
@@ -797,11 +695,11 @@ function rowProblem<R extends { name: string }>(
   for (const [index, row] of rows.entries()) {
     const name = text(row.name);
     if (!name) {
-      if (hasData(row)) return problem("rowNameRequired", { row: index + 1 }, section);
+      if (hasData(row)) return { ...saveIssue("rowNameRequired", { row: index + 1 }), section };
       continue;
     }
-    if (seen.has(name)) return problem("rowDuplicate", { name }, section);
-    if (name.includes(",")) return problem("rowNameComma", { name }, section);
+    if (seen.has(name)) return { ...saveIssue("rowDuplicate", { name }), section };
+    if (name.includes(",")) return { ...saveIssue("rowNameComma", { name }), section };
     seen.add(name);
   }
   return null;
@@ -813,7 +711,7 @@ export function containerProblem(
   draft: ContainerInstance,
   context: ContainerProblemContext,
 ): ContainerProblem | null {
-  const { features } = context;
+  const { features, ranges } = context;
   const macKeywords = context.values.network_mac_keywords || [];
   const intervalKeywords = context.values.health_check_interval_keywords || [];
   if (!original) {
@@ -822,27 +720,26 @@ export function containerProblem(
   }
   const c = normalizeContainer(draft);
 
-  if (!c.image) return problem("imageRequired");
-  if (c.image.length > IMAGE_MAX || !isAscii(c.image)) return problem("imageInvalid", { max: IMAGE_MAX });
-  if (c.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  if (c.command && !COMMAND_RE.test(c.command)) return problem("commandInvalid");
-  if (c.entrypoint && !COMMAND_RE.test(c.entrypoint)) return problem("entrypointInvalid");
-  if (c.arguments && !COMMAND_RE.test(c.arguments)) return problem("argumentsInvalid");
-  if (c.cpuQuota && !CPU_QUOTA_RE.test(c.cpuQuota)) return problem("cpuQuotaInvalid");
-  if (c.memory && !inRange(c.memory, MEMORY_RANGE)) return problem("memoryRange", { ...MEMORY_RANGE });
-  if (c.sharedMemory && !inRange(c.sharedMemory, SHARED_MEMORY_RANGE)) {
-    return problem("sharedMemoryRange", { ...SHARED_MEMORY_RANGE });
-  }
-  if (c.uid && !inRange(c.uid, ID_RANGE)) return problem("uidRange", { ...ID_RANGE });
-  if (c.gid && !inRange(c.gid, ID_RANGE)) return problem("gidRange", { ...ID_RANGE });
-  if (c.gid && !c.uid) return problem("gidNeedsUid");
-  if (c.hostName && !HOST_NAME_RE.test(c.hostName)) return problem("hostNameInvalid");
-  if (features.stop_timeout && c.stopTimeout && !inRange(c.stopTimeout, STOP_TIMEOUT_RANGE)) {
-    return problem("stopTimeoutRange", { ...STOP_TIMEOUT_RANGE });
-  }
+  if (!c.image) return saveIssue("imageRequired");
+  if (!isAsciiText(c.image, IMAGE_MAX)) return saveIssue("imageInvalid", { max: IMAGE_MAX });
+  const described = descriptionIssue(c.description);
+  if (described) return described;
+  if (c.command && !COMMAND_RE.test(c.command)) return saveIssue("commandInvalid");
+  if (c.entrypoint && !COMMAND_RE.test(c.entrypoint)) return saveIssue("entrypointInvalid");
+  if (c.arguments && !COMMAND_RE.test(c.arguments)) return saveIssue("argumentsInvalid");
+  if (c.cpuQuota && !CPU_QUOTA_RE.test(c.cpuQuota)) return saveIssue("cpuQuotaInvalid");
+  const outside = rangeIssue("memoryRange", c.memory, ranges.memory)
+    ?? rangeIssue("sharedMemoryRange", c.sharedMemory, ranges.shared_memory)
+    ?? rangeIssue("uidRange", c.uid, ranges.uid)
+    ?? rangeIssue("gidRange", c.gid, ranges.gid);
+  if (outside) return outside;
+  if (c.gid && !c.uid) return saveIssue("gidNeedsUid");
+  if (c.hostName && !isHostName(c.hostName)) return saveIssue("hostNameInvalid");
+  const stopTimeout = features.stop_timeout ? rangeIssue("stopTimeoutRange", c.stopTimeout, ranges.stop_timeout) : null;
+  if (stopTimeout) return stopTimeout;
 
-  if (!c.network && !c.allowHostNetworks) return problem("networkRequired");
-  if (c.network && c.allowHostNetworks) return problem("networkAndHost");
+  if (!c.network && !c.allowHostNetworks) return saveIssue("networkRequired");
+  if (c.network && c.allowHostNetworks) return saveIssue("networkAndHost");
   if (c.network) {
     const attached = c.network.name;
     const net = context.networks.find((item) => item.name === attached);
@@ -851,99 +748,102 @@ export function containerProblem(
     const families = new Set<number>();
     for (const address of c.network.addresses) {
       const ip = parseIp(address);
-      if (!ip) return problem("networkAddressInvalid", { address });
-      if (families.has(ip.family)) return problem("networkAddressFamily");
+      if (!ip) return saveIssue("networkAddressInvalid", { address });
+      if (families.has(ip.family)) return saveIssue("networkAddressFamily");
       families.add(ip.family);
       const issue = net ? attachmentAddressIssue(address, ip, net) : null;
-      if (issue) return problem(issue.key, issue.values);
+      if (issue) return issue;
       if (context.rules.unique_attachment_addresses) {
-        const user = others.find((other) => other.networks.some((a) => list(a.addresses).includes(address)));
-        if (user) return problem("networkAddressInUse", { address, name: user.name });
+        const user = others.find((other) => other.networks.some((a) => textList(a.addresses).includes(address)));
+        if (user) return saveIssue("networkAddressInUse", { address, name: user.name });
       }
     }
     const mac = c.network.mac;
     if (features.network_mac && mac && !macKeywords.includes(mac)) {
-      if (!MAC_RE.test(mac)) return problem("macInvalid");
+      if (!isMacAddress(mac)) return saveIssue("macInvalid");
       if (context.rules.unique_attachment_addresses) {
         const user = others.find((other) => other.networks.some((a) => text(a.mac) === mac));
-        if (user) return problem("macInUse", { mac, name: user.name });
+        if (user) return saveIssue("macInUse", { mac, name: user.name });
       }
     }
   }
   for (const address of c.nameServers) {
-    if (!parseIp(address)) return problem("nameServerInvalid", { address });
+    if (!parseIp(address)) return saveIssue("nameServerInvalid", { address });
   }
   if (context.rules.name_server_needs_no_name_server && c.nameServers.length > 0 && c.network) {
     const attached = c.network.name;
     const net = context.networks.find((item) => item.name === attached);
-    if (net && !net.no_name_server) return problem("nameServerNeedsNoNameServer", { network: attached });
+    if (net && !net.no_name_server) return saveIssue("nameServerNeedsNoNameServer", { network: attached });
   }
 
+  const { health_check_interval: interval, health_check_retry: retry, health_check_timeout: timeout } = ranges;
+  if (features.health_check && interval && context.intervalInSeconds && !c.health?.interval) {
+    return saveIssue("healthIntervalRange", { ...interval });
+  }
   if (features.health_check && c.health) {
     const h = c.health;
-    if (h.interval && !intervalKeywords.includes(h.interval) && !inRange(h.interval, HEALTH_INTERVAL_RANGE)) {
-      return problem("healthIntervalRange", { ...HEALTH_INTERVAL_RANGE });
-    }
-    if (h.retry && !inRange(h.retry, HEALTH_RETRY_RANGE)) return problem("healthRetryRange", { ...HEALTH_RETRY_RANGE });
-    if (h.timeout && !inRange(h.timeout, HEALTH_TIMEOUT_RANGE)) {
-      return problem("healthTimeoutRange", { ...HEALTH_TIMEOUT_RANGE });
-    }
+    const keyword = !context.intervalInSeconds && intervalKeywords.includes(h.interval);
+    const outside = (keyword ? null : rangeIssue("healthIntervalRange", h.interval, interval))
+      ?? rangeIssue("healthRetryRange", h.retry, retry)
+      ?? rangeIssue("healthTimeoutRange", h.timeout, timeout);
+    if (outside) return outside;
   }
 
   return (
     rowProblem("devices", draft.devices, (d) => !!(text(d.source) || text(d.destination))) ??
-    rowProblem("environments", draft.environments, (e) => raw(e.value) !== "") ??
-    rowProblem("labels", draft.labels, (l) => raw(l.value) !== "") ??
+    rowProblem("environments", draft.environments, (e) => rawText(e.value) !== "") ??
+    rowProblem("labels", draft.labels, (l) => rawText(l.value) !== "") ??
     rowProblem("ports", draft.ports, (p) =>
-      !!(text(p.source) || text(p.destination) || text(p.protocol) || list(p.listen_addresses).length)) ??
-    rowProblem("sysctl", draft.sysctl_params, (s) => raw(s.value) !== "") ??
+      !!(text(p.source) || text(p.destination) || text(p.protocol) || textList(p.listen_addresses).length)) ??
+    rowProblem("sysctl", draft.sysctl_params, (s) => rawText(s.value) !== "") ??
     (features.tmpfs
       ? rowProblem("tmpfs", draft.tmpfs_mounts, (t) => !!(text(t.destination) || text(t.size)))
       : null) ??
     rowProblem("volumes", draft.volumes, (v) =>
       !!(text(v.source) || text(v.destination) || text(v.mode) || text(v.propagation))) ??
-    entryProblem(c, features)
+    entryProblem(c, features, ranges)
   );
 }
 
-function entryProblem(c: NormalizedContainer, features: ContainerFeatures): ContainerProblem | null {
+function entryProblem(c: NormalizedContainer, features: ContainerFeatures, ranges: ContainerRanges): ContainerProblem | null {
   for (const [name, d] of c.devices) {
-    if (!d.source) return problem("deviceSourceRequired", { name });
-    if (!d.destination) return problem("deviceDestinationRequired", { name });
+    if (!d.source) return saveIssue("deviceSourceRequired", { name });
+    if (!d.destination) return saveIssue("deviceDestinationRequired", { name });
   }
   for (const name of c.environments.keys()) {
-    if (!ENVIRONMENT_NAME_RE.test(name)) return problem("environmentNameInvalid", { name });
+    if (!isPlainName(name)) return saveIssue("environmentNameInvalid", { name });
   }
   for (const [name, value] of c.labels) {
-    if (!LABEL_NAME_RE.test(name)) return problem("labelNameInvalid", { name });
-    if (!value) return problem("labelValueRequired", { name });
-    if (value.length > LABEL_VALUE_MAX || !isAscii(value)) {
-      return problem("labelValueInvalid", { name, max: LABEL_VALUE_MAX });
+    if (!LABEL_NAME_RE.test(name)) return saveIssue("labelNameInvalid", { name });
+    if (!value) return saveIssue("labelValueRequired", { name });
+    if (!isAsciiText(value, LABEL_VALUE_MAX)) {
+      return saveIssue("labelValueInvalid", { name, max: LABEL_VALUE_MAX });
     }
   }
   for (const [name, p] of c.ports) {
-    if (!p.source) return problem("portSourceRequired", { name });
-    if (!isPortRange(p.source)) return problem("portSourceInvalid", { name, ...PORT_RANGE });
-    if (!p.destination) return problem("portDestinationRequired", { name });
-    if (!isPortRange(p.destination)) return problem("portDestinationInvalid", { name, ...PORT_RANGE });
+    if (!p.source) return saveIssue("portSourceRequired", { name });
+    if (!isPortRangeValue(p.source)) return saveIssue("portSourceInvalid", { name, ...PORT_RANGE });
+    if (!p.destination) return saveIssue("portDestinationRequired", { name });
+    if (!isPortRangeValue(p.destination)) return saveIssue("portDestinationInvalid", { name, ...PORT_RANGE });
     for (const address of p.listen) {
-      if (!parseListenIp(address)) return problem("listenAddressInvalid", { name, address });
+      if (!isIPAddressOrLinkLocal(address)) return saveIssue("listenAddressInvalid", { name, address });
     }
   }
   if (c.allowHostNetworks) {
     for (const name of c.sysctl.keys()) {
-      if (name.startsWith("net.")) return problem("sysctlHostNetworks", { name });
+      if (name.startsWith("net.")) return saveIssue("sysctlHostNetworks", { name });
     }
   }
   if (features.tmpfs) {
     for (const [name, t] of c.tmpfs) {
-      if (!t.destination) return problem("tmpfsDestinationRequired", { name });
-      if (!inRange(t.size, TMPFS_SIZE_RANGE)) return problem("tmpfsSizeRange", { name, ...TMPFS_SIZE_RANGE });
+      if (!t.destination) return saveIssue("tmpfsDestinationRequired", { name });
+      const size = ranges.tmpfs_size;
+      if (size && (!t.size || !inRange(t.size, size))) return saveIssue("tmpfsSizeRange", { name, ...size });
     }
   }
   for (const [name, v] of c.volumes) {
-    if (!v.source) return problem("volumeSourceRequired", { name });
-    if (!v.destination) return problem("volumeDestinationRequired", { name });
+    if (!v.source) return saveIssue("volumeSourceRequired", { name });
+    if (!v.destination) return saveIssue("volumeDestinationRequired", { name });
   }
   return null;
 }
@@ -968,14 +868,31 @@ function normalizeNetwork(net: ContainerNetworkConfig | null): NormalizedNetwork
   const type = text(net?.network_type);
   return {
     description: text(net?.description),
-    prefixes: list(net?.prefixes),
-    gateways: list(net?.gateways),
-    mtu: text(net?.mtu),
+    prefixes: textList(net?.prefixes),
+    gateways: textList(net?.gateways),
+    mtu: wholeText(net?.mtu),
     vrf: text(net?.vrf),
     noNameServer: net?.no_name_server ?? false,
     type,
     macvlanMode: type === "macvlan" ? text(net?.macvlan_mode) : "",
     macvlanParent: type === "macvlan" ? text(net?.macvlan_parent) : "",
+  };
+}
+
+/** The add-box text of the network editor's prefix and gateway lists. */
+export interface NetworkDrafts {
+  prefixes: string;
+  gateways: string;
+}
+
+export const NO_NETWORK_DRAFTS: NetworkDrafts = { prefixes: "", gateways: "" };
+
+/** The network with each add-box text merged into its list. */
+export function networkWithDrafts(draft: ContainerNetworkConfig, drafts: NetworkDrafts): ContainerNetworkConfig {
+  return {
+    ...draft,
+    prefixes: withDraftValue(draft.prefixes, drafts.prefixes),
+    gateways: withDraftValue(draft.gateways, drafts.gateways),
   };
 }
 
@@ -991,17 +908,16 @@ export function networkOps(
   const ops: BatchOperation[] = [];
   if (!original) ops.push({ op: "set_network", value: n });
 
-  leaf(ops, "set_network_description", "delete_network_description", [n], before.description, after.description);
+  leaf(ops, "set_network_description", "delete_network_description", before.description, after.description, n);
   // A network keeps at least one prefix (save check), so the bulk delete is never needed.
-  multi(ops, "set_network_prefix", "delete_network_prefix", null, [n], before.prefixes, after.prefixes);
+  multi(ops, "set_network_prefix", "delete_network_prefix", before.prefixes, after.prefixes, { target: n });
   if (features.network_gateway) {
-    multi(ops, "set_network_gateway", "delete_network_gateway", "delete_network_gateways", [n],
-      before.gateways, after.gateways);
+    multi(ops, "set_network_gateway", "delete_network_gateway",
+      before.gateways, after.gateways, { clearOp: "delete_network_gateways", target: n });
   }
-  if (features.network_mtu) leaf(ops, "set_network_mtu", "delete_network_mtu", [n], before.mtu, after.mtu);
-  leaf(ops, "set_network_vrf", "delete_network_vrf", [n], before.vrf, after.vrf);
-  flag(ops, "set_network_no_name_server", "delete_network_no_name_server", [n],
-    before.noNameServer, after.noNameServer);
+  if (features.network_mtu) leaf(ops, "set_network_mtu", "delete_network_mtu", before.mtu, after.mtu, n);
+  leaf(ops, "set_network_vrf", "delete_network_vrf", before.vrf, after.vrf, n);
+  flag(ops, "set_network_no_name_server", "delete_network_no_name_server", before.noNameServer, after.noNameServer, n);
 
   if (features.network_type) {
     if (before.type !== after.type) {
@@ -1009,12 +925,12 @@ export function networkOps(
       if (after.type === "bridge") ops.push({ op: "set_network_type_bridge", value: n });
       if (after.type === "macvlan") {
         ops.push({ op: "set_network_type_macvlan", value: n });
-        required(ops, "set_network_type_macvlan_mode", [n], "", after.macvlanMode);
-        required(ops, "set_network_type_macvlan_parent", [n], "", after.macvlanParent);
+        requiredLeaf(ops, "set_network_type_macvlan_mode", "", after.macvlanMode, n);
+        requiredLeaf(ops, "set_network_type_macvlan_parent", "", after.macvlanParent, n);
       }
     } else if (after.type === "macvlan") {
-      required(ops, "set_network_type_macvlan_mode", [n], before.macvlanMode, after.macvlanMode);
-      required(ops, "set_network_type_macvlan_parent", [n], before.macvlanParent, after.macvlanParent);
+      requiredLeaf(ops, "set_network_type_macvlan_mode", before.macvlanMode, after.macvlanMode, n);
+      requiredLeaf(ops, "set_network_type_macvlan_parent", before.macvlanParent, after.macvlanParent, n);
     }
   }
   return ops;
@@ -1026,7 +942,7 @@ export type NetworkProblemKey =
   | "nameRequired"
   | "nameInvalid"
   | "nameExists"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "prefixRequired"
   | "prefixInvalid"
   | "prefixFamily"
@@ -1045,6 +961,7 @@ export type NetworkProblem = SaveProblem<NetworkProblemKey>;
 
 export interface NetworkProblemContext {
   features: ContainerFeatures;
+  ranges: ContainerRanges;
   existingNames: string[];
   /** Verify rules that differ by version (capabilities). */
   rules: Pick<ContainerVerifyRules, "name_server_needs_no_name_server">;
@@ -1053,11 +970,11 @@ export interface NetworkProblemContext {
 }
 
 /** Name check shared by the network modal and the app wizard. */
-export function networkNameProblem(name: string, existingNames: string[]): NetworkProblem | null {
+export function networkNameProblem(name: string, existingNames: string[]): SaveProblem<"nameRequired" | "nameInvalid" | "nameExists"> | null {
   const n = text(name);
-  if (!n) return problem("nameRequired");
-  if (!NETWORK_NAME_RE.test(n)) return problem("nameInvalid");
-  if (existingNames.includes(n)) return problem("nameExists", { name: n });
+  if (!n) return saveIssue("nameRequired");
+  if (!NETWORK_NAME_RE.test(n)) return saveIssue("nameInvalid");
+  if (existingNames.includes(n)) return saveIssue("nameExists", { name: n });
   return null;
 }
 
@@ -1072,50 +989,50 @@ export function networkProblem(
     if (nameIssue) return nameIssue;
   }
   const net = normalizeNetwork(draft);
-  if (net.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  if (net.prefixes.length === 0) return problem("prefixRequired");
+  const described = descriptionIssue(net.description);
+  if (described) return described;
+  if (net.prefixes.length === 0) return saveIssue("prefixRequired");
   const prefixes = new Map<number, IpPrefix>();
   for (const value of net.prefixes) {
     const prefix = parsePrefix(value);
-    if (!prefix) return problem("prefixInvalid", { prefix: value });
-    if (prefixes.has(prefix.family)) return problem("prefixFamily");
+    if (!prefix) return saveIssue("prefixInvalid", { prefix: value });
+    if (prefixes.has(prefix.family)) return saveIssue("prefixFamily");
     prefixes.set(prefix.family, prefix);
   }
   if (features.network_gateway) {
     const families = new Set<number>();
     for (const gateway of net.gateways) {
       const ip = parseIp(gateway);
-      if (!ip) return problem("gatewayInvalid", { gateway });
-      if (families.has(ip.family)) return problem("gatewayFamily");
+      if (!ip) return saveIssue("gatewayInvalid", { gateway });
+      if (families.has(ip.family)) return saveIssue("gatewayFamily");
       families.add(ip.family);
       const prefix = prefixes.get(ip.family);
-      if (!prefix || !prefixContains(prefix, ip)) return problem("gatewayNotInPrefix", { gateway });
+      if (!prefix || !prefixContains(prefix, ip)) return saveIssue("gatewayNotInPrefix", { gateway });
     }
   }
-  if (features.network_mtu && net.mtu && !inRange(net.mtu, NETWORK_MTU_RANGE)) {
-    return problem("mtuRange", { ...NETWORK_MTU_RANGE });
-  }
+  const mtu = features.network_mtu ? rangeIssue("mtuRange", net.mtu, context.ranges.network_mtu) : null;
+  if (mtu) return mtu;
   if (features.network_type && net.type === "macvlan") {
-    if (!net.macvlanMode) return problem("macvlanModeRequired");
-    if (!net.macvlanParent) return problem("macvlanParentRequired");
-    if (!MACVLAN_PARENT_RE.test(net.macvlanParent)) return problem("macvlanParentInvalid");
-    if (net.vrf) return problem("macvlanVrf");
+    if (!net.macvlanMode) return saveIssue("macvlanModeRequired");
+    if (!net.macvlanParent) return saveIssue("macvlanParentRequired");
+    if (!MACVLAN_PARENT_RE.test(net.macvlanParent)) return saveIssue("macvlanParentInvalid");
+    if (net.vrf) return saveIssue("macvlanVrf");
   }
   if (original) {
     const name = text(original.name);
     const attached = context.containers.filter((c) => c.networks.some((a) => text(a.name) === name));
     if (context.rules.name_server_needs_no_name_server && original.no_name_server && !net.noNameServer) {
-      const user = attached.find((c) => list(c.name_servers).length > 0);
-      if (user) return problem("noNameServerInUse", { name: user.name });
+      const user = attached.find((c) => textList(c.name_servers).length > 0);
+      if (user) return saveIssue("noNameServerInUse", { name: user.name });
     }
     // The verify re-checks every attached address against the new prefixes.
     const edited = { ...draft, name, prefixes: net.prefixes };
     for (const c of attached) {
       for (const a of c.networks.filter((item) => text(item.name) === name)) {
-        for (const address of list(a.addresses)) {
+        for (const address of textList(a.addresses)) {
           const ip = parseIp(address);
           if (ip && attachmentAddressIssue(address, ip, edited)) {
-            return problem("prefixInUse", { name: c.name, address });
+            return saveIssue("prefixInUse", { name: c.name, address });
           }
         }
       }
@@ -1138,7 +1055,7 @@ interface NormalizedRegistry {
 
 function normalizeRegistry(reg: ContainerRegistry | null): NormalizedRegistry {
   const username = text(reg?.authentication?.username);
-  const password = raw(reg?.authentication?.password);
+  const password = secretText(reg?.authentication?.password);
   const mirror = reg?.mirror;
   return {
     disabled: reg?.disabled ?? false,
@@ -1149,7 +1066,7 @@ function normalizeRegistry(reg: ContainerRegistry | null): NormalizedRegistry {
           address: text(mirror.address),
           hostName: text(mirror.host_name),
           path: text(mirror.path),
-          port: text(mirror.port),
+          port: wholeText(mirror.port),
         }
       : null,
   };
@@ -1167,9 +1084,9 @@ export function registryOps(
   const ops: BatchOperation[] = [];
   if (!original) ops.push({ op: "set_registry", value: n });
 
-  flag(ops, "set_registry_disable", "delete_registry_disable", [n], before.disabled, after.disabled);
+  flag(ops, "set_registry_disable", "delete_registry_disable", before.disabled, after.disabled, n);
   if (features.registry_insecure) {
-    flag(ops, "set_registry_insecure", "delete_registry_insecure", [n], before.insecure, after.insecure);
+    flag(ops, "set_registry_insecure", "delete_registry_insecure", before.insecure, after.insecure, n);
   }
 
   // username and password are required together: both are set, and clearing
@@ -1178,11 +1095,8 @@ export function registryOps(
   if (!after.auth) {
     if (storedAuth) ops.push({ op: "delete_registry_auth", value: n });
   } else {
-    required(ops, "set_registry_auth_username", [n], before.auth?.username ?? "", after.auth.username);
-    const password = after.auth.password;
-    if (password && password !== MASKED_SECRET) {
-      ops.push({ op: "set_registry_auth_password", value: join(n, password) });
-    }
+    requiredLeaf(ops, "set_registry_auth_username", before.auth?.username, after.auth.username, n);
+    requiredSecretLeaf(ops, "set_registry_auth_password", after.auth.password, n);
   }
 
   if (features.registry_mirror) {
@@ -1193,13 +1107,12 @@ export function registryOps(
     } else {
       const base = was ?? { address: "", hostName: "", path: "", port: "" };
       const children: BatchOperation[] = [];
-      leaf(children, "set_registry_mirror_address", "delete_registry_mirror_address", [n], base.address, now.address);
-      leaf(children, "set_registry_mirror_host_name", "delete_registry_mirror_host_name", [n],
-        base.hostName, now.hostName);
-      leaf(children, "set_registry_mirror_path", "delete_registry_mirror_path", [n], base.path, now.path);
-      leaf(children, "set_registry_mirror_port", "delete_registry_mirror_port", [n], base.port, now.port);
+      leaf(children, "set_registry_mirror_address", "delete_registry_mirror_address", base.address, now.address, n);
+      leaf(children, "set_registry_mirror_host_name", "delete_registry_mirror_host_name", base.hostName, now.hostName, n);
+      leaf(children, "set_registry_mirror_path", "delete_registry_mirror_path", base.path, now.path, n);
+      leaf(children, "set_registry_mirror_port", "delete_registry_mirror_port", base.port, now.port, n);
       // A bare mirror node commits; send it only when no child set creates it.
-      if (!was && !children.some((op) => op.op.startsWith("set_"))) ops.push({ op: "set_registry_mirror", value: n });
+      if (!was && !children.some((child) => child.op.startsWith("set_"))) ops.push({ op: "set_registry_mirror", value: n });
       ops.push(...children);
     }
   }
@@ -1215,7 +1128,7 @@ export type RegistryProblemKey =
   | "authBoth"
   | "usernameInvalid"
   | "passwordInvalid"
-  | "passwordMask"
+  | SecretMaskProblem
   | "mirrorExclusive"
   | "mirrorAddressInvalid"
   | "mirrorHostNameInvalid"
@@ -1226,6 +1139,7 @@ export type RegistryProblem = SaveProblem<RegistryProblemKey>;
 
 export interface RegistryProblemContext {
   features: ContainerFeatures;
+  ranges: ContainerRanges;
   values: ContainerValues;
   existingNames: string[];
 }
@@ -1237,31 +1151,33 @@ export function registryProblem(
 ): RegistryProblem | null {
   if (!original) {
     const name = text(draft.name);
-    if (!name) return problem("nameRequired");
-    if (!REGISTRY_NAME_RE.test(name)) return problem("nameInvalid");
-    if (context.existingNames.includes(name)) return problem("nameExists", { name });
+    if (!name) return saveIssue("nameRequired");
+    if (!REGISTRY_NAME_RE.test(name)) return saveIssue("nameInvalid");
+    if (context.existingNames.includes(name)) return saveIssue("nameExists", { name });
   }
   const reg = normalizeRegistry(draft);
   if (reg.auth) {
     const { username, password } = reg.auth;
-    const storedPassword = !!original?.authentication?.password;
-    if (password === MASKED_SECRET && !storedPassword) return problem("passwordMask");
-    if (!username || !password) return problem("authBoth");
-    if (username.length > REGISTRY_USERNAME_MAX || !isAscii(username)) {
-      return problem("usernameInvalid", { max: REGISTRY_USERNAME_MAX });
+    const mask = secretMaskProblem(original?.authentication?.password, password);
+    if (mask) return saveIssue(mask);
+    if (!username || !password) return saveIssue("authBoth");
+    if (!isAsciiText(username, REGISTRY_USERNAME_MAX)) {
+      return saveIssue("usernameInvalid", { max: REGISTRY_USERNAME_MAX });
     }
     const max = context.values.registry_password_max_length;
-    if (password !== MASKED_SECRET && (password.length > max || !isAscii(password))) {
-      return problem("passwordInvalid", { max });
+    if (!isSecretMask(password) && !isAsciiText(password, max)) {
+      return saveIssue("passwordInvalid", { max });
     }
   }
   if (context.features.registry_mirror && reg.mirror) {
     const m = reg.mirror;
-    if (m.address && m.hostName) return problem("mirrorExclusive");
-    if (m.address && !parseListenIp(m.address)) return problem("mirrorAddressInvalid");
-    if (m.hostName && !MIRROR_HOST_NAME_RE.test(m.hostName)) return problem("mirrorHostNameInvalid");
-    if (m.path && !m.path.startsWith("/")) return problem("mirrorPathInvalid");
-    if (m.port && !inRange(m.port, MIRROR_PORT_RANGE)) return problem("mirrorPortRange", { ...MIRROR_PORT_RANGE });
+    if (m.address && m.hostName) return saveIssue("mirrorExclusive");
+    if (m.address && !isIPAddressOrLinkLocal(m.address)) return saveIssue("mirrorAddressInvalid");
+    if (m.hostName && !isFqdn(m.hostName)) return saveIssue("mirrorHostNameInvalid");
+    if (m.path && !m.path.startsWith("/")) return saveIssue("mirrorPathInvalid");
+    const port = context.ranges.registry_mirror_port;
+    const mirrorPort = rangeIssue("mirrorPortRange", m.port, port);
+    if (mirrorPort) return mirrorPort;
   }
   return null;
 }

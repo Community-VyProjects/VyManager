@@ -1,8 +1,7 @@
 """Read-model for NDP proxy config.
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
-the tree. Version keys come from the mapper (MergedMapper), not from
-hardcoded 1.4/1.5 branches here.
+the tree. The tree is the same on VyOS 1.4 and 1.5.
 """
 
 from typing import Any, Dict, List
@@ -53,19 +52,24 @@ def parse_interfaces(interfaces_raw) -> List[Dict[str, Any]]:
 
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalise full VyOS config into the GET /vyos/ndp-proxy/config payload."""
-    ndp_config = full_config.get("service", {}).get("ndp-proxy", {})
+    """Normalise full VyOS config into the GET /vyos/ndp-proxy/config payload.
 
-    if not ndp_config:
-        return {
-            "route_refresh": None,
-            "interfaces": [],
-        }
+    ``configured`` is key membership of ``service ndp-proxy``: deleting the
+    last interface leaves the bare node on the device, and only the service
+    delete removes it.
+    """
+    service = full_config.get("service", {})
+    if not isinstance(service, dict) or "ndp-proxy" not in service:
+        return {"configured": False, "route_refresh": None, "interfaces": []}
+    ndp_config = service["ndp-proxy"]
+    if not isinstance(ndp_config, dict):
+        ndp_config = {}
 
     route_refresh_raw = ndp_config.get("route-refresh")
     route_refresh = int(route_refresh_raw) if route_refresh_raw is not None else None
 
     return {
+        "configured": True,
         "route_refresh": route_refresh,
         "interfaces": parse_interfaces(ndp_config.get("interface", {})),
     }

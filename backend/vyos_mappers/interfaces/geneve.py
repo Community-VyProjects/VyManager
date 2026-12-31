@@ -2,42 +2,92 @@
 GENEVE Interface Command Mapper
 
 Handles GENEVE (Generic Network Virtualization Encapsulation) interface commands.
-Provides both command path generation (for writes) and config parsing (for reads).
+Command paths live here; the config walk is ``geneve_config_parse``.
 """
 
-from typing import FrozenSet, List, Dict, Any
-from ..base import BaseFeatureMapper
+from typing import Any, Dict, List, Tuple
+
+from vyos_builders.value_checks import interface_name
+
+from ..base import VersionedNodeMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
+
+# The lab tag regex for `interfaces geneve <name>` (same on 1.4 and 1.5).
+GENEVE_NAME_PATTERN = r"gnv[0-9]+"
+
+# Numeric bounds from the lab validators (same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 1200, "max": 16000},
+    "vni": {"min": 0, "max": 16777214},
+    "port": {"min": 1, "max": 65535},
+    "parameters_ip_tos": {"min": 0, "max": 99},
+    "parameters_ip_ttl": {"min": 0, "max": 255},
+    "adjust_mss": ADJUST_MSS_RANGE,
+    "arp_cache_timeout": {"min": 1, "max": 86400},
+    "base_reachable_time": {"min": 1, "max": 86400},
+    "dup_addr_detect_transmits": DAD_TRANSMITS_RANGE,
+}
 
 
-class GeneveInterfaceMapper(BaseFeatureMapper):
+class GeneveInterfaceMapper(VersionedNodeMapper):
     """GENEVE interface mapper with all geneve interface operations."""
+
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "ipv6_address_interface_identifier": (
+            "get_ipv6_address_interface_identifier",
+            "get_ipv6_address_interface_identifier_path",
+        ),
+    }
+    _NODE_LABEL = "geneve {node}"
 
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_type = "geneve"
-
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
-        """1.5-only geneve leaves this device has.
-
-        IPv6 address interface-identifier lives on the 1.5 subclass as a
-        path method. Capabilities and builders read this set instead of the
-        version string.
-        """
-        nodes = []
-        if callable(getattr(self, "get_ipv6_address_interface_identifier", None)):
-            nodes.append("ipv6_address_interface_identifier")
-        return frozenset(nodes)
-
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
-            raise ValueError(f"geneve {node} is not supported on this device")
 
     # ========================================================================
     # Internal helpers
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
+
+    # ========================================================================
+    # Value lists (lab ``allowed:`` / ``val_help`` values, same on 1.4 and 1.5)
+    # ========================================================================
+
+    def source_validation_values(self) -> List[str]:
+        return ["strict", "loose", "disable"]
+
+    def parameters_ip_df_values(self) -> List[str]:
+        return ["set", "unset", "inherit"]
+
+    def ipv6_accept_dad_values(self) -> List[str]:
+        return ["0", "1", "2"]
+
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults (same on 1.4 and 1.5)."""
+        return {"port": "6081"}
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
+
+    # ========================================================================
+    # Config Parsing (for READ operations)
+    # ========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .geneve_config_parse import parse_config as parse_geneve_config
+
+        return parse_geneve_config(self, full_config)
 
     # ========================================================================
     # Command Path Methods (for WRITE operations)
@@ -54,9 +104,6 @@ class GeneveInterfaceMapper(BaseFeatureMapper):
 
     def get_address(self, interface: str, address: str) -> List[str]:
         return self._base(interface) + ["address", address]
-
-    def get_address_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["address"]
 
     def get_mtu(self, interface: str, mtu: str) -> List[str]:
         return self._base(interface) + ["mtu", mtu]
@@ -217,138 +264,24 @@ class GeneveInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["ipv6", "address", "no-default-link-local"]
 
     # --- Mirror ---
+    def get_mirror_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror"]
+
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", destination]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", destination)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]
 
     def get_mirror_egress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", destination]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", destination)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
 
     # --- Redirect ---
     def get_redirect(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["redirect", destination]
+        return self._base(interface) + ["redirect", interface_name("redirect", destination)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]
-
-    # ========================================================================
-    # Config Parsing Methods (for READ operations)
-    # ========================================================================
-
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single geneve interface configuration from VyOS."""
-        addresses = []
-        if "address" in config:
-            addr = config["address"]
-            if isinstance(addr, list):
-                addresses = addr
-            elif isinstance(addr, str):
-                addresses = [addr]
-
-        ip_config = config.get("ip", {}) or {}
-        ipv6_config = config.get("ipv6", {}) or {}
-        ipv6_addr_config = ipv6_config.get("address", {}) or {}
-        mirror_config = config.get("mirror", {}) or {}
-        params_config = config.get("parameters", {}) or {}
-        params_ip = params_config.get("ip", {}) or {}
-        params_ipv6 = params_config.get("ipv6", {}) or {}
-
-        # IPv6 EUI-64 prefixes
-        eui64 = ipv6_addr_config.get("eui64")
-        if isinstance(eui64, str):
-            eui64 = [eui64]
-        elif not isinstance(eui64, list):
-            eui64 = []
-
-        result = {
-            "name": name,
-            "type": self.interface_type,
-            "addresses": addresses,
-            "description": config.get("description"),
-            "vrf": config.get("vrf"),
-            "mtu": config.get("mtu"),
-            "mac": config.get("mac"),
-            "disable": "disable" in config or None,
-            # GENEVE-specific
-            "remote": config.get("remote"),
-            "vni": config.get("vni"),
-            "port": config.get("port"),
-            # Parameters: IP
-            "parameters_ip_df": params_ip.get("df"),
-            "parameters_ip_tos": params_ip.get("tos"),
-            "parameters_ip_ttl": params_ip.get("ttl"),
-            "parameters_ip_innerproto": "innerproto" in params_ip or None,
-            # Parameters: IPv6
-            "parameters_ipv6_flowlabel": params_ipv6.get("flowlabel"),
-            # IP settings
-            "ip_adjust_mss": ip_config.get("adjust-mss"),
-            "ip_arp_cache_timeout": ip_config.get("arp-cache-timeout"),
-            "ip_disable_arp_filter": "disable-arp-filter" in ip_config or None,
-            "ip_disable_forwarding": "disable-forwarding" in ip_config or None,
-            "ip_enable_arp_accept": "enable-arp-accept" in ip_config or None,
-            "ip_enable_arp_announce": "enable-arp-announce" in ip_config or None,
-            "ip_enable_arp_ignore": "enable-arp-ignore" in ip_config or None,
-            "ip_enable_directed_broadcast": "enable-directed-broadcast" in ip_config or None,
-            "ip_enable_proxy_arp": "enable-proxy-arp" in ip_config or None,
-            "ip_proxy_arp_pvlan": "proxy-arp-pvlan" in ip_config or None,
-            "ip_source_validation": ip_config.get("source-validation"),
-            # IPv6 settings
-            "ipv6_accept_dad": ipv6_config.get("accept-dad"),
-            "ipv6_adjust_mss": ipv6_config.get("adjust-mss"),
-            "ipv6_base_reachable_time": ipv6_config.get("base-reachable-time"),
-            "ipv6_disable_forwarding": "disable-forwarding" in ipv6_config or None,
-            "ipv6_dup_addr_detect_transmits": ipv6_config.get("dup-addr-detect-transmits"),
-            "ipv6_source_validation": ipv6_config.get("source-validation"),
-            "ipv6_address_autoconf": "autoconf" in ipv6_addr_config or None,
-            "ipv6_address_eui64": eui64,
-            "ipv6_address_no_default_link_local": "no-default-link-local" in ipv6_addr_config or None,
-            "ipv6_address_interface_identifier": ipv6_addr_config.get("interface-identifier"),
-            # Mirror
-            "mirror_ingress": mirror_config.get("ingress"),
-            "mirror_egress": mirror_config.get("egress"),
-            # Redirect
-            "redirect": config.get("redirect"),
-        }
-
-        # Normalize boolean flags: None if False to keep response clean
-        for key in [
-            "disable", "parameters_ip_innerproto",
-            "ip_disable_arp_filter", "ip_disable_forwarding",
-            "ip_enable_arp_accept", "ip_enable_arp_announce",
-            "ip_enable_arp_ignore", "ip_enable_directed_broadcast",
-            "ip_enable_proxy_arp", "ip_proxy_arp_pvlan",
-            "ipv6_disable_forwarding", "ipv6_address_autoconf",
-            "ipv6_address_no_default_link_local",
-        ]:
-            if result[key] is False:
-                result[key] = None
-
-        return result
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all geneve interfaces."""
-        interfaces = []
-        by_vrf: Dict[str, int] = {}
-
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-
-            interface = self.parse_single_interface(iface_name, iface_config)
-            interfaces.append(interface)
-
-            if interface.get("vrf"):
-                vrf = interface["vrf"]
-                by_vrf[vrf] = by_vrf.get(vrf, 0) + 1
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-            "by_type": {self.interface_type: len(interfaces)},
-            "by_vrf": by_vrf,
-        }

@@ -3,6 +3,11 @@
 export const dynamic = 'force-dynamic';
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoadFailed, PageLoading, PaneLoading } from "@/components/layout/PageStates";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
+import { PAGE_FEATURES } from "@/lib/page-features";
+import { apiClient } from "@/lib/api/client";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,87 +23,78 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Plus, RefreshCw, AlertCircle, Search, Cable, Pencil, Trash2, Network, ChevronRight, ChevronDown, Shield, Boxes, Waypoints, Link2, GitMerge, Box, Layers, ArrowDownToLine, Repeat, Lock, ArrowLeftRight, Wifi, Signal } from "lucide-react";
+import { Plus, RefreshCw, Search, Cable, Pencil, Trash2, Network, ChevronRight, ChevronDown, Shield, Boxes, Waypoints, Link2, GitMerge, Box, Layers, ArrowDownToLine, Repeat, Lock, ArrowLeftRight, Wifi, Signal } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ethernetService } from "@/lib/api/ethernet";
-import type { EthernetInterface, EthernetCapabilities, TransceiverStatus, VIFConfig, VIFSConfig } from "@/lib/api/types/ethernet";
+import type { EthernetInterface, EthernetCapabilities, TransceiverStatus, VIFCConfig, VIFConfig, VIFSConfig } from "@/lib/api/types/ethernet";
+import { ethernetSubCapabilities, findVlanTarget, type VlanDeleteTarget, type VlanLevel } from "@/lib/api/ethernet-save-ops";
 import { wireguardService, type WireGuardInterface } from "@/lib/api/wireguard";
 import { vxlanService, type VxlanInterface, type VxlanCapabilities } from "@/lib/api/vxlan";
 import { tunnelService, type TunnelInterface, type TunnelCapabilities } from "@/lib/api/tunnel";
 import { TunnelModal } from "@/components/interfaces/TunnelModal";
-import { DeleteTunnelModal } from "@/components/interfaces/DeleteTunnelModal";
-import { bondingService, bondingVlanService, bondingVlanCapabilities, bondVifToVlanShape, type BondingInterface, type BondingCapabilities } from "@/lib/api/bonding";
+import { bondingService, bondAsVlanParent, type BondingInterface, type BondingCapabilities } from "@/lib/api/bonding";
+import { bondingSubCapabilities } from "@/lib/api/bonding-save-ops";
 import { BondingModal } from "@/components/interfaces/BondingModal";
-import { DeleteBondingModal } from "@/components/interfaces/DeleteBondingModal";
 import { dummyService, type DummyInterface, type DummyCapabilities } from "@/lib/api/dummy";
 import { DummyModal } from "@/components/interfaces/DummyModal";
-import { DeleteDummyModal } from "@/components/interfaces/DeleteDummyModal";
 import { geneveService, type GeneveInterface, type GeneveCapabilities } from "@/lib/api/geneve";
 import { GeneveModal } from "@/components/interfaces/GeneveModal";
-import { DeleteGeneveModal } from "@/components/interfaces/DeleteGeneveModal";
 import { inputService, type InputInterface, type InputCapabilities } from "@/lib/api/input";
 import { InputModal } from "@/components/input/InputModal";
-import { DeleteInputModal } from "@/components/input/DeleteInputModal";
 import { l2tpv3Service, type L2TPv3Interface, type L2TPv3Capabilities } from "@/lib/api/l2tpv3";
 import { L2TPv3Modal } from "@/components/interfaces/L2TPv3Modal";
-import { DeleteL2TPv3Modal } from "@/components/interfaces/DeleteL2TPv3Modal";
 import { loopbackService, type LoopbackInterface, type LoopbackCapabilities } from "@/lib/api/loopback";
 import { LoopbackModal } from "@/components/interfaces/LoopbackModal";
-import { DeleteLoopbackModal } from "@/components/interfaces/DeleteLoopbackModal";
 import { macsecService, type MacsecInterface, type MacsecCapabilities } from "@/lib/api/macsec";
 import { MacsecModal } from "@/components/interfaces/MacsecModal";
-import { DeleteMacsecModal } from "@/components/interfaces/DeleteMacsecModal";
-import { bridgeService, type BridgeInterface, type BridgeCapabilities, type BridgeVifConfig } from "@/lib/api/bridge";
+import { bridgeService, type BridgeInterface, type BridgeCapabilities } from "@/lib/api/bridge";
+import { bridgeAsVlanParent, bridgePorts, bridgeSubCapabilities } from "@/lib/api/bridge-save-ops";
 import { BridgeModal } from "@/components/interfaces/BridgeModal";
-import { DeleteBridgeModal } from "@/components/interfaces/DeleteBridgeModal";
-import { BridgeVifModal } from "@/components/interfaces/BridgeVifModal";
-import { DeleteBridgeVifModal } from "@/components/interfaces/DeleteBridgeVifModal";
 import { pppoeService, type PppoeInterface, type PppoeCapabilities } from "@/lib/api/pppoe";
 import { PppoeModal } from "@/components/interfaces/PppoeModal";
-import { DeletePppoeModal } from "@/components/interfaces/DeletePppoeModal";
 import { pseudoEthernetService, type PseudoEthernetInterface, type PseudoEthernetCapabilities } from "@/lib/api/pseudo-ethernet";
-import { CreatePseudoEthernetModal } from "@/components/interfaces/CreatePseudoEthernetModal";
-import { EditPseudoEthernetModal } from "@/components/interfaces/EditPseudoEthernetModal";
-import { DeletePseudoEthernetModal } from "@/components/interfaces/DeletePseudoEthernetModal";
+import { PseudoEthernetModal } from "@/components/interfaces/PseudoEthernetModal";
 import { sstpcService, type SstpcInterface, type SstpcCapabilities } from "@/lib/api/sstpc";
 import { SstpcModal } from "@/components/interfaces/SstpcModal";
-import { DeleteSstpcModal } from "@/components/interfaces/DeleteSstpcModal";
 import { virtualEthernetService, type VirtualEthernetInterface, type VirtualEthernetCapabilities } from "@/lib/api/virtual-ethernet";
-import { CreateVirtualEthernetModal } from "@/components/interfaces/CreateVirtualEthernetModal";
-import { EditVirtualEthernetModal } from "@/components/interfaces/EditVirtualEthernetModal";
-import { DeleteVirtualEthernetModal } from "@/components/interfaces/DeleteVirtualEthernetModal";
-import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridgeConfig, type VppGreConfig, type VppIpipConfig, type VppLoopbackConfig, type VppVxlanConfig, type VppXconnectConfig, type VppSubType, type VppAnyConfig, getVppSubType } from "@/lib/api/vpp";
+import { VirtualEthernetModal } from "@/components/interfaces/VirtualEthernetModal";
+import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridgeConfig, type VppGreConfig, type VppIpipConfig, type VppLoopbackConfig, type VppVxlanConfig, type VppXconnectConfig, type VppSubType, type VppAnyConfig } from "@/lib/api/vpp";
+import { ALL_VPP_SUB_TYPES, vppRemovalHold, type VppRows } from "@/lib/api/vpp-save-ops";
 import { VppModal } from "@/components/vpp/VppModal";
-import { DeleteVppModal } from "@/components/vpp/DeleteVppModal";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
+import { useInterfaceDeleteActions } from "@/components/interfaces/useInterfaceDeleteActions";
 import { vtiService, type VtiInterface, type VtiCapabilities } from "@/lib/api/vti";
 import { VtiModal } from "@/components/interfaces/VtiModal";
-import { DeleteVtiModal } from "@/components/interfaces/DeleteVtiModal";
-import { wirelessService, type WirelessInterface, type WirelessCapabilitiesResponse } from "@/lib/api/wireless";
+import { wirelessService, type WirelessInterface, type WirelessCapabilities } from "@/lib/api/wireless";
 import { WirelessModal } from "@/components/interfaces/WirelessModal";
-import { DeleteWirelessModal } from "@/components/interfaces/DeleteWirelessModal";
 import { wwanService, type WwanInterface, type WwanCapabilities } from "@/lib/api/wwan";
 import { WwanModal } from "@/components/interfaces/WwanModal";
-import { DeleteWwanModal } from "@/components/interfaces/DeleteWwanModal";
 import { VxlanModal } from "@/components/interfaces/VxlanModal";
-import { DeleteVxlanModal } from "@/components/interfaces/DeleteVxlanModal";
 import { ComprehensiveEthernetModal } from "@/components/network/ComprehensiveEthernetModal";
-import { ComprehensiveVLANModal } from "@/components/network/ComprehensiveVLANModal";
-import { ComprehensiveVIFSModal } from "@/components/network/ComprehensiveVIFSModal";
-import { ComprehensiveVIFCModal } from "@/components/network/ComprehensiveVIFCModal";
+import { ComprehensiveVLANModal, type VlanRow } from "@/components/network/ComprehensiveVLANModal";
 import { TransceiverDiagnosticsDialog } from "@/components/network/TransceiverDiagnosticsDialog";
 import { opticColumnLabel, opticDiagnosticsAvailable, opticSeverity } from "@/lib/optic-status";
-import { DeleteEthernetModal } from "@/components/network/DeleteEthernetModal";
-import { DeleteVLANModal } from "@/components/network/DeleteVLANModal";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { usePermissions } from "@/hooks/usePermissions";
+import { answeredMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
+import { RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { useSectionPick } from "@/hooks/useSectionPick";
+import { VLAN_LEVELS, VLAN_PARENTS } from "@/lib/query-tabs";
 
-type InterfaceType = "ethernet" | "vlan" | "wireguard" | "vxlan" | "tunnel" | "bonding" | "bridge" | "dummy" | "geneve" | "input" | "l2tpv3" | "loopback" | "macsec" | "pppoe" | "pseudo-ethernet" | "sstpc" | "virtual-ethernet" | "vpp" | "vti" | "wireless" | "wwan";
-type VlanSubTab = "vif" | "vif-s" | "vif-c";
+type VlanSubTab = (typeof VLAN_LEVELS)[number];
+/** What the page delete confirm removes: a configured interface of one kind, a VLAN of a parent, or a VPP interface. */
+type DeleteSubject =
+  | { kind: Exclude<InterfaceType, "vlan" | "wireguard" | "vpp">; name: string }
+  | { kind: "vlan"; parentType: "ethernet" | "bonding" | "bridge"; target: VlanDeleteTarget }
+  | { kind: "vpp"; subType: VppSubType; name: string };
 
 interface VLANWithParent extends VIFConfig {
   parentInterface: string;
@@ -110,84 +106,70 @@ interface VIFSWithParent extends VIFSConfig {
   fullName: string;
 }
 
-interface VIFCWithParent extends VIFConfig {
+interface VIFCWithParent extends VIFCConfig {
   parentInterface: string;
   sVlanId: string;
   fullName: string;
 }
 
-function InterfacesPageInner() {
+function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canWrite">) {
   const searchParams = useSearchParams();
   const t = useTranslations("interfaces");
   const tc = useTranslations("common");
+  const tVpp = useTranslations("vpp");
+  const tBridge = useTranslations("bridgeInterface");
+  const vppSubTypeLabel = (st: VppSubType) => tVpp(`subTypes.${st}.label`);
+  const deleteActions = useInterfaceDeleteActions();
+  // The one page delete confirm. Its action is built each render from the lists on screen, and a refresh
+  // that drops the subject closes it; the action it opened with stays set, so the text does not change
+  // while the dialog animates out.
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteState, setDeleteState] = useState<{ subject: DeleteSubject; opened: PageConfirmAction } | null>(null);
+  const openDelete = (subject: DeleteSubject) => {
+    if (!canWriteSelectedType()) return;
+    const opened = deleteConfirm(subject);
+    if (!opened) return;
+    setDeleteState({ subject, opened });
+    setDeleteOpen(true);
+  };
   const [interfaces, setInterfaces] = useState<EthernetInterface[]>([]);
   const [capabilities, setCapabilities] = useState<EthernetCapabilities | null>(null);
   const [wireGuardInterfaces, setWireGuardInterfaces] = useState<WireGuardInterface[]>([]);
   const [vxlanInterfaces, setVxlanInterfaces] = useState<VxlanInterface[]>([]);
   const [vxlanCapabilities, setVxlanCapabilities] = useState<VxlanCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Only the load begun last may set the lists, the error, loading and refreshing.
+  const [loads] = useState(() => new Loads());
+  // The kinds whose read the backend refused this user (403): left out of the list of types.
+  const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedType, setSelectedType] = useState<InterfaceType>("ethernet");
-  const [vlanSubTab, setVlanSubTab] = useState<VlanSubTab>("vif");
-  const [vlanParent, setVlanParent] = useState<"ethernet" | "bonding">("ethernet");
-
-  useEffect(() => {
-    const requestedType = searchParams.get("type") as InterfaceType | null;
-    const requestedVlanSubTab = searchParams.get("vlanSubTab") as VlanSubTab | null;
-
-    const validTypes: InterfaceType[] = [
-      "ethernet",
-      "vlan",
-      "wireguard",
-      "vxlan",
-      "tunnel",
-      "bonding",
-      "bridge",
-      "dummy",
-      "geneve",
-      "input",
-      "l2tpv3",
-      "loopback",
-      "macsec",
-      "pppoe",
-      "pseudo-ethernet",
-      "sstpc",
-      "virtual-ethernet",
-      "vpp",
-      "vti",
-      "wireless",
-      "wwan",
-    ];
-
-    if (requestedType && validTypes.includes(requestedType)) {
-      setSelectedType(requestedType);
-    }
-
-    if (requestedType === "vlan" && requestedVlanSubTab && ["vif", "vif-s", "vif-c"].includes(requestedVlanSubTab)) {
-      setVlanSubTab(requestedVlanSubTab);
-    }
-  }, [searchParams]);
+  const [vlanSubTab, setVlanSubTab] = useLinkedSection(VLAN_LEVELS, { param: "vlanSubTab", of: { type: "vlan" } });
+  const [vlanParent, setVlanParent] = useLinkedSection(VLAN_PARENTS, { param: "vlanParent", of: { type: "vlan" } });
 
   // Ethernet Modal states
-  const [isCreateInterfaceModalOpen, setIsCreateInterfaceModalOpen] = useState(false);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [ethernetModalOpen, setEthernetModalOpen] = useState(false);
+  const [ethernetModalKey, setEthernetModalKey] = useState(0);
   const [editingInterface, setEditingInterface] = useState<EthernetInterface | null>(null);
-  const [deletingInterface, setDeletingInterface] = useState<EthernetInterface | null>(null);
   const [transceiverStatuses, setTransceiverStatuses] = useState<Record<string, TransceiverStatus | null>>({});
   const [diagnosticsInterface, setDiagnosticsInterface] = useState<string | null>(null);
+  const openEthernetModal = (iface: EthernetInterface | null) => {
+    setEditingInterface(iface);
+    setEthernetModalKey((key) => key + 1);
+    setEthernetModalOpen(true);
+  };
+  const openDeleteEthernet = (iface: EthernetInterface) =>
+    openDelete({ kind: "ethernet", name: iface.name });
 
-  // VIF Modal states
-  const [isCreateVLANModalOpen, setIsCreateVLANModalOpen] = useState(false);
-  const [editingVLAN, setEditingVLAN] = useState<VLANWithParent | null>(null);
-  const [deletingVLAN, setDeletingVLAN] = useState<{ type: "vif" | "vif-s" | "vif-c"; parentInterface: string; vlanId: string; sVlanId?: string; description?: string | null; addresses?: string[] } | null>(null);
-
-  // VIF-S Modal states
-  const [isCreateVIFSModalOpen, setIsCreateVIFSModalOpen] = useState(false);
-  const [editingVIFS, setEditingVIFS] = useState<VIFSWithParent | null>(null);
-
-  // VIF-C Modal states
-  const [isCreateVIFCModalOpen, setIsCreateVIFCModalOpen] = useState(false);
-  const [editingVIFC, setEditingVIFC] = useState<VIFCWithParent | null>(null);
+  // VLAN (vif, vif-s, vif-c) Modal states. The parent type (ethernet or bond) is fixed when a
+  // dialog opens, so switching the parent tab does not retarget an open dialog.
+  type VlanParentType = "ethernet" | "bonding";
+  const [vlanModal, setVlanModal] = useState<{ level: VlanLevel; parentType: VlanParentType; existing: VlanRow | null } | null>(null);
+  const [vlanModalOpen, setVlanModalOpen] = useState(false);
+  const [vlanModalKey, setVlanModalKey] = useState(0);
 
   // VXLAN Modal states
   // The subject stays set after close so the dialog does not flip mode while it animates out;
@@ -195,46 +177,68 @@ function InterfacesPageInner() {
   const [vxlanModalOpen, setVxlanModalOpen] = useState(false);
   const [vxlanModalKey, setVxlanModalKey] = useState(0);
   const [editingVxlan, setEditingVxlan] = useState<VxlanInterface | null>(null);
-  const [deleteVxlanOpen, setDeleteVxlanOpen] = useState(false);
-  const [deleteVxlanKey, setDeleteVxlanKey] = useState(0);
-  const [deletingVxlan, setDeletingVxlan] = useState<VxlanInterface | null>(null);
   const openVxlanModal = (iface: VxlanInterface | null) => {
     setEditingVxlan(iface);
     setVxlanModalKey((key) => key + 1);
     setVxlanModalOpen(true);
   };
-  const openDeleteVxlan = (iface: VxlanInterface) => {
-    setDeletingVxlan(iface);
-    setDeleteVxlanKey((key) => key + 1);
-    setDeleteVxlanOpen(true);
-  };
+  const openDeleteVxlan = (iface: VxlanInterface) =>
+    openDelete({ kind: "vxlan", name: iface.name });
 
   // Tunnel state
   const [tunnelInterfaces, setTunnelInterfaces] = useState<TunnelInterface[]>([]);
   const [tunnelCapabilities, setTunnelCapabilities] = useState<TunnelCapabilities | null>(null);
 
   // Tunnel Modal states
-  const [isCreateTunnelModalOpen, setIsCreateTunnelModalOpen] = useState(false);
+  // The subject stays set after close, so a dialog keeps its text while it animates out; the
+  // key changes per open, so each open seeds a fresh form.
+  const [tunnelModalOpen, setTunnelModalOpen] = useState(false);
+  const [tunnelModalKey, setTunnelModalKey] = useState(0);
   const [editingTunnel, setEditingTunnel] = useState<TunnelInterface | null>(null);
-  const [deletingTunnel, setDeletingTunnel] = useState<TunnelInterface | null>(null);
+  const openTunnelModal = (iface: TunnelInterface | null) => {
+    setEditingTunnel(iface);
+    setTunnelModalKey((key) => key + 1);
+    setTunnelModalOpen(true);
+  };
+  const openDeleteTunnel = (iface: TunnelInterface) =>
+    openDelete({ kind: "tunnel", name: iface.name });
 
   // Dummy state
   const [dummyInterfaces, setDummyInterfaces] = useState<DummyInterface[]>([]);
   const [dummyCapabilities, setDummyCapabilities] = useState<DummyCapabilities | null>(null);
+  const [dummyNetnsNames, setDummyNetnsNames] = useState<string[]>([]);
 
   // Dummy Modal states
-  const [isCreateDummyModalOpen, setIsCreateDummyModalOpen] = useState(false);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [dummyModalOpen, setDummyModalOpen] = useState(false);
+  const [dummyModalKey, setDummyModalKey] = useState(0);
   const [editingDummy, setEditingDummy] = useState<DummyInterface | null>(null);
-  const [deletingDummy, setDeletingDummy] = useState<DummyInterface | null>(null);
+  const openDummyModal = (iface: DummyInterface | null) => {
+    setEditingDummy(iface);
+    setDummyModalKey((key) => key + 1);
+    setDummyModalOpen(true);
+  };
+  const openDeleteDummy = (iface: DummyInterface) =>
+    openDelete({ kind: "dummy", name: iface.name });
 
   // GENEVE state
   const [geneveInterfaces, setGeneveInterfaces] = useState<GeneveInterface[]>([]);
   const [geneveCapabilities, setGeneveCapabilities] = useState<GeneveCapabilities | null>(null);
 
   // GENEVE Modal states
-  const [isCreateGeneveModalOpen, setIsCreateGeneveModalOpen] = useState(false);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [geneveModalOpen, setGeneveModalOpen] = useState(false);
+  const [geneveModalKey, setGeneveModalKey] = useState(0);
   const [editingGeneve, setEditingGeneve] = useState<GeneveInterface | null>(null);
-  const [deletingGeneve, setDeletingGeneve] = useState<GeneveInterface | null>(null);
+  const openGeneveModal = (iface: GeneveInterface | null) => {
+    setEditingGeneve(iface);
+    setGeneveModalKey((key) => key + 1);
+    setGeneveModalOpen(true);
+  };
+  const openDeleteGeneve = (iface: GeneveInterface) =>
+    openDelete({ kind: "geneve", name: iface.name });
 
   // Input state
   const [inputInterfaces, setInputInterfaces] = useState<InputInterface[]>([]);
@@ -243,25 +247,42 @@ function InterfacesPageInner() {
   // Input Modal states
   const [isCreateInputModalOpen, setIsCreateInputModalOpen] = useState(false);
   const [editingInput, setEditingInput] = useState<InputInterface | null>(null);
-  const [deletingInput, setDeletingInput] = useState<InputInterface | null>(null);
+  const openDeleteInput = (iface: InputInterface) =>
+    openDelete({ kind: "input", name: iface.name });
 
   // L2TPv3 state
   const [l2tpv3Interfaces, setL2tpv3Interfaces] = useState<L2TPv3Interface[]>([]);
   const [l2tpv3Capabilities, setL2tpv3Capabilities] = useState<L2TPv3Capabilities | null>(null);
 
   // L2TPv3 Modal states
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [l2tpv3ModalOpen, setL2tpv3ModalOpen] = useState(false);
+  const [l2tpv3ModalKey, setL2tpv3ModalKey] = useState(0);
   const [editingL2tpv3, setEditingL2tpv3] = useState<L2TPv3Interface | null>(null);
-  const [deletingL2tpv3, setDeletingL2tpv3] = useState<L2TPv3Interface | null>(null);
-  const [isCreateL2tpv3ModalOpen, setIsCreateL2tpv3ModalOpen] = useState(false);
+  const openL2tpv3Modal = (iface: L2TPv3Interface | null) => {
+    setEditingL2tpv3(iface);
+    setL2tpv3ModalKey((key) => key + 1);
+    setL2tpv3ModalOpen(true);
+  };
+  const openDeleteL2tpv3 = (iface: L2TPv3Interface) =>
+    openDelete({ kind: "l2tpv3", name: iface.name });
 
   // Loopback state
   const [loopbackInterfaces, setLoopbackInterfaces] = useState<LoopbackInterface[]>([]);
   const [loopbackCapabilities, setLoopbackCapabilities] = useState<LoopbackCapabilities | null>(null);
 
   // Loopback Modal states
-  const [isCreateLoopbackModalOpen, setIsCreateLoopbackModalOpen] = useState(false);
+  const [loopbackModalOpen, setLoopbackModalOpen] = useState(false);
+  const [loopbackModalKey, setLoopbackModalKey] = useState(0);
   const [editingLoopback, setEditingLoopback] = useState<LoopbackInterface | null>(null);
-  const [deletingLoopback, setDeletingLoopback] = useState<LoopbackInterface | null>(null);
+  const openLoopbackModal = (iface: LoopbackInterface | null) => {
+    setEditingLoopback(iface);
+    setLoopbackModalKey((key) => key + 1);
+    setLoopbackModalOpen(true);
+  };
+  const openDeleteLoopback = (iface: LoopbackInterface) =>
+    openDelete({ kind: "loopback", name: iface.name });
 
   // MACsec state
   const [macsecInterfaces, setMacsecInterfaces] = useState<MacsecInterface[]>([]);
@@ -273,41 +294,67 @@ function InterfacesPageInner() {
   const [macsecModalOpen, setMacsecModalOpen] = useState(false);
   const [macsecModalKey, setMacsecModalKey] = useState(0);
   const [editingMacsec, setEditingMacsec] = useState<MacsecInterface | null>(null);
-  const [deleteMacsecOpen, setDeleteMacsecOpen] = useState(false);
-  const [deleteMacsecKey, setDeleteMacsecKey] = useState(0);
-  const [deletingMacsec, setDeletingMacsec] = useState<MacsecInterface | null>(null);
   const openMacsecModal = (iface: MacsecInterface | null) => {
     setEditingMacsec(iface);
     setMacsecModalKey((key) => key + 1);
     setMacsecModalOpen(true);
   };
+  const openDeleteMacsec = (iface: MacsecInterface) =>
+    openDelete({ kind: "macsec", name: iface.name });
 
   // Bonding state
   const [bondingInterfaces, setBondingInterfaces] = useState<BondingInterface[]>([]);
   const [bondingCapabilities, setBondingCapabilities] = useState<BondingCapabilities | null>(null);
 
   // Bonding Modal states
-  const [isCreateBondingModalOpen, setIsCreateBondingModalOpen] = useState(false);
+  // The edited interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [bondingModalOpen, setBondingModalOpen] = useState(false);
+  const [bondingModalKey, setBondingModalKey] = useState(0);
   const [editingBonding, setEditingBonding] = useState<BondingInterface | null>(null);
-  const [deletingBonding, setDeletingBonding] = useState<BondingInterface | null>(null);
+  const openBondingModal = (iface: BondingInterface | null) => {
+    setEditingBonding(iface);
+    setBondingModalKey((key) => key + 1);
+    setBondingModalOpen(true);
+  };
+  const openDeleteBonding = (iface: BondingInterface) =>
+    openDelete({ kind: "bonding", name: iface.name });
 
   // PPPoE state
   const [pppoeInterfaces, setPppoeInterfaces] = useState<PppoeInterface[]>([]);
   const [pppoeCapabilities, setPppoeCapabilities] = useState<PppoeCapabilities | null>(null);
 
   // PPPoE Modal states
-  const [isCreatePppoeModalOpen, setIsCreatePppoeModalOpen] = useState(false);
+  // The edited interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [pppoeModalOpen, setPppoeModalOpen] = useState(false);
+  const [pppoeModalKey, setPppoeModalKey] = useState(0);
   const [editingPppoe, setEditingPppoe] = useState<PppoeInterface | null>(null);
-  const [deletingPppoe, setDeletingPppoe] = useState<PppoeInterface | null>(null);
+  const openPppoeModal = (iface: PppoeInterface | null) => {
+    setEditingPppoe(iface);
+    setPppoeModalKey((key) => key + 1);
+    setPppoeModalOpen(true);
+  };
+  const openDeletePppoe = (iface: PppoeInterface) =>
+    openDelete({ kind: "pppoe", name: iface.name });
 
   // Pseudo-Ethernet state
   const [pseudoEthernetInterfaces, setPseudoEthernetInterfaces] = useState<PseudoEthernetInterface[]>([]);
   const [pseudoEthernetCapabilities, setPseudoEthernetCapabilities] = useState<PseudoEthernetCapabilities | null>(null);
 
   // Pseudo-Ethernet Modal states
-  const [isCreatePseudoEthernetModalOpen, setIsCreatePseudoEthernetModalOpen] = useState(false);
+  // The edited interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [pseudoEthernetModalOpen, setPseudoEthernetModalOpen] = useState(false);
+  const [pseudoEthernetModalKey, setPseudoEthernetModalKey] = useState(0);
   const [editingPseudoEthernet, setEditingPseudoEthernet] = useState<PseudoEthernetInterface | null>(null);
-  const [deletingPseudoEthernet, setDeletingPseudoEthernet] = useState<PseudoEthernetInterface | null>(null);
+  const openPseudoEthernetModal = (iface: PseudoEthernetInterface | null) => {
+    setEditingPseudoEthernet(iface);
+    setPseudoEthernetModalKey((key) => key + 1);
+    setPseudoEthernetModalOpen(true);
+  };
+  const openDeletePseudoEthernet = (iface: PseudoEthernetInterface) =>
+    openDelete({ kind: "pseudo-ethernet", name: iface.name });
 
   // SSTPC state
   const [sstpcInterfaces, setSstpcInterfaces] = useState<SstpcInterface[]>([]);
@@ -316,43 +363,81 @@ function InterfacesPageInner() {
   // SSTPC Modal states
   const [isCreateSstpcModalOpen, setIsCreateSstpcModalOpen] = useState(false);
   const [editingSstpc, setEditingSstpc] = useState<SstpcInterface | null>(null);
-  const [deletingSstpc, setDeletingSstpc] = useState<SstpcInterface | null>(null);
+  const openDeleteSstpc = (iface: SstpcInterface) =>
+    openDelete({ kind: "sstpc", name: iface.name });
 
   // Virtual-Ethernet state
   const [virtualEthernetInterfaces, setVirtualEthernetInterfaces] = useState<VirtualEthernetInterface[]>([]);
+  const [virtualEthernetNetnsNames, setVirtualEthernetNetnsNames] = useState<string[]>([]);
   const [virtualEthernetCapabilities, setVirtualEthernetCapabilities] = useState<VirtualEthernetCapabilities | null>(null);
 
   // Virtual-Ethernet Modal states
-  const [isCreateVirtualEthernetModalOpen, setIsCreateVirtualEthernetModalOpen] = useState(false);
+  // The edited interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [virtualEthernetModalOpen, setVirtualEthernetModalOpen] = useState(false);
+  const [virtualEthernetModalKey, setVirtualEthernetModalKey] = useState(0);
   const [editingVirtualEthernet, setEditingVirtualEthernet] = useState<VirtualEthernetInterface | null>(null);
-  const [deletingVirtualEthernet, setDeletingVirtualEthernet] = useState<VirtualEthernetInterface | null>(null);
+  const openVirtualEthernetModal = (iface: VirtualEthernetInterface | null) => {
+    setEditingVirtualEthernet(iface);
+    setVirtualEthernetModalKey((key) => key + 1);
+    setVirtualEthernetModalOpen(true);
+  };
+  const openDeleteVirtualEthernet = (iface: VirtualEthernetInterface) =>
+    openDelete({ kind: "virtual-ethernet", name: iface.name });
 
   // VTI state
   const [vtiInterfaces, setVtiInterfaces] = useState<VtiInterface[]>([]);
   const [vtiCapabilities, setVtiCapabilities] = useState<VtiCapabilities | null>(null);
 
   // VTI Modal states
-  const [isCreateVtiModalOpen, setIsCreateVtiModalOpen] = useState(false);
+  // The key changes on every open, so each dialog seeds its form from props once; the edited
+  // interface stays set after close so the dialog does not flip to create mode while it animates out.
+  const [vtiModalOpen, setVtiModalOpen] = useState(false);
+  const [vtiModalKey, setVtiModalKey] = useState(0);
   const [editingVti, setEditingVti] = useState<VtiInterface | null>(null);
-  const [deletingVti, setDeletingVti] = useState<VtiInterface | null>(null);
+  const openVtiModal = (iface: VtiInterface | null) => {
+    setEditingVti(iface);
+    setVtiModalKey((key) => key + 1);
+    setVtiModalOpen(true);
+  };
+  const openDeleteVti = (iface: VtiInterface) =>
+    openDelete({ kind: "vti", name: iface.name });
 
   // Wireless state
   const [wirelessInterfaces, setWirelessInterfaces] = useState<WirelessInterface[]>([]);
-  const [wirelessCapabilities, setWirelessCapabilities] = useState<WirelessCapabilitiesResponse | null>(null);
+  const [wirelessCapabilities, setWirelessCapabilities] = useState<WirelessCapabilities | null>(null);
 
   // Wireless Modal states
-  const [isCreateWirelessModalOpen, setIsCreateWirelessModalOpen] = useState(false);
+  // The key changes on every open, so each dialog seeds its form from props once; the edited
+  // interface stays set after close so the dialog does not flip to create mode while it animates out.
+  const [wirelessModalOpen, setWirelessModalOpen] = useState(false);
+  const [wirelessModalKey, setWirelessModalKey] = useState(0);
   const [editingWireless, setEditingWireless] = useState<WirelessInterface | null>(null);
-  const [deletingWireless, setDeletingWireless] = useState<WirelessInterface | null>(null);
+  const openWirelessModal = (iface: WirelessInterface | null) => {
+    setEditingWireless(iface);
+    setWirelessModalKey((key) => key + 1);
+    setWirelessModalOpen(true);
+  };
+  const openDeleteWireless = (iface: WirelessInterface) =>
+    openDelete({ kind: "wireless", name: iface.name });
 
   // WWAN state
   const [wwanInterfaces, setWwanInterfaces] = useState<WwanInterface[]>([]);
   const [wwanCapabilities, setWwanCapabilities] = useState<WwanCapabilities | null>(null);
 
   // WWAN Modal states
-  const [isCreateWwanModalOpen, setIsCreateWwanModalOpen] = useState(false);
+  // The edited interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [wwanModalOpen, setWwanModalOpen] = useState(false);
+  const [wwanModalKey, setWwanModalKey] = useState(0);
   const [editingWwan, setEditingWwan] = useState<WwanInterface | null>(null);
-  const [deletingWwan, setDeletingWwan] = useState<WwanInterface | null>(null);
+  const openWwanModal = (iface: WwanInterface | null) => {
+    setEditingWwan(iface);
+    setWwanModalKey((key) => key + 1);
+    setWwanModalOpen(true);
+  };
+  const openDeleteWwan = (iface: WwanInterface) =>
+    openDelete({ kind: "wwan", name: iface.name });
 
   // VPP state
   const [vppBonding, setVppBonding] = useState<VppBondingConfig[]>([]);
@@ -363,25 +448,50 @@ function InterfacesPageInner() {
   const [vppVxlanIfaces, setVppVxlanIfaces] = useState<VppVxlanConfig[]>([]);
   const [vppXconnect, setVppXconnect] = useState<VppXconnectConfig[]>([]);
   const [vppCapabilities, setVppCapabilities] = useState<VppCapabilities | null>(null);
-  const [vppSubTab, setVppSubTab] = useState<VppSubType>("bonding");
-  const [isCreateVppModalOpen, setIsCreateVppModalOpen] = useState(false);
+  const [vppSubTab, setVppSubTab] = useLinkedSection(ALL_VPP_SUB_TYPES, { param: "vppSubTab", of: { type: "vpp" } });
+  const [vppSettingsInterfaces, setVppSettingsInterfaces] = useState<string[]>([]);
+  const [vppFeatureInterfaces, setVppFeatureInterfaces] = useState<string[]>([]);
+  const [vppPppoeServerInterfaces, setVppPppoeServerInterfaces] = useState<string[]>([]);
+  const [vppTunnelSourceAddresses, setVppTunnelSourceAddresses] = useState<string[]>([]);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [vppModalOpen, setVppModalOpen] = useState(false);
+  const [vppModalKey, setVppModalKey] = useState(0);
   const [editingVpp, setEditingVpp] = useState<{ data: VppAnyConfig; subType: VppSubType } | null>(null);
-  const [deletingVpp, setDeletingVpp] = useState<{ name: string; subType: VppSubType } | null>(null);
+  const openVppModal = (target: { data: VppAnyConfig; subType: VppSubType } | null) => {
+    setEditingVpp(target);
+    setVppModalKey((key) => key + 1);
+    setVppModalOpen(true);
+  };
+  const openDeleteVpp = (target: { name: string; subType: VppSubType }) => openDelete({ kind: "vpp", ...target });
 
   // Bridge state
   const [bridgeInterfaces, setBridgeInterfaces] = useState<BridgeInterface[]>([]);
   const [bridgeCapabilities, setBridgeCapabilities] = useState<BridgeCapabilities | null>(null);
 
-  // Bridge Modal states
-  const [isCreateBridgeModalOpen, setIsCreateBridgeModalOpen] = useState(false);
+  // Bridge Modal states (subject kept after close, key per open, as above)
+  const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
+  const [bridgeModalKey, setBridgeModalKey] = useState(0);
   const [editingBridge, setEditingBridge] = useState<BridgeInterface | null>(null);
-  const [deletingBridge, setDeletingBridge] = useState<BridgeInterface | null>(null);
+  const openBridgeModal = (iface: BridgeInterface | null) => {
+    setEditingBridge(iface);
+    setBridgeModalKey((key) => key + 1);
+    setBridgeModalOpen(true);
+  };
+  const openDeleteBridge = (iface: BridgeInterface) =>
+    openDelete({ kind: "bridge", name: iface.name });
 
-  // Bridge VIF states
+  // Bridge VIF states: the shared VLAN dialogs, opened from the bridge row for that bridge alone.
   const [expandedBridges, setExpandedBridges] = useState<Set<string>>(new Set());
-  const [createVifForBridge, setCreateVifForBridge] = useState<string | null>(null);
-  const [editingVif, setEditingVif] = useState<{ bridge: string; vif: BridgeVifConfig } | null>(null);
-  const [deletingVif, setDeletingVif] = useState<{ bridge: string; vifId: string } | null>(null);
+  const [bridgeVif, setBridgeVif] = useState<{ bridge: BridgeInterface; existing: VlanRow | null } | null>(null);
+  const [bridgeVifOpen, setBridgeVifOpen] = useState(false);
+  const [bridgeVifKey, setBridgeVifKey] = useState(0);
+  const openBridgeVif = (bridge: BridgeInterface, existing: VlanRow | null) => {
+    setBridgeVif({ bridge, existing });
+    setBridgeVifKey((key) => key + 1);
+    setBridgeVifOpen(true);
+  };
+  const openDeleteBridgeVif = (target: VlanDeleteTarget) => openDelete({ kind: "vlan", parentType: "bridge", target });
 
   const toggleBridgeExpand = (name: string) => {
     setExpandedBridges((prev) => {
@@ -391,142 +501,234 @@ function InterfacesPageInner() {
     });
   };
 
-  const { canWrite, canRead } = usePermissions();
+  // The types the list shows and the type the page opens on go by one table (lib/interface-types).
+  const offeredTypes = offeredInterfaceTypes(canRead, vppCapabilities?.supported === true, refusedTypes);
+  const askedType = searchParams.get("type");
+  // The whole link: a click holds until any of it changes.
+  const linkKey = searchParams.toString();
+  const [typePick, setTypePick] = useSectionPick<InterfaceType>(linkKey);
+  // Until the router has said whether it has VPP, a link to VPP waits instead of opening elsewhere first.
+  const vppUnanswered = loading && askedType === "vpp";
+  // Always a type the list offers; null while that link waits, or when this router offers the user none.
+  const selectedType = vppUnanswered ? null : shownInterfaceType(offeredTypes, askedType, linkKey, typePick);
+  const setSelectedType = (id: InterfaceType) => setTypePick({ link: linkKey, id });
 
-  const canWriteVlanParentType =
-    vlanParent === "bonding"
-      ? canWrite(FeatureGroup.BONDING) || canWrite(FeatureGroup.INTERFACES)
-      : canWrite(FeatureGroup.ETHERNET) || canWrite(FeatureGroup.INTERFACES);
+  // What the user may change goes by the same table: the type's own group, a VLAN by the parent it hangs on.
+  const canWriteType = (type: InterfaceType) => canWriteInterfaceType(canWrite, type, vlanParent);
+  const canWriteVlanParentType = canWriteType("vlan");
+  const canWriteSelectedType = () => selectedType !== null && canWriteType(selectedType);
 
-  const canWriteSelectedType = () => {
-    switch (selectedType) {
-      case "vxlan":
-        return canWrite(FeatureGroup.VXLAN);
-      case "tunnel":
-        return canWrite(FeatureGroup.TUNNEL) || canWrite(FeatureGroup.INTERFACES);
-      case "pppoe":
-        return canWrite(FeatureGroup.PPPOE) || canWrite(FeatureGroup.INTERFACES);
-      case "sstpc":
-        return canWrite(FeatureGroup.SSTPC) || canWrite(FeatureGroup.INTERFACES);
-      case "bonding":
-        return canWrite(FeatureGroup.BONDING) || canWrite(FeatureGroup.INTERFACES);
-      case "bridge":
-        return canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES);
-      case "dummy":
-        return canWrite(FeatureGroup.DUMMY) || canWrite(FeatureGroup.INTERFACES);
-      case "ethernet":
-        return canWrite(FeatureGroup.ETHERNET) || canWrite(FeatureGroup.INTERFACES);
-      case "geneve":
-        return canWrite(FeatureGroup.GENEVE) || canWrite(FeatureGroup.INTERFACES);
-      case "input":
-        return canWrite(FeatureGroup.INPUT_IFACE) || canWrite(FeatureGroup.INTERFACES);
-      case "loopback":
-        return canWrite(FeatureGroup.LOOPBACK) || canWrite(FeatureGroup.INTERFACES);
-      case "macsec":
-        return canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES);
-      case "vlan":
-        return canWriteVlanParentType;
-      default:
-        return canWrite(FeatureGroup.INTERFACES);
+  const loadData = async (refresh = false) => {
+    const overtaken = loads.begin();
+    try {
+      const reads = new RefusedReads<InterfaceType>();
+      const ethernetConfig = ethernetService.getConfig(refresh);
+      const ethernetRead: Promise<boolean> = ethernetConfig.then(
+        () => true,
+        () => false,
+      );
+      // On a reload (a bonding or VLAN save just changed the device), after the ethernet read has
+      // re-read the device, so the device is read once; the bonding read re-reads it itself only
+      // when the ethernet read was refused.
+      const bondingConfig = refresh ? ethernetRead.then((ok) => bondingService.getConfig(!ok)) : bondingService.getConfig();
+      // True once either read before this one has re-read the device.
+      const deviceRead: Promise<boolean> = ethernetRead.then(
+        (ok) =>
+          ok ||
+          bondingConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a pseudo-ethernet or VLAN save just changed the device), after the reads
+      // above; it re-reads the device itself only when both of them were refused.
+      const pseudoEthernetConfig = refresh
+        ? deviceRead.then((ok) => pseudoEthernetService.getConfig(!ok))
+        : pseudoEthernetService.getConfig();
+      // True once a read before the virtual-ethernet one has re-read the device.
+      const deviceReadAgain: Promise<boolean> = deviceRead.then(
+        (ok) =>
+          ok ||
+          pseudoEthernetConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a virtual-ethernet or VLAN save just changed the device), after the reads
+      // above; it re-reads the device itself only when every one of them was refused.
+      const virtualEthernetConfig = refresh
+        ? deviceReadAgain.then((ok) => virtualEthernetService.getConfig(!ok))
+        : virtualEthernetService.getConfig();
+      // True once a read before the WWAN one has re-read the device.
+      const deviceReadOnce: Promise<boolean> = deviceReadAgain.then(
+        (ok) =>
+          ok ||
+          virtualEthernetConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a WWAN save just changed the device), after the reads above; it re-reads
+      // the device itself only when every one of them was refused.
+      const wwanConfig = refresh ? deviceReadOnce.then((ok) => wwanService.getConfig(!ok)) : wwanService.getConfig();
+      // True once a read before the wireless one has re-read the device.
+      const deviceReadBefore: Promise<boolean> = deviceReadOnce.then(
+        (ok) =>
+          ok ||
+          wwanConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a wireless save just changed the device), after the reads above; it re-reads
+      // the device itself only when every one of them was refused.
+      const wirelessConfig = refresh
+        ? deviceReadBefore.then((ok) => wirelessService.getConfig(!ok))
+        : wirelessService.getConfig();
+      // True once a read before the bridge one has re-read the device.
+      const deviceReadLast: Promise<boolean> = deviceReadBefore.then(
+        (ok) =>
+          ok ||
+          wirelessConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a bridge or bridge VIF save just changed the device), after the reads above;
+      // it re-reads the device itself only when every one of them was refused.
+      const bridgeConfig = refresh ? deviceReadLast.then((ok) => bridgeService.getConfig(!ok)) : bridgeService.getConfig();
+      // True once a read before the tunnel one has re-read the device.
+      const deviceReadAfterBridge: Promise<boolean> = deviceReadLast.then(
+        (ok) =>
+          ok ||
+          bridgeConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a tunnel save just changed the device), after the reads above; it re-reads
+      // the device itself only when every one of them was refused.
+      const tunnelConfig = refresh
+        ? deviceReadAfterBridge.then((ok) => tunnelService.getConfig(!ok))
+        : tunnelService.getConfig();
+      const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
+        reads.read("ethernet", ethernetConfig),
+        reads.read("ethernet", ethernetService.getCapabilities()),
+        reads.read("wireguard", wireguardService.getConfig()),
+        reads.read("vxlan", vxlanService.getConfig()),
+        reads.read("vxlan", vxlanService.getCapabilities()),
+        reads.read("tunnel", tunnelConfig),
+        reads.read("tunnel", tunnelService.getCapabilities()),
+        reads.read("dummy", dummyService.getConfig()),
+        reads.read("dummy", dummyService.getCapabilities()),
+        reads.read("geneve", geneveService.getConfig()),
+        reads.read("geneve", geneveService.getCapabilities()),
+        reads.read("input", inputService.getConfig()),
+        reads.read("input", inputService.getCapabilities()),
+        reads.read("l2tpv3", l2tpv3Service.getConfig()),
+        reads.read("l2tpv3", l2tpv3Service.getCapabilities()),
+        reads.read("loopback", loopbackService.getConfig()),
+        reads.read("loopback", loopbackService.getCapabilities()),
+        reads.read("macsec", macsecService.getConfig()),
+        reads.read("macsec", macsecService.getCapabilities()),
+        reads.read("bonding", bondingConfig),
+        reads.read("bonding", bondingService.getCapabilities()),
+        reads.read("bridge", bridgeConfig),
+        reads.read("bridge", bridgeService.getCapabilities()),
+        reads.read("pppoe", pppoeService.getConfig()),
+        reads.read("pppoe", pppoeService.getCapabilities()),
+        reads.read("pseudo-ethernet", pseudoEthernetConfig),
+        reads.read("pseudo-ethernet", pseudoEthernetService.getCapabilities()),
+        reads.read("sstpc", sstpcService.getConfig()),
+        reads.read("sstpc", sstpcService.getCapabilities()),
+        reads.read("virtual-ethernet", virtualEthernetConfig),
+        reads.read("virtual-ethernet", virtualEthernetService.getCapabilities()),
+        reads.read("vpp", vppService.getConfig()),
+        reads.read("vpp", vppService.getCapabilities()),
+        reads.read("vti", vtiService.getConfig()),
+        reads.read("vti", vtiService.getCapabilities()),
+        reads.read("wireless", wirelessConfig),
+        reads.read("wireless", wirelessService.getCapabilities()),
+        reads.read("wwan", wwanConfig),
+        reads.read("wwan", wwanService.getCapabilities()),
+      ]);
+      if (overtaken()) {
+        // A load begun later decides what is shown.
+        return;
+      }
+      setInterfaces(configData?.interfaces ?? []);
+      setCapabilities(capabilitiesData);
+      setWireGuardInterfaces(wgData?.interfaces ?? []);
+      setVxlanInterfaces(vxlanData?.interfaces ?? []);
+      setVxlanCapabilities(vxlanCapData);
+      setTunnelInterfaces(tunnelData?.interfaces ?? []);
+      setTunnelCapabilities(tunnelCapData);
+      setDummyInterfaces(dummyData?.interfaces ?? []);
+      setDummyNetnsNames(dummyData?.netns_names ?? []);
+      setDummyCapabilities(dummyCapData);
+      setGeneveInterfaces(geneveData?.interfaces ?? []);
+      setGeneveCapabilities(geneveCapData);
+      setInputInterfaces(inputData?.interfaces ?? []);
+      setInputCapabilities(inputCapData);
+      setL2tpv3Interfaces(l2tpv3Data?.interfaces ?? []);
+      setL2tpv3Capabilities(l2tpv3CapData);
+      setLoopbackInterfaces(loopbackData?.interfaces ?? []);
+      setLoopbackCapabilities(loopbackCapData);
+      setMacsecInterfaces(macsecData?.interfaces ?? []);
+      setMacsecCapabilities(macsecCapData);
+      setBondingInterfaces(bondingData?.interfaces ?? []);
+      setBondingCapabilities(bondingCapData);
+      setBridgeInterfaces(bridgeData?.interfaces ?? []);
+      setBridgeCapabilities(bridgeCapData);
+      setPppoeInterfaces(pppoeData?.interfaces ?? []);
+      setPppoeCapabilities(pppoeCapData);
+      setPseudoEthernetInterfaces(pseudoEthernetData?.interfaces ?? []);
+      setPseudoEthernetCapabilities(pseudoEthernetCapData);
+      setSstpcInterfaces(sstpcData?.interfaces ?? []);
+      setSstpcCapabilities(sstpcCapData);
+      setVirtualEthernetInterfaces(virtualEthernetData?.interfaces ?? []);
+      setVirtualEthernetNetnsNames(virtualEthernetData?.netns_names ?? []);
+      setVirtualEthernetCapabilities(virtualEthernetCapData);
+      setVppCapabilities(vppCapData);
+      // Unsupported or refused: nothing of an earlier load is left in the lists.
+      const vpp = vppCapData?.supported ? vppData : null;
+      setVppBonding(vpp?.bonding ?? []);
+      setVppBridge(vpp?.bridge ?? []);
+      setVppGre(vpp?.gre ?? []);
+      setVppIpip(vpp?.ipip ?? []);
+      setVppLoopback(vpp?.loopback ?? []);
+      setVppVxlanIfaces(vpp?.vxlan ?? []);
+      setVppXconnect(vpp?.xconnect ?? []);
+      setVppSettingsInterfaces(vpp?.settings_interfaces ?? []);
+      setVppFeatureInterfaces(vpp?.feature_interfaces ?? []);
+      setVppPppoeServerInterfaces(vpp?.pppoe_server_interfaces ?? []);
+      setVppTunnelSourceAddresses(vpp?.tunnel_source_addresses ?? []);
+      setVtiInterfaces(vtiData?.interfaces ?? []);
+      setVtiCapabilities(vtiCapData);
+      setWirelessInterfaces(wirelessData?.interfaces ?? []);
+      setWirelessCapabilities(wirelessCapData);
+      setWwanInterfaces(wwanData?.interfaces ?? []);
+      setWwanCapabilities(wwanCapData);
+      setRefusedTypes(reads.refused);
+      // Only now: until a load succeeds, the lists in state are those of an earlier one.
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) {
+        setError(answeredMessage(err, t("page.loadFailed")));
+      }
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
-  const loadData = async () => {
-    try {
-      setError(null);
-      const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
-        ethernetService.getConfig(),
-        ethernetService.getCapabilities(),
-        wireguardService.getConfig(),
-        vxlanService.getConfig(),
-        vxlanService.getCapabilities(),
-        tunnelService.getConfig(),
-        tunnelService.getCapabilities(),
-        dummyService.getConfig(),
-        dummyService.getCapabilities(),
-        geneveService.getConfig(),
-        geneveService.getCapabilities(),
-        inputService.getConfig(),
-        inputService.getCapabilities(),
-        l2tpv3Service.getConfig(),
-        l2tpv3Service.getCapabilities(),
-        loopbackService.getConfig(),
-        loopbackService.getCapabilities(),
-        macsecService.getConfig(),
-        macsecService.getCapabilities(),
-        bondingService.getConfig(),
-        bondingService.getCapabilities(),
-        bridgeService.getConfig(),
-        bridgeService.getCapabilities(),
-        pppoeService.getConfig(),
-        pppoeService.getCapabilities(),
-        pseudoEthernetService.getConfig(),
-        pseudoEthernetService.getCapabilities(),
-        sstpcService.getConfig(),
-        sstpcService.getCapabilities(),
-        virtualEthernetService.getConfig(),
-        virtualEthernetService.getCapabilities(),
-        vppService.getConfig(),
-        vppService.getCapabilities(),
-        vtiService.getConfig(),
-        vtiService.getCapabilities(),
-        wirelessService.getConfig(),
-        wirelessService.getCapabilities(),
-        wwanService.getConfig(),
-        wwanService.getCapabilities(),
-      ]);
-      setInterfaces(configData.interfaces);
-      setCapabilities(capabilitiesData);
-      setWireGuardInterfaces(wgData.interfaces);
-      setVxlanInterfaces(vxlanData.interfaces);
-      setVxlanCapabilities(vxlanCapData);
-      setTunnelInterfaces(tunnelData.interfaces);
-      setTunnelCapabilities(tunnelCapData);
-      setDummyInterfaces(dummyData.interfaces);
-      setDummyCapabilities(dummyCapData);
-      setGeneveInterfaces(geneveData.interfaces);
-      setGeneveCapabilities(geneveCapData);
-      setInputInterfaces(inputData.interfaces);
-      setInputCapabilities(inputCapData);
-      setL2tpv3Interfaces(l2tpv3Data.interfaces);
-      setL2tpv3Capabilities(l2tpv3CapData);
-      setLoopbackInterfaces(loopbackData.interfaces);
-      setLoopbackCapabilities(loopbackCapData);
-      setMacsecInterfaces(macsecData.interfaces);
-      setMacsecCapabilities(macsecCapData);
-      setBondingInterfaces(bondingData.interfaces);
-      setBondingCapabilities(bondingCapData);
-      setBridgeInterfaces(bridgeData.interfaces);
-      setBridgeCapabilities(bridgeCapData);
-      setPppoeInterfaces(pppoeData.interfaces);
-      setPppoeCapabilities(pppoeCapData);
-      setPseudoEthernetInterfaces(pseudoEthernetData.interfaces);
-      setPseudoEthernetCapabilities(pseudoEthernetCapData);
-      setSstpcInterfaces(sstpcData.interfaces);
-      setSstpcCapabilities(sstpcCapData);
-      setVirtualEthernetInterfaces(virtualEthernetData.interfaces);
-      setVirtualEthernetCapabilities(virtualEthernetCapData);
-      setVppCapabilities(vppCapData);
-      if (vppCapData.supported) {
-        setVppBonding(vppData.bonding);
-        setVppBridge(vppData.bridge);
-        setVppGre(vppData.gre);
-        setVppIpip(vppData.ipip);
-        setVppLoopback(vppData.loopback);
-        setVppVxlanIfaces(vppData.vxlan);
-        setVppXconnect(vppData.xconnect);
-      }
-      setVtiInterfaces(vtiData.interfaces);
-      setVtiCapabilities(vtiCapData);
-      setWirelessInterfaces(wirelessData.interfaces);
-      setWirelessCapabilities(wirelessCapData);
-      setWwanInterfaces(wwanData.interfaces);
-      setWwanCapabilities(wwanCapData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
+  // Refresh, and the reload after an ethernet, bonding, bridge, pseudo-ethernet, virtual-ethernet, WWAN, wireless, tunnel or VLAN save: re-read the device (a save just
+  // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
+  const reload = () => {
+    setRefreshing(true);
+    void loadData(true);
   };
 
   useEffect(() => {
@@ -535,16 +737,21 @@ function InterfacesPageInner() {
   }, []);
 
   useEffect(() => {
-    if (!interfaces.length) return;
+    if (error || !interfaces.length) return;
     let cancelled = false;
+    let reading = false;
     const refreshTransceivers = async () => {
+      // A router that is slow to answer is not asked again before it has.
+      if (reading) return;
+      reading = true;
       const entries = await Promise.all(interfaces.map(async (iface) => {
         try {
-          return [iface.name, await ethernetService.getTransceiver(iface.name)] as const;
+          return [iface.name, await apiClient.whenFree(() => ethernetService.getTransceiver(iface.name))] as const;
         } catch {
           return [iface.name, null] as const;
         }
       }));
+      reading = false;
       if (!cancelled) setTransceiverStatuses(Object.fromEntries(entries));
     };
     void refreshTransceivers();
@@ -553,7 +760,7 @@ function InterfacesPageInner() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [interfaces]);
+  }, [interfaces, error]);
 
   // Extract VIF (802.1Q) sub-interfaces
   const allVifs: VLANWithParent[] = interfaces.flatMap((iface) =>
@@ -588,9 +795,8 @@ function InterfacesPageInner() {
   const countNestedVlanInterfaces = <T extends {
     vif?: unknown[];
     vif_s?: Array<{ vif_c?: unknown[] }>;
-    vifs?: unknown[];
   }>(items: T[]) => items.reduce(
-    (total, iface) => total + 1 + (iface.vif?.length ?? 0) + (iface.vifs?.length ?? 0) +
+    (total, iface) => total + 1 + (iface.vif?.length ?? 0) +
       (iface.vif_s?.length ?? 0) + (iface.vif_s?.reduce((subTotal, vifS) => subTotal + (vifS.vif_c?.length ?? 0), 0) ?? 0),
     0
   );
@@ -611,7 +817,11 @@ function InterfacesPageInner() {
   const totalPseudoEthernet = countNestedVlanInterfaces(pseudoEthernetInterfaces);
   const totalSstpc = sstpcInterfaces.length;
   const totalVirtualEthernet = countNestedVlanInterfaces(virtualEthernetInterfaces);
-  const totalVpp = vppBonding.length + vppBridge.length + vppGre.length + vppIpip.length + vppLoopback.length + vppVxlanIfaces.length + vppXconnect.length;
+  const vppRows: VppRows = {
+    bonding: vppBonding, bridge: vppBridge, gre: vppGre, ipip: vppIpip,
+    loopback: vppLoopback, vxlan: vppVxlanIfaces, xconnect: vppXconnect,
+  };
+  const totalVpp = ALL_VPP_SUB_TYPES.reduce((sum, st) => sum + vppRows[st].length, 0);
   const totalVti = vtiInterfaces.length;
   const totalWireless = wirelessInterfaces.length;
   const totalWwan = wwanInterfaces.length;
@@ -645,30 +855,28 @@ function InterfacesPageInner() {
     );
   };
 
-  // Bond-parent VLANs (same shape as ethernet VLANs so the shared modals work)
+  // Bond-parent VLANs (the ethernet VLAN shape, so the shared modals edit them)
   const bondVifs: VLANWithParent[] = bondingInterfaces.flatMap((iface) =>
-    (iface.vifs || []).map((vif) => ({
-      ...bondVifToVlanShape(vif),
+    iface.vif.map((vif) => ({
+      ...vif,
       parentInterface: iface.name,
       fullName: `${iface.name}.${vif.vlan_id}`,
-    } as unknown as VLANWithParent))
+    }))
   );
   const bondVifS: VIFSWithParent[] = bondingInterfaces.flatMap((iface) =>
-    (iface.vif_s || []).map((vifs) => ({
-      ...bondVifToVlanShape(vifs),
+    iface.vif_s.map((vifs) => ({
+      ...vifs,
       parentInterface: iface.name,
       fullName: `${iface.name}.${vifs.vlan_id}`,
-    } as unknown as VIFSWithParent))
+    }))
   );
-  const bondVifC: VIFCWithParent[] = bondingInterfaces.flatMap((iface) =>
-    (iface.vif_s || []).flatMap((vifs) =>
-      (vifs.vif_c || []).map((vifc) => ({
-        ...bondVifToVlanShape(vifc),
-        parentInterface: iface.name,
-        sVlanId: vifs.vlan_id,
-        fullName: `${iface.name}.${vifs.vlan_id}.${vifc.vlan_id}`,
-      } as unknown as VIFCWithParent))
-    )
+  const bondVifC: VIFCWithParent[] = bondVifS.flatMap((vifs) =>
+    vifs.vif_c.map((vifc) => ({
+      ...vifc,
+      parentInterface: vifs.parentInterface,
+      sVlanId: vifs.vlan_id,
+      fullName: `${vifs.parentInterface}.${vifs.vlan_id}.${vifc.vlan_id}`,
+    }))
   );
   const totalEthernetVlans = allVifs.length + allVifS.length + allVifC.length;
   const totalBondingVlans = bondVifs.length + bondVifS.length + bondVifC.length;
@@ -679,32 +887,122 @@ function InterfacesPageInner() {
   const activeVifs = isBondVlan ? bondVifs : allVifs;
   const activeVifS = isBondVlan ? bondVifS : allVifS;
   const activeVifC = isBondVlan ? bondVifC : allVifC;
-  const vlanModalInterfaces = isBondVlan ? bondingInterfaces : interfaces;
-  const vlanModalCapabilities = isBondVlan
-    ? (bondingCapabilities ? bondingVlanCapabilities(bondingCapabilities) : null)
-    : capabilities;
-  const vlanModalService = isBondVlan ? bondingVlanService : undefined;
+  // What the VLAN dialogs edit against, per parent type.
+  const vlanContext = (parentType: VlanParentType) =>
+    parentType === "bonding"
+      ? {
+          parents: bondingInterfaces.map(bondAsVlanParent),
+          capabilities: bondingSubCapabilities(bondingCapabilities),
+          service: bondingService,
+        }
+      : { parents: interfaces, capabilities: ethernetSubCapabilities(capabilities), service: ethernetService };
+  const openVlanModal = (level: VlanLevel, existing: VlanRow | null) => {
+    setVlanModal({ level, parentType: vlanParent, existing });
+    setVlanModalKey((key) => key + 1);
+    setVlanModalOpen(true);
+  };
+  const openDeleteVlan = (target: VlanDeleteTarget) => openDelete({ kind: "vlan", parentType: vlanParent, target });
+
+  // The page delete confirm of the subject as the lists on screen have it; null once a refresh dropped it.
+  const confirmOf = <T extends { name: string }>(
+    rows: T[],
+    name: string,
+    done: () => Promise<unknown> | void,
+    build: (row: T) => PageConfirmAction,
+  ): PageConfirmAction | null => {
+    const row = rows.find((r) => r.name === name);
+    return row ? { ...build(row), onSuccess: () => void done() } : null;
+  };
+  const deleteConfirm = (subject: DeleteSubject): PageConfirmAction | null => {
+    switch (subject.kind) {
+      case "ethernet":
+        return confirmOf(interfaces, subject.name, reload, deleteActions.ethernet);
+      case "vxlan":
+        return confirmOf(vxlanInterfaces, subject.name, loadData, deleteActions.vxlan);
+      case "tunnel":
+        return confirmOf(tunnelInterfaces, subject.name, reload, deleteActions.tunnel);
+      case "dummy":
+        return confirmOf(dummyInterfaces, subject.name, loadData, deleteActions.dummy);
+      case "geneve":
+        return confirmOf(geneveInterfaces, subject.name, loadData, deleteActions.geneve);
+      case "input":
+        return confirmOf(inputInterfaces, subject.name, loadData, deleteActions.input);
+      case "l2tpv3":
+        return confirmOf(l2tpv3Interfaces, subject.name, loadData, deleteActions.l2tpv3);
+      case "loopback":
+        return confirmOf(loopbackInterfaces, subject.name, loadData, deleteActions.loopback);
+      case "macsec":
+        return confirmOf(macsecInterfaces, subject.name, loadData, deleteActions.macsec);
+      case "bonding":
+        return confirmOf(bondingInterfaces, subject.name, reload, deleteActions.bonding);
+      case "pppoe":
+        return confirmOf(pppoeInterfaces, subject.name, loadData, deleteActions.pppoe);
+      case "pseudo-ethernet":
+        return confirmOf(pseudoEthernetInterfaces, subject.name, reload, deleteActions.pseudoEthernet);
+      case "sstpc":
+        return confirmOf(sstpcInterfaces, subject.name, loadData, deleteActions.sstpc);
+      case "virtual-ethernet":
+        return confirmOf(virtualEthernetInterfaces, subject.name, reload, (row) =>
+          deleteActions.virtualEthernet(row, virtualEthernetInterfaces.filter((i) => i.name !== row.name)),
+        );
+      case "vti":
+        return confirmOf(vtiInterfaces, subject.name, loadData, deleteActions.vti);
+      case "wireless":
+        return confirmOf(wirelessInterfaces, subject.name, reload, deleteActions.wireless);
+      case "wwan":
+        return confirmOf(wwanInterfaces, subject.name, reload, deleteActions.wwan);
+      case "bridge":
+        return confirmOf(bridgeInterfaces, subject.name, reload, deleteActions.bridge);
+      case "vlan": {
+        const { parents, service } = {
+          ethernet: { parents: interfaces, service: ethernetService },
+          bonding: { parents: bondingInterfaces, service: bondingService },
+          bridge: { parents: bridgeInterfaces, service: bridgeService },
+        }[subject.parentType];
+        const row = findVlanTarget(parents, subject.target);
+        return row ? { ...deleteActions.vlan(subject.target, row, service), onSuccess: () => void reload() } : null;
+      }
+      case "vpp": {
+        const target = subject;
+        if (!vppRows[target.subType].some((row) => row.name === target.name)) return null;
+        return {
+          title: tVpp("delete.title", { type: vppSubTypeLabel(target.subType), name: target.name }),
+          description: tVpp("delete.confirm"),
+          confirmLabel: tc("deleteInterface"),
+          failedMessage: tVpp("delete.failed"),
+          destructive: true,
+          run: async () => {
+            // What the lab would refuse to remove is said here, without posting.
+            const hold = vppRemovalHold(target.subType, target.name, {
+              rows: vppRows,
+              featureInterfaces: vppFeatureInterfaces,
+              pppoeServerInterfaces: vppPppoeServerInterfaces,
+            });
+            if (hold) {
+              const name = target.name;
+              const message =
+                hold.kind === "member"
+                  ? tVpp("delete.inUse", { name, owner: hold.owner })
+                  : hold.kind === "feature"
+                    ? tVpp("delete.inFeature", { name, held: hold.held })
+                    : tVpp("delete.inPppoe", { name, held: hold.held });
+              throw new Error(message);
+            }
+            return vppService.deleteInterface(target.subType, target.name);
+          },
+          onSuccess: () => void loadData(),
+        };
+      }
+    }
+  };
+  const currentDelete = deleteState && deleteConfirm(deleteState.subject);
+  if (deleteOpen && !currentDelete) setDeleteOpen(false);
 
   const filteredVifs = filterVlan(activeVifs);
   const filteredVifS = filterVlan(activeVifS);
   const filteredVifC = filterVlan(activeVifC);
 
-  const pppoeSourceInterfaces = [
-    ...interfaces.map((iface) => iface.name),
-    ...allVifs.map((vif) => vif.fullName),
-    ...allVifS.map((vif) => vif.fullName),
-    ...allVifC.map((vif) => vif.fullName),
-    ...bondingInterfaces.map((iface) => iface.name),
-    ...bondVifs.map((vif) => vif.fullName),
-    ...bondVifS.map((vif) => vif.fullName),
-    ...bondVifC.map((vif) => vif.fullName),
-  ].filter((name, index, names) => names.indexOf(name) === index);
-
-  const handleCreateVlan = () => {
-    if (vlanSubTab === "vif") setIsCreateVLANModalOpen(true);
-    else if (vlanSubTab === "vif-s") setIsCreateVIFSModalOpen(true);
-    else setIsCreateVIFCModalOpen(true);
-  };
+  const handleCreateVlan = () => openVlanModal(vlanSubTab, null);
 
   const vlanTabMessage = {
     vif: "vif",
@@ -719,12 +1017,7 @@ function InterfacesPageInner() {
   };
 
   // Shared VLAN table renderer
-  const renderVlanTable = <T extends { fullName: string; vlan_id: string; parentInterface: string; description?: string | null; addresses?: string[]; vrf?: string | null; disable?: boolean | null }>(
-    items: T[],
-    type: "vif" | "vif-s" | "vif-c",
-    extraColumns?: (item: T) => React.ReactNode,
-    onEdit?: (item: T) => void,
-  ) => {
+  const renderVlanTable = <T extends VlanRow & { fullName: string; sVlanId?: string }>(items: T[], type: VlanLevel) => {
     if (items.length === 0) {
       return (
         <Card className="border-border">
@@ -756,7 +1049,6 @@ function InterfacesPageInner() {
                 <TableHead>{t("table.addresses")}</TableHead>
                 <TableHead>VRF</TableHead>
                 <TableHead>{tc("status")}</TableHead>
-                {extraColumns && <TableHead>{t("table.extra")}</TableHead>}
                 <TableHead className="w-[80px]"></TableHead>
               </TableRow>
             </TableHeader>
@@ -777,7 +1069,7 @@ function InterfacesPageInner() {
                   {type === "vif-c" && (
                     <TableCell>
                       <Badge variant="outline" className="text-xs">
-                        {(item as unknown as VIFCWithParent).sVlanId}
+                        {item.sVlanId}
                       </Badge>
                     </TableCell>
                   )}
@@ -818,39 +1110,39 @@ function InterfacesPageInner() {
                       <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">{tc("enabled")}</Badge>
                     )}
                   </TableCell>
-                  {extraColumns && <TableCell>{extraColumns(item)}</TableCell>}
                   <TableCell>
                     <div className="flex gap-1 justify-end">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onEdit?.(item)}
-                        className="h-7 w-7 p-0"
-                        disabled={!canWriteVlanParentType}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          const base = {
-                            type,
-                            parentInterface: item.parentInterface,
-                            vlanId: item.vlan_id,
-                            description: item.description,
-                            addresses: item.addresses,
-                          } as typeof deletingVLAN;
-                          if (type === "vif-c") {
-                            base!.sVlanId = (item as unknown as VIFCWithParent).sVlanId;
-                          }
-                          setDeletingVLAN(base);
-                        }}
-                        className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                        disabled={!canWriteVlanParentType}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      {canWriteVlanParentType && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openVlanModal(type, item)}
+                            className="h-7 w-7 p-0"
+                            disabled={refreshing}
+                            aria-label={tc("edit")}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              openDeleteVlan({
+                                level: type,
+                                parentInterface: item.parentInterface,
+                                vlanId: item.vlan_id,
+                                sVlanId: item.sVlanId,
+                              })
+                            }
+                            className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                            disabled={refreshing}
+                            aria-label={tc("delete")}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -964,6 +1256,8 @@ function InterfacesPageInner() {
     );
   });
 
+  // The mode in effect: the set one, or the device default while the leaf is unset.
+  const bondingMode = (iface: BondingInterface) => iface.mode || bondingCapabilities?.defaults.mode || "";
   const filteredBonding = bondingInterfaces.filter((iface) => {
     if (searchQuery === "") return true;
     const q = searchQuery.toLowerCase();
@@ -971,7 +1265,7 @@ function InterfacesPageInner() {
       iface.name.toLowerCase().includes(q) ||
       (iface.description || "").toLowerCase().includes(q) ||
       iface.addresses?.some((addr) => addr.toLowerCase().includes(q)) ||
-      (iface.mode || "").toLowerCase().includes(q) ||
+      bondingMode(iface).toLowerCase().includes(q) ||
       iface.members?.some((m) => m.toLowerCase().includes(q))
     );
   });
@@ -999,6 +1293,8 @@ function InterfacesPageInner() {
     );
   });
 
+  // The mode in effect: the set one, or the device default while the leaf is unset.
+  const pseudoEthernetMode = (iface: PseudoEthernetInterface) => iface.mode || pseudoEthernetCapabilities?.defaults.mode || "";
   const filteredPseudoEthernet = pseudoEthernetInterfaces.filter((iface) => {
     if (searchQuery === "") return true;
     const q = searchQuery.toLowerCase();
@@ -1074,37 +1370,84 @@ function InterfacesPageInner() {
     return items.filter((i) => i.name.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q));
   };
 
-  const vppSubTabData: Record<VppSubType, { items: VppAnyConfig[]; label: string }> = {
-    bonding: { items: filterVppIface(vppBonding), label: t("types.bonding") },
-    bridge: { items: filterVppIface(vppBridge), label: t("types.bridge") },
-    gre: { items: filterVppIface(vppGre), label: "GRE" },
-    ipip: { items: filterVppIface(vppIpip), label: "IPIP" },
-    loopback: { items: filterVppIface(vppLoopback), label: t("types.loopback") },
-    vxlan: { items: filterVppIface(vppVxlanIfaces), label: "VXLAN" },
-    xconnect: { items: filterVppIface(vppXconnect), label: "XConnect" },
-  };
+  const vppSubTabData = Object.fromEntries(
+    ALL_VPP_SUB_TYPES.map((st) => [st, { items: filterVppIface<VppAnyConfig>(vppRows[st]), label: vppSubTypeLabel(st) }]),
+  ) as Record<VppSubType, { items: VppAnyConfig[]; label: string }>;
+
+  // No type to show (and no failed load, which has its own view below): the spinner while the first
+  // load runs, then the one case left, a user none of whose types this router offers.
+  if (!error && selectedType === null) {
+    return (
+      <AppLayout>
+        {loading ? (
+          <PageLoading />
+        ) : (
+          <div className="flex items-center justify-center h-full">
+            <p className="text-sm text-muted-foreground">{t("page.noTypes")}</p>
+          </div>
+        )}
+      </AppLayout>
+    );
+  }
+
+  const searchLabel =
+    selectedType === "ethernet" ? t("search.ethernet")
+    : selectedType === "vlan" ? t("search.vlan")
+    : selectedType === "vxlan" ? t("search.vxlan")
+    : selectedType === "tunnel" ? t("search.tunnel")
+    : selectedType === "dummy" ? t("search.dummy")
+    : selectedType === "geneve" ? t("search.geneve")
+    : selectedType === "input" ? t("search.input")
+    : selectedType === "l2tpv3" ? t("search.l2tpv3")
+    : selectedType === "loopback" ? t("search.loopback")
+    : selectedType === "bonding" ? t("search.bonding")
+    : selectedType === "bridge" ? t("search.bridge")
+    : selectedType === "pppoe" ? t("search.pppoe")
+    : selectedType === "pseudo-ethernet" ? t("search.pseudoEthernet")
+    : selectedType === "virtual-ethernet" ? t("search.virtualEthernet")
+    : t("search.default");
+
+  // A load failed: the lists, totals and capabilities in state are those of an earlier load (or
+  // none), so nothing that shows or uses them is rendered until a load succeeds.
+  if (error) {
+    return (
+      <AppLayout>
+        <PageLoadFailed
+          message={error}
+          onRetry={() => {
+            setLoading(true);
+            void loadData();
+          }}
+          busy={loading}
+        />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
-      <div className="flex h-full overflow-hidden">
+      <SplitPage className="overflow-y-hidden">
         {/* Left Sidebar - Interface Type Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full min-h-0">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-lg font-semibold text-foreground">{t("page.title")}</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {t("page.total", { count: totalInterfaces + totalVlans + totalWireGuard + totalVxlan + totalTunnel + totalDummy + totalGeneve + totalInput + totalL2tpv3 + totalLoopback + totalMacsec + totalBonding + totalBridge + totalPppoe + totalPseudoEthernet + totalSstpc + totalVirtualEthernet + totalVpp + totalVti + totalWireless + totalWwan })}
-                </p>
+                {!loading && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {t("page.total", { count: totalInterfaces + totalVlans + totalWireGuard + totalVxlan + totalTunnel + totalDummy + totalGeneve + totalInput + totalL2tpv3 + totalLoopback + totalMacsec + totalBonding + totalBridge + totalPppoe + totalPseudoEthernet + totalSstpc + totalVirtualEthernet + totalVpp + totalVti + totalWireless + totalWwan })}
+                  </p>
+                )}
               </div>
               <Button
                 variant="outline"
                 size="icon"
-                onClick={loadData}
-                disabled={loading}
+                onClick={reload}
+                disabled={loading || refreshing}
                 className="h-8 w-8"
+                aria-label={tc("refresh")}
               >
-                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-4 w-4 ${loading || refreshing ? "animate-spin" : ""}`} />
               </Button>
             </div>
           </div>
@@ -1114,20 +1457,11 @@ function InterfacesPageInner() {
           {/* Interface Type List */}
           <ScrollArea className="flex-1 min-h-0 overflow-hidden px-3">
             {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <LoadingSpinner message="" size="sm" />
-              </div>
-            ) : error ? (
-              <div className="p-4">
-                <div className="flex items-center gap-2 text-destructive text-sm">
-                  <AlertCircle className="h-4 w-4" />
-                  <span>{t("page.failedToLoad")}</span>
-                </div>
-              </div>
+              <PartLoading />
             ) : (
               <div className="space-y-1 py-3">
                 {/* Bonding */}
-                {(canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("bonding") && (
                 <button
                   onClick={() => setSelectedType("bonding")}
                   className={cn(
@@ -1163,7 +1497,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Bridge */}
-                {(canRead(FeatureGroup.BRIDGE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("bridge") && (
                 <button
                   onClick={() => setSelectedType("bridge")}
                   className={cn(
@@ -1199,7 +1533,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Dummy */}
-                {(canRead(FeatureGroup.DUMMY) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("dummy") && (
                 <button
                   onClick={() => setSelectedType("dummy")}
                   className={cn(
@@ -1235,7 +1569,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Ethernet */}
-                {(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("ethernet") && (
                 <button
                   onClick={() => setSelectedType("ethernet")}
                   className={cn(
@@ -1271,7 +1605,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* GENEVE */}
-                {(canRead(FeatureGroup.GENEVE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("geneve") && (
                 <button
                   onClick={() => setSelectedType("geneve")}
                   className={cn(
@@ -1307,7 +1641,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Input */}
-                {(canRead(FeatureGroup.INPUT_IFACE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("input") && (
                 <button
                   onClick={() => setSelectedType("input")}
                   className={cn(
@@ -1343,6 +1677,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* L2TPv3 */}
+                {offeredTypes.includes("l2tpv3") && (
                 <button
                   onClick={() => setSelectedType("l2tpv3")}
                   className={cn(
@@ -1375,9 +1710,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* Loopback */}
-                {(canRead(FeatureGroup.LOOPBACK) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("loopback") && (
                 <button
                   onClick={() => setSelectedType("loopback")}
                   className={cn(
@@ -1413,7 +1749,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* MACsec */}
-                {(canRead(FeatureGroup.MACSEC) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("macsec") && (
                 <button
                   onClick={() => setSelectedType("macsec")}
                   className={cn(
@@ -1449,7 +1785,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* PPPoE */}
-                {(canRead(FeatureGroup.PPPOE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("pppoe") && (
                   <button
                     onClick={() => setSelectedType("pppoe")}
                     className={cn(
@@ -1485,7 +1821,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Pseudo-Ethernet */}
-                {canRead(FeatureGroup.INTERFACES) && (
+                {offeredTypes.includes("pseudo-ethernet") && (
                   <button
                     onClick={() => setSelectedType("pseudo-ethernet")}
                     className={cn(
@@ -1521,7 +1857,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* SSTPC */}
-                {(canRead(FeatureGroup.SSTPC) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("sstpc") && (
                   <button
                     onClick={() => setSelectedType("sstpc")}
                     className={cn(
@@ -1557,6 +1893,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Tunnel */}
+                {offeredTypes.includes("tunnel") && (
                 <button
                   onClick={() => setSelectedType("tunnel")}
                   className={cn(
@@ -1589,9 +1926,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* Virtual Ethernet */}
-                {canRead(FeatureGroup.INTERFACES) && (
+                {offeredTypes.includes("virtual-ethernet") && (
                   <button
                     onClick={() => setSelectedType("virtual-ethernet")}
                     className={cn(
@@ -1626,7 +1964,8 @@ function InterfacesPageInner() {
                   </button>
                 )}
 
-                {/* VLAN */}
+                {/* VLAN: the VLANs of the ethernet and bonding interfaces */}
+                {offeredTypes.includes("vlan") && (
                 <button
                   onClick={() => setSelectedType("vlan")}
                   className={cn(
@@ -1659,9 +1998,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* VPP — only shown when capabilities confirm VyOS 1.5+ support */}
-                {canRead(FeatureGroup.INTERFACES) && vppCapabilities?.supported && (
+                {offeredTypes.includes("vpp") && (
                   <button
                     onClick={() => setSelectedType("vpp")}
                     className={cn(
@@ -1697,6 +2037,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* VTI */}
+                {offeredTypes.includes("vti") && (
                 <button
                   onClick={() => setSelectedType("vti")}
                   className={cn(
@@ -1729,8 +2070,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* VXLAN */}
+                {offeredTypes.includes("vxlan") && (
                 <button
                   onClick={() => setSelectedType("vxlan")}
                   className={cn(
@@ -1765,8 +2108,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* WireGuard */}
+                {offeredTypes.includes("wireguard") && (
                 <button
                   onClick={() => setSelectedType("wireguard")}
                   className={cn(
@@ -1801,8 +2146,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* Wireless */}
+                {offeredTypes.includes("wireless") && (
                 <button
                   onClick={() => setSelectedType("wireless")}
                   className={cn(
@@ -1835,8 +2182,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* WWAN */}
+                {offeredTypes.includes("wwan") && (
                 <button
                   onClick={() => setSelectedType("wwan")}
                   className={cn(
@@ -1869,19 +2218,20 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
               </div>
             )}
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
           {/* Header */}
           <div className="p-6 pb-4 border-b border-border">
             <div className="flex items-start justify-between mb-4">
               <div className="flex-1">
                 <h1 className="text-2xl font-bold text-foreground">
-                  {selectedType === "ethernet" ? t("titles.ethernet") : selectedType === "vlan" ? t("titles.vlan") : selectedType === "vxlan" ? t("titles.vxlan") : selectedType === "tunnel" ? t("titles.tunnel") : selectedType === "l2tpv3" ? t("titles.l2tpv3") : selectedType === "dummy" ? t("titles.dummy") : selectedType === "geneve" ? t("titles.geneve") : selectedType === "input" ? t("titles.input") : selectedType === "loopback" ? t("titles.loopback") : selectedType === "macsec" ? t("titles.macsec") : selectedType === "bonding" ? t("titles.bonding") : selectedType === "bridge" ? t("titles.bridge") : selectedType === "pppoe" ? t("titles.pppoe") : selectedType === "pseudo-ethernet" ? t("titles.pseudoEthernet") : selectedType === "sstpc" ? t("titles.sstpc") : selectedType === "virtual-ethernet" ? t("titles.virtualEthernet") : selectedType === "vpp" ? t("titles.vpp") : selectedType === "vti" ? t("titles.vti") : selectedType === "wireless" ? t("titles.wireless") : selectedType === "wwan" ? t("titles.wwan") : t("titles.wireguard")}
+                  {selectedType === "ethernet" ? t("titles.ethernet") : selectedType === "vlan" ? tc("shown.vlans") : selectedType === "vxlan" ? t("titles.vxlan") : selectedType === "tunnel" ? t("titles.tunnel") : selectedType === "l2tpv3" ? t("titles.l2tpv3") : selectedType === "dummy" ? t("titles.dummy") : selectedType === "geneve" ? t("titles.geneve") : selectedType === "input" ? t("titles.input") : selectedType === "loopback" ? t("titles.loopback") : selectedType === "macsec" ? t("titles.macsec") : selectedType === "bonding" ? t("titles.bonding") : selectedType === "bridge" ? t("titles.bridge") : selectedType === "pppoe" ? t("titles.pppoe") : selectedType === "pseudo-ethernet" ? t("titles.pseudoEthernet") : selectedType === "sstpc" ? t("titles.sstpc") : selectedType === "virtual-ethernet" ? t("titles.virtualEthernet") : selectedType === "vpp" ? t("titles.vpp") : selectedType === "vti" ? t("titles.vti") : selectedType === "wireless" ? t("titles.wireless") : selectedType === "wwan" ? t("titles.wwan") : t("titles.wireguard")}
                 </h1>
                 <p className="text-sm text-muted-foreground mt-2">
                   {selectedType === "ethernet"
@@ -1937,49 +2287,45 @@ function InterfacesPageInner() {
                   } else if (selectedType === "vxlan") {
                     openVxlanModal(null);
                   } else if (selectedType === "tunnel") {
-                    setIsCreateTunnelModalOpen(true);
+                    openTunnelModal(null);
                   } else if (selectedType === "dummy") {
-                    setIsCreateDummyModalOpen(true);
+                    openDummyModal(null);
                   } else if (selectedType === "geneve") {
-                    setIsCreateGeneveModalOpen(true);
+                    openGeneveModal(null);
                   } else if (selectedType === "input") {
                     setIsCreateInputModalOpen(true);
                   } else if (selectedType === "l2tpv3") {
-                    setIsCreateL2tpv3ModalOpen(true);
+                    openL2tpv3Modal(null);
                   } else if (selectedType === "loopback") {
-                    const existingLo = loopbackInterfaces.find((i) => i.name === "lo");
-                    if (existingLo) {
-                      setEditingLoopback(existingLo);
-                    } else {
-                      setIsCreateLoopbackModalOpen(true);
-                    }
+                    // There is one loopback interface: an existing one is edited.
+                    openLoopbackModal(loopbackInterfaces.find((i) => i.name === "lo") ?? null);
                   } else if (selectedType === "macsec") {
                     openMacsecModal(null);
                   } else if (selectedType === "bonding") {
-                    setIsCreateBondingModalOpen(true);
+                    openBondingModal(null);
                   } else if (selectedType === "bridge") {
-                    setIsCreateBridgeModalOpen(true);
+                    openBridgeModal(null);
                   } else if (selectedType === "pppoe") {
-                    setIsCreatePppoeModalOpen(true);
+                    openPppoeModal(null);
                   } else if (selectedType === "pseudo-ethernet") {
-                    setIsCreatePseudoEthernetModalOpen(true);
+                    openPseudoEthernetModal(null);
                   } else if (selectedType === "sstpc") {
                     setIsCreateSstpcModalOpen(true);
                   } else if (selectedType === "virtual-ethernet") {
-                    setIsCreateVirtualEthernetModalOpen(true);
+                    openVirtualEthernetModal(null);
                   } else if (selectedType === "vpp") {
-                    setIsCreateVppModalOpen(true);
+                    openVppModal(null);
                   } else if (selectedType === "vti") {
-                    setIsCreateVtiModalOpen(true);
+                    openVtiModal(null);
                   } else if (selectedType === "wireless") {
-                    setIsCreateWirelessModalOpen(true);
+                    openWirelessModal(null);
                   } else if (selectedType === "wwan") {
-                    setIsCreateWwanModalOpen(true);
+                    openWwanModal(null);
                   } else {
-                    setIsCreateInterfaceModalOpen(true);
+                    openEthernetModal(null);
                   }
                 }}
-                disabled={!canWriteSelectedType()}
+                disabled={!canWriteSelectedType() || refreshing}
               >
                 <Plus className="h-4 w-4" />
                 {selectedType === "ethernet"
@@ -2029,7 +2375,7 @@ function InterfacesPageInner() {
             {/* VLAN parent-type tabs + sub-tabs */}
             {selectedType === "vlan" && (
               <div className="mb-4 space-y-3">
-                <Tabs value={vlanParent} onValueChange={(v) => setVlanParent(v as "ethernet" | "bonding")}>
+                <Tabs value={vlanParent} onValueChange={setVlanParent}>
                   <TabsList>
                     <TabsTrigger value="ethernet" className="gap-1.5">
                       {t("types.ethernet")}
@@ -2041,7 +2387,7 @@ function InterfacesPageInner() {
                     </TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Tabs value={vlanSubTab} onValueChange={(v) => setVlanSubTab(v as VlanSubTab)}>
+                <Tabs value={vlanSubTab} onValueChange={setVlanSubTab}>
                   <TabsList>
                     <TabsTrigger value="vif" className="gap-1.5">
                       802.1Q VLAN
@@ -2064,37 +2410,8 @@ function InterfacesPageInner() {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder={
-                  selectedType === "ethernet"
-                    ? t("search.ethernet")
-                    : selectedType === "vlan"
-                      ? t("search.vlan")
-                      : selectedType === "vxlan"
-                        ? t("search.vxlan")
-                        : selectedType === "tunnel"
-                          ? t("search.tunnel")
-                          : selectedType === "dummy"
-                            ? t("search.dummy")
-                            : selectedType === "geneve"
-                              ? t("search.geneve")
-                              : selectedType === "input"
-                              ? t("search.input")
-                              : selectedType === "l2tpv3"
-                              ? t("search.l2tpv3")
-                              : selectedType === "loopback"
-                              ? t("search.loopback")
-                              : selectedType === "bonding"
-                              ? t("search.bonding")
-                              : selectedType === "bridge"
-                              ? t("search.bridge")
-                              : selectedType === "pppoe"
-                                ? t("search.pppoe")
-                                : selectedType === "pseudo-ethernet"
-                                  ? t("search.pseudoEthernet")
-                                  : selectedType === "virtual-ethernet"
-                                    ? t("search.virtualEthernet")
-                                    : t("search.default")
-                }
+                placeholder={searchLabel}
+                aria-label={searchLabel}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10"
@@ -2105,21 +2422,7 @@ function InterfacesPageInner() {
           {/* Table Content */}
           <div className="flex-1 overflow-auto p-6">
             {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <LoadingSpinner message={t("page.loading")} size="sm" />
-              </div>
-            ) : error ? (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 text-destructive mt-0.5" />
-                <div className="flex-1">
-                  <h3 className="font-semibold text-destructive">{t("page.failedToLoadInterfaces")}</h3>
-                  <p className="text-sm text-destructive/90 mt-1">{error}</p>
-                  <Button variant="outline" size="sm" onClick={loadData} className="mt-3">
-                    <RefreshCw className="h-3.5 w-3.5 mr-2" />
-                    {t("page.tryAgain")}
-                  </Button>
-                </div>
-              </div>
+              <PaneLoading />
             ) : selectedType === "ethernet" ? (
               /* Ethernet Table */
               filteredInterfaces.length === 0 ? (
@@ -2147,7 +2450,7 @@ function InterfacesPageInner() {
                           <TableHead>{t("table.addresses")}</TableHead>
                           <TableHead>VRF</TableHead>
                           <TableHead>{t("table.macHwId")}</TableHead>
-                          <TableHead>{t("table.vlans")}</TableHead>
+                          <TableHead>{tc("shown.vlans")}</TableHead>
                           <TableHead>{t("table.optic")}</TableHead>
                           <TableHead className="w-[80px]"></TableHead>
                         </TableRow>
@@ -2219,7 +2522,7 @@ function InterfacesPageInner() {
                               <TableCell>
                                 {!opticLabel ? <span className="text-muted-foreground">-</span> : null}
                                 {optic === "none" ? <span className="text-muted-foreground" title={t("optic.noneTitle")}>{t("optic.na")}</span> : null}
-                                {optic === "error" ? <Badge variant="outline" className="cursor-pointer" onClick={openOptic} title={t("optic.errorTitle")}>{t("optic.error")}</Badge> : null}
+                                {optic === "error" ? <Badge variant="outline" className="cursor-pointer" onClick={openOptic} title={t("optic.errorTitle")}>{tc("error")}</Badge> : null}
                                 {optic === "absent" ? <Badge variant="outline" className="cursor-pointer border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400" onClick={openOptic} title={t("optic.absentTitle")}>{t("optic.warning")}</Badge> : null}
                                 {optic === "alarm" ? <Badge variant="destructive" className="cursor-pointer" onClick={openOptic} title={t("optic.alarmTitle")}>{t("optic.alarm")}</Badge> : null}
                                 {optic === "warning" ? <Badge variant="outline" className="cursor-pointer border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400" onClick={openOptic} title={t("optic.warningTitle")}>{t("optic.warning")}</Badge> : null}
@@ -2233,30 +2536,36 @@ function InterfacesPageInner() {
                                       size="sm"
                                       onClick={openOptic}
                                       className="h-7 w-7 p-0"
-                                      disabled={!canRead(FeatureGroup.ETHERNET) && !canRead(FeatureGroup.INTERFACES)}
                                       title={t("actions.viewDiagnostics")}
+                                      aria-label={t("actions.viewDiagnostics")}
                                     >
                                       <Signal className="h-3.5 w-3.5" />
                                     </Button>
                                   ) : null}
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => setEditingInterface(iface)}
-                                    className="h-7 w-7 p-0"
-                                    disabled={!canWrite(FeatureGroup.ETHERNET) && !canWrite(FeatureGroup.INTERFACES)}
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => setDeletingInterface(iface)}
-                                    className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                                    disabled={!canWrite(FeatureGroup.ETHERNET) && !canWrite(FeatureGroup.INTERFACES)}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
+                                  {canWriteType("ethernet") && (
+                                    <>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => openEthernetModal(iface)}
+                                        className="h-7 w-7 p-0"
+                                        disabled={refreshing}
+                                        aria-label={tc("edit")}
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => openDeleteEthernet(iface)}
+                                        className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                                        disabled={refreshing}
+                                        aria-label={tc("delete")}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </Button>
+                                    </>
+                                  )}
                                 </div>
                               </TableCell>
                             </TableRow>
@@ -2273,24 +2582,9 @@ function InterfacesPageInner() {
             ) : selectedType === "vlan" ? (
               /* VLAN Tables - based on sub-tab */
               <>
-                {vlanSubTab === "vif" && renderVlanTable(
-                  filteredVifs,
-                  "vif",
-                  undefined,
-                  (item) => setEditingVLAN(item),
-                )}
-                {vlanSubTab === "vif-s" && renderVlanTable(
-                  filteredVifS,
-                  "vif-s",
-                  undefined,
-                  (item) => setEditingVIFS(item),
-                )}
-                {vlanSubTab === "vif-c" && renderVlanTable(
-                  filteredVifC,
-                  "vif-c",
-                  undefined,
-                  (item) => setEditingVIFC(item),
-                )}
+                {vlanSubTab === "vif" && renderVlanTable(filteredVifs, "vif")}
+                {vlanSubTab === "vif-s" && renderVlanTable(filteredVifS, "vif-s")}
+                {vlanSubTab === "vif-c" && renderVlanTable(filteredVifC, "vif-c")}
               </>
             ) : selectedType === "vxlan" ? (
               /* VXLAN Table */
@@ -2352,12 +2646,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.VXLAN) && (
+                                {canWriteType("vxlan") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVxlan(vx)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVxlan(vx)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2426,7 +2720,7 @@ function InterfacesPageInner() {
                             <TableCell className="text-sm">{tun.source_address || tun.source_interface || "—"}</TableCell>
                             <TableCell className="text-sm">{tun.remote || "—"}</TableCell>
                             <TableCell>
-                              {tun.disabled ? (
+                              {tun.disable ? (
                                 <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">{tc("disabled")}</Badge>
                               ) : (
                                 <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">{tc("enabled")}</Badge>
@@ -2434,12 +2728,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.TUNNEL) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("tunnel") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingTunnel(tun)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openTunnelModal(tun)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingTunnel(tun)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteTunnel(tun)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2514,12 +2808,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.DUMMY) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("dummy") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingDummy(dum)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openDummyModal(dum)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingDummy(dum)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteDummy(dum)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2588,12 +2882,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.GENEVE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("geneve") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingGeneve(gnv)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openGeneveModal(gnv)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingGeneve(gnv)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteGeneve(gnv)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2648,7 +2942,7 @@ function InterfacesPageInner() {
                             <TableCell>
                               {iface.encapsulation ? (
                                 <code className="text-xs font-mono px-1.5 py-0.5 rounded bg-accent text-foreground">{iface.encapsulation}</code>
-                              ) : <span className="text-muted-foreground">udp</span>}
+                              ) : <span className="text-muted-foreground">{l2tpv3Capabilities?.defaults?.encapsulation || "—"}</span>}
                             </TableCell>
                             <TableCell>
                               {iface.disable ? (
@@ -2659,12 +2953,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INTERFACES) && (
+                                {canWriteType("l2tpv3") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingL2tpv3(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openL2tpv3Modal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingL2tpv3(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteL2tpv3(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2726,12 +3020,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.INPUT_IFACE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("input") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingInput(ifb)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingInput(ifb)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingInput(ifb)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteInput(ifb)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2794,12 +3088,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.LOOPBACK) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("loopback") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingLoopback(lo)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openLoopbackModal(lo)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingLoopback(lo)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteLoopback(lo)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2886,12 +3180,12 @@ function InterfacesPageInner() {
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {(canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES)) && (
+                                  {canWriteType("macsec") && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)} aria-label={tc("edit")}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => { setDeletingMacsec(iface); setDeleteMacsecKey((key) => key + 1); setDeleteMacsecOpen(true); }}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteMacsec(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -2973,12 +3267,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.PPPOE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("pppoe") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingPppoe(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPppoeModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingPppoe(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePppoe(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3015,7 +3309,7 @@ function InterfacesPageInner() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("table.sourceInterface")}</TableHead>
+                          <TableHead>{tc("sourceInterface")}</TableHead>
                           <TableHead>{t("table.mode")}</TableHead>
                           <TableHead>{t("table.addresses")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
@@ -3037,14 +3331,14 @@ function InterfacesPageInner() {
                               )}
                             </TableCell>
                             <TableCell>
-                              {iface.mode ? (
+                              {pseudoEthernetMode(iface) ? (
                                 <Badge variant="outline" className={
-                                  iface.mode === "private" ? "bg-muted/50 text-muted-foreground border-muted-foreground/20 text-xs" :
-                                  iface.mode === "vepa" ? "bg-blue-500/10 text-blue-500 border-blue-500/20 text-xs" :
-                                  iface.mode === "bridge" ? "bg-green-500/10 text-green-500 border-green-500/20 text-xs" :
+                                  pseudoEthernetMode(iface) === "private" ? "bg-muted/50 text-muted-foreground border-muted-foreground/20 text-xs" :
+                                  pseudoEthernetMode(iface) === "vepa" ? "bg-blue-500/10 text-blue-500 border-blue-500/20 text-xs" :
+                                  pseudoEthernetMode(iface) === "bridge" ? "bg-green-500/10 text-green-500 border-green-500/20 text-xs" :
                                   "bg-orange-500/10 text-orange-500 border-orange-500/20 text-xs"
                                 }>
-                                  {iface.mode}
+                                  {pseudoEthernetMode(iface)}
                                 </Badge>
                               ) : (
                                 <span className="text-muted-foreground">—</span>
@@ -3068,7 +3362,7 @@ function InterfacesPageInner() {
                               {iface.description || "—"}
                             </TableCell>
                             <TableCell>
-                              {iface.disabled ? (
+                              {iface.disable ? (
                                 <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">{tc("disabled")}</Badge>
                               ) : (
                                 <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">{tc("enabled")}</Badge>
@@ -3076,12 +3370,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INTERFACES) && (
+                                {canWriteType("pseudo-ethernet") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingPseudoEthernet(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPseudoEthernetModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingPseudoEthernet(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePseudoEthernet(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3094,7 +3388,7 @@ function InterfacesPageInner() {
                     </Table>
                   </div>
                   <p className="text-sm text-muted-foreground text-center mt-3">
-                    {t("table.showingInterfaces", { shown: filteredPseudoEthernet.length, total: totalPseudoEthernet })}
+                    {t("table.showingInterfaces", { shown: filteredPseudoEthernet.length, total: pseudoEthernetInterfaces.length })}
                   </p>
                 </>
               )
@@ -3118,8 +3412,8 @@ function InterfacesPageInner() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("table.server")}</TableHead>
-                          <TableHead>{t("table.port")}</TableHead>
+                          <TableHead>{tc("server")}</TableHead>
+                          <TableHead>{tc("port")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           <TableHead className="w-[80px]"></TableHead>
@@ -3153,12 +3447,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.SSTPC) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("sstpc") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingSstpc(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingSstpc(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingSstpc(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteSstpc(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3206,7 +3500,7 @@ function InterfacesPageInner() {
                       </TableHeader>
                       <TableBody>
                         {filteredVirtualEthernet.map((iface) => {
-                          const subIfaceCount = iface.vif.length + iface.vif_s.length;
+                          const subIfaceCount = iface.vif.length + iface.vif_s.reduce((count, vifS) => count + 1 + vifS.vif_c.length, 0);
                           return (
                             <TableRow key={iface.name} className="group">
                               <TableCell>
@@ -3251,7 +3545,7 @@ function InterfacesPageInner() {
                                 {iface.description || "—"}
                               </TableCell>
                               <TableCell>
-                                {iface.disabled ? (
+                                {iface.disable ? (
                                   <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">{tc("disabled")}</Badge>
                                 ) : (
                                   <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">{tc("enabled")}</Badge>
@@ -3259,12 +3553,12 @@ function InterfacesPageInner() {
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {canWrite(FeatureGroup.INTERFACES) && (
+                                  {canWriteType("virtual-ethernet") && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVirtualEthernet(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVirtualEthernetModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVirtualEthernet(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVirtualEthernet(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -3278,7 +3572,7 @@ function InterfacesPageInner() {
                     </Table>
                   </div>
                   <p className="text-sm text-muted-foreground text-center mt-3">
-                    {t("table.showingInterfaces", { shown: filteredVirtualEthernet.length, total: totalVirtualEthernet })}
+                    {t("table.showingInterfaces", { shown: filteredVirtualEthernet.length, total: virtualEthernetInterfaces.length })}
                   </p>
                 </>
               )
@@ -3287,21 +3581,13 @@ function InterfacesPageInner() {
               <>
                 {/* VPP sub-type tab bar */}
                 <div className="mb-4">
-                  <Tabs value={vppSubTab} onValueChange={(v) => setVppSubTab(v as VppSubType)}>
+                  <Tabs value={vppSubTab} onValueChange={setVppSubTab}>
                     <TabsList>
-                      {(["bonding", "bridge", "gre", "ipip", "loopback", "vxlan", "xconnect"] as VppSubType[]).map((st) => {
-                        const counts: Record<VppSubType, number> = {
-                          bonding: vppBonding.length, bridge: vppBridge.length, gre: vppGre.length,
-                          ipip: vppIpip.length, loopback: vppLoopback.length, vxlan: vppVxlanIfaces.length, xconnect: vppXconnect.length,
-                        };
-                        const labels: Record<VppSubType, string> = {
-                          bonding: t("types.bonding"), bridge: t("types.bridge"), gre: "GRE", ipip: "IPIP",
-                          loopback: t("types.loopback"), vxlan: "VXLAN", xconnect: "XConnect",
-                        };
+                      {ALL_VPP_SUB_TYPES.map((st) => {
                         return (
                           <TabsTrigger key={st} value={st} className="gap-1.5">
-                            {labels[st]}
-                            <Badge variant="secondary" className="text-xs px-1.5 py-0 ml-1">{counts[st]}</Badge>
+                            {vppSubTypeLabel(st)}
+                            <Badge variant="secondary" className="text-xs px-1.5 py-0 ml-1">{vppRows[st].length}</Badge>
                           </TabsTrigger>
                         );
                       })}
@@ -3346,7 +3632,7 @@ function InterfacesPageInner() {
                           </TableHeader>
                           <TableBody>
                             {items.map((iface) => {
-                              const subType = getVppSubType(iface.name);
+                              const subType = vppSubTab;
                               const hasDisabled = "disabled" in iface;
                               const isDisabled = hasDisabled && (iface as { disabled: boolean }).disabled;
                               const hasAddresses = "addresses" in iface;
@@ -3370,7 +3656,7 @@ function InterfacesPageInner() {
                                     return (
                                       <TableCell>
                                         {b.members.length > 0 ? (
-                                          <span className="text-sm">{t("vpp.memberCount", { count: b.members.length })}{bviCount > 0 ? t("vpp.bviCount", { count: bviCount }) : ""}</span>
+                                          <span className="text-sm">{t("vpp.bridgeMembers", { count: b.members.length, bvi: bviCount })}</span>
                                         ) : <span className="text-muted-foreground">—</span>}
                                       </TableCell>
                                     );
@@ -3441,12 +3727,12 @@ function InterfacesPageInner() {
                                   )}
                                   <TableCell>
                                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                      {canWrite(FeatureGroup.INTERFACES) && (
+                                      {canWriteType("vpp") && (
                                         <>
-                                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVpp({ data: iface, subType })}>
+                                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVppModal({ data: iface, subType })} aria-label={tc("edit")}>
                                             <Pencil className="h-3.5 w-3.5" />
                                           </Button>
-                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVpp({ name: iface.name, subType })}>
+                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVpp({ name: iface.name, subType })} aria-label={tc("delete")} disabled={refreshing}>
                                             <Trash2 className="h-3.5 w-3.5" />
                                           </Button>
                                         </>
@@ -3460,7 +3746,7 @@ function InterfacesPageInner() {
                         </Table>
                       </div>
                       <p className="text-sm text-muted-foreground text-center mt-3">
-                        {t("table.showingVpp", { shown: items.length, total: vppSubTabData[vppSubTab].items.length === items.length ? totalVpp : vppSubTabData[vppSubTab].items.length })}
+                        {t("table.showingVpp", { shown: items.length, total: vppRows[vppSubTab].length })}
                       </p>
                     </>
                   );
@@ -3499,9 +3785,9 @@ function InterfacesPageInner() {
                           <TableRow key={bond.name} className="group">
                             <TableCell><code className="font-semibold font-mono text-foreground">{bond.name}</code></TableCell>
                             <TableCell>
-                              {bond.mode ? (
+                              {bondingMode(bond) ? (
                                 <Badge variant="outline" className="bg-orange-500/10 text-orange-500 border-orange-500/20 text-xs">
-                                  {bond.mode}
+                                  {bondingMode(bond)}
                                 </Badge>
                               ) : <span className="text-muted-foreground">—</span>}
                             </TableCell>
@@ -3531,12 +3817,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.BONDING) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("bonding") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingBonding(bond)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openBondingModal(bond)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingBonding(bond)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteBonding(bond)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3585,16 +3871,18 @@ function InterfacesPageInner() {
                       <TableBody>
                         {filteredBridge.map((br) => {
                           const isExpanded = expandedBridges.has(br.name);
-                          const vifCount = br.vifs?.length ?? 0;
+                          const vifCount = br.vif.length;
                           return (
-                            <>
-                              <TableRow key={br.name} className="group">
+                            <Fragment key={br.name}>
+                              <TableRow className="group">
                                 <TableCell className="pr-0 pl-3">
                                   <Button
                                     variant="ghost"
                                     size="icon"
                                     className="h-6 w-6"
                                     onClick={() => toggleBridgeExpand(br.name)}
+                                    aria-label={t("actions.showVlans", { name: br.name })}
+                                    aria-expanded={isExpanded}
                                   >
                                     <ChevronDown className={cn("h-3.5 w-3.5 transition-transform text-muted-foreground", isExpanded ? "rotate-0" : "-rotate-90")} />
                                   </Button>
@@ -3640,12 +3928,12 @@ function InterfacesPageInner() {
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                    {canWriteType("bridge") && (
                                       <>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingBridge(br)}>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openBridgeModal(br)} aria-label={tc("edit")} disabled={refreshing}>
                                           <Pencil className="h-3.5 w-3.5" />
                                         </Button>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingBridge(br)}>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteBridge(br)} aria-label={tc("delete")} disabled={refreshing}>
                                           <Trash2 className="h-3.5 w-3.5" />
                                         </Button>
                                       </>
@@ -3654,13 +3942,13 @@ function InterfacesPageInner() {
                                 </TableCell>
                               </TableRow>
                               {isExpanded && (
-                                <TableRow key={`${br.name}-vifs`} className="hover:bg-transparent">
+                                <TableRow className="hover:bg-transparent">
                                   <TableCell colSpan={8} className="p-0">
                                     <div className="mx-4 mb-3 mt-1 rounded-lg border bg-muted/30">
                                       <div className="flex items-center justify-between px-4 py-2 border-b">
                                         <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("bridge.vifSubInterfaces", { count: vifCount })}</span>
-                                        {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
-                                          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setCreateVifForBridge(br.name)}>
+                                        {canWriteType("bridge") && (
+                                          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openBridgeVif(br, null)} disabled={refreshing || !br.enable_vlan}>
                                             <Plus className="h-3 w-3 mr-1" /> {t("bridge.addVif")}
                                           </Button>
                                         )}
@@ -3678,7 +3966,7 @@ function InterfacesPageInner() {
                                             </TableRow>
                                           </TableHeader>
                                           <TableBody>
-                                            {br.vifs!.map((vif) => (
+                                            {br.vif.map((vif) => (
                                               <TableRow key={vif.vlan_id} className="group/vif hover:bg-muted/50">
                                                 <TableCell className="py-2 pl-4">
                                                   <code className="font-mono text-sm font-medium">{br.name}.{vif.vlan_id}</code>
@@ -3703,12 +3991,32 @@ function InterfacesPageInner() {
                                                 </TableCell>
                                                 <TableCell className="py-2 pr-3">
                                                   <div className="flex gap-1 opacity-0 group-hover/vif:opacity-100 transition-opacity justify-end">
-                                                    {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                                    {canWriteType("bridge") && (
                                                       <>
-                                                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setEditingVif({ bridge: br.name, vif })}>
+                                                        <Button
+                                                          variant="ghost"
+                                                          size="icon"
+                                                          className="h-6 w-6"
+                                                          onClick={() => openBridgeVif(br, { ...vif, parentInterface: br.name })}
+                                                          aria-label={tc("edit")}
+                                                          disabled={refreshing}
+                                                        >
                                                           <Pencil className="h-3 w-3" />
                                                         </Button>
-                                                        <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => setDeletingVif({ bridge: br.name, vifId: vif.vlan_id })}>
+                                                        <Button
+                                                          variant="ghost"
+                                                          size="icon"
+                                                          className="h-6 w-6 text-destructive"
+                                                          onClick={() =>
+                                                            openDeleteBridgeVif({
+                                                              level: "vif",
+                                                              parentInterface: br.name,
+                                                              vlanId: vif.vlan_id,
+                                                            })
+                                                          }
+                                                          aria-label={tc("delete")}
+                                                          disabled={refreshing}
+                                                        >
                                                           <Trash2 className="h-3 w-3" />
                                                         </Button>
                                                       </>
@@ -3720,13 +4028,15 @@ function InterfacesPageInner() {
                                           </TableBody>
                                         </Table>
                                       ) : (
-                                        <p className="text-sm text-muted-foreground px-4 py-3">{t("bridge.noVifs")}</p>
+                                        <p className="text-sm text-muted-foreground px-4 py-3">
+                                          {br.enable_vlan ? t("bridge.noVifs") : tBridge("vifNeedsVlanAware", { name: br.name })}
+                                        </p>
                                       )}
                                     </div>
                                   </TableCell>
                                 </TableRow>
                               )}
-                            </>
+                            </Fragment>
                           );
                         })}
                       </TableBody>
@@ -3795,12 +4105,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INTERFACES) && (
+                                {canWriteType("vti") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVti(vti)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVtiModal(vti)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVti(vti)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVti(vti)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3827,12 +4137,6 @@ function InterfacesPageInner() {
                       <p className="text-muted-foreground">
                         {searchQuery ? t("empty.wireless.noMatch") : t("empty.wireless.none")}
                       </p>
-                      {!searchQuery && canWrite(FeatureGroup.INTERFACES) && (
-                        <Button variant="outline" size="sm" onClick={() => setIsCreateWirelessModalOpen(true)} className="mt-2 gap-2">
-                          <Plus className="h-4 w-4" />
-                          {t("create.wirelessInterface")}
-                        </Button>
-                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -3855,24 +4159,19 @@ function InterfacesPageInner() {
                       </TableHeader>
                       <TableBody>
                         {filteredWireless.map((iface) => {
-                          const wpaMode = iface.security?.wpa?.mode;
-                          const hasWep = (iface.security?.wep?.key?.length ?? 0) > 0;
-                          const securityBadge = wpaMode === "wpa3"
-                            ? <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">WPA3</Badge>
-                            : wpaMode === "wpa2"
-                              ? <Badge variant="outline" className="bg-blue-500/10 text-blue-500 border-blue-500/20 text-xs">WPA2</Badge>
-                              : (wpaMode === "wpa+wpa2" || wpaMode === "wpa")
-                                ? <Badge variant="outline" className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20 text-xs">WPA</Badge>
-                                : hasWep
-                                  ? <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">WEP</Badge>
-                                  : <Badge variant="outline" className="text-xs">{t("wireless.open")}</Badge>;
-                          const typeBadge = iface.wireless_type === "access-point"
-                            ? <Badge variant="outline" className="bg-blue-500/10 text-blue-500 border-blue-500/20 text-xs">AP</Badge>
-                            : iface.wireless_type === "station"
-                              ? <Badge variant="outline" className="bg-purple-500/10 text-purple-500 border-purple-500/20 text-xs">{t("wireless.station")}</Badge>
-                              : iface.wireless_type === "monitor"
-                                ? <Badge variant="outline" className="text-xs">{t("wireless.monitor")}</Badge>
-                                : <span className="text-muted-foreground">—</span>;
+                          // The WPA mode and the type are shown as the CLI takes them; unset, as the device default.
+                          const wpaMode = iface.security.wpa.configured
+                            ? iface.security.wpa.mode || wirelessCapabilities?.defaults.wpa_mode || "WPA"
+                            : null;
+                          const securityBadge = wpaMode
+                            ? <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs font-mono">{wpaMode}</Badge>
+                            : iface.security.wep.keys.length > 0
+                              ? <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">WEP</Badge>
+                              : <Badge variant="outline" className="text-xs">{t("wireless.open")}</Badge>;
+                          const wirelessType = iface.wireless_type || wirelessCapabilities?.defaults.type;
+                          const typeBadge = wirelessType
+                            ? <Badge variant="outline" className="text-xs font-mono">{wirelessType}</Badge>
+                            : <span className="text-muted-foreground">—</span>;
                           return (
                             <TableRow key={iface.name} className="group">
                               <TableCell><code className="font-semibold font-mono text-foreground">{iface.name}</code></TableCell>
@@ -3898,12 +4197,12 @@ function InterfacesPageInner() {
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {canWrite(FeatureGroup.INTERFACES) && (
+                                  {canWriteType("wireless") && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingWireless(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWirelessModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingWireless(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteWireless(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -3931,12 +4230,6 @@ function InterfacesPageInner() {
                       <p className="text-muted-foreground">
                         {searchQuery ? t("empty.wwan.noMatch") : t("empty.wwan.none")}
                       </p>
-                      {!searchQuery && canWrite(FeatureGroup.INTERFACES) && (
-                        <Button variant="outline" size="sm" onClick={() => setIsCreateWwanModalOpen(true)} className="mt-2 gap-2">
-                          <Plus className="h-4 w-4" />
-                          {t("create.wwanInterface")}
-                        </Button>
-                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -3987,12 +4280,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INTERFACES) && (
+                                {canWriteType("wwan") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingWwan(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWwanModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingWwan(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteWwan(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4029,7 +4322,7 @@ function InterfacesPageInner() {
                         <TableHead>{tc("name")}</TableHead>
                         <TableHead>{tc("description")}</TableHead>
                         <TableHead>{t("table.addresses")}</TableHead>
-                        <TableHead>{t("table.port")}</TableHead>
+                        <TableHead>{tc("port")}</TableHead>
                         <TableHead>{t("table.peers")}</TableHead>
                         <TableHead>{tc("status")}</TableHead>
                       </TableRow>
@@ -4067,43 +4360,19 @@ function InterfacesPageInner() {
               </>
             )}
           </div>
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {/* Ethernet Modals */}
       <ComprehensiveEthernetModal
-        open={isCreateInterfaceModalOpen}
-        onOpenChange={setIsCreateInterfaceModalOpen}
-        mode="create"
+        key={ethernetModalKey}
+        open={ethernetModalOpen}
+        onOpenChange={setEthernetModalOpen}
+        onSuccess={reload}
         capabilities={capabilities}
-        onSuccess={loadData}
+        existing={editingInterface}
+        configuredNames={interfaces.map((i) => i.name)}
       />
-
-      {editingInterface && (
-        <ComprehensiveEthernetModal
-          open={!!editingInterface}
-          onOpenChange={(open) => !open && setEditingInterface(null)}
-          mode="edit"
-          interface={editingInterface}
-          capabilities={capabilities}
-          onSuccess={() => {
-            setEditingInterface(null);
-            loadData();
-          }}
-        />
-      )}
-
-      {deletingInterface && (
-        <DeleteEthernetModal
-          open={!!deletingInterface}
-          onOpenChange={(open) => !open && setDeletingInterface(null)}
-          interface={deletingInterface}
-          onSuccess={() => {
-            setDeletingInterface(null);
-            loadData();
-          }}
-        />
-      )}
 
       <TransceiverDiagnosticsDialog
         interfaceName={diagnosticsInterface}
@@ -4111,103 +4380,16 @@ function InterfacesPageInner() {
         onOpenChange={(open) => !open && setDiagnosticsInterface(null)}
       />
 
-      {/* VIF (802.1Q) Modals */}
-      <ComprehensiveVLANModal
-        open={isCreateVLANModalOpen}
-        onOpenChange={setIsCreateVLANModalOpen}
-        mode="create"
-        interfaces={vlanModalInterfaces}
-        capabilities={vlanModalCapabilities}
-        service={vlanModalService}
-        onSuccess={loadData}
-      />
-
-      {editingVLAN && (
+      {/* VLAN Modals (vif, vif-s and vif-c of ethernet and bond parents) */}
+      {vlanModal && (
         <ComprehensiveVLANModal
-          open={!!editingVLAN}
-          onOpenChange={(open) => !open && setEditingVLAN(null)}
-          mode="edit"
-          vlan={editingVLAN}
-          interfaces={vlanModalInterfaces}
-          capabilities={vlanModalCapabilities}
-          service={vlanModalService}
-          onSuccess={() => {
-            setEditingVLAN(null);
-            loadData();
-          }}
-        />
-      )}
-
-      {/* VIF-S (QinQ Service) Modals */}
-      <ComprehensiveVIFSModal
-        open={isCreateVIFSModalOpen}
-        onOpenChange={setIsCreateVIFSModalOpen}
-        mode="create"
-        interfaces={vlanModalInterfaces}
-        capabilities={vlanModalCapabilities}
-        service={vlanModalService}
-        onSuccess={loadData}
-      />
-
-      {editingVIFS && (
-        <ComprehensiveVIFSModal
-          open={!!editingVIFS}
-          onOpenChange={(open) => !open && setEditingVIFS(null)}
-          mode="edit"
-          vlan={editingVIFS}
-          interfaces={vlanModalInterfaces}
-          capabilities={vlanModalCapabilities}
-          service={vlanModalService}
-          onSuccess={() => {
-            setEditingVIFS(null);
-            loadData();
-          }}
-        />
-      )}
-
-      {/* VIF-C (QinQ Customer) Modals */}
-      <ComprehensiveVIFCModal
-        open={isCreateVIFCModalOpen}
-        onOpenChange={setIsCreateVIFCModalOpen}
-        mode="create"
-        interfaces={vlanModalInterfaces}
-        capabilities={vlanModalCapabilities}
-        service={vlanModalService}
-        onSuccess={loadData}
-      />
-
-      {editingVIFC && (
-        <ComprehensiveVIFCModal
-          open={!!editingVIFC}
-          onOpenChange={(open) => !open && setEditingVIFC(null)}
-          mode="edit"
-          vlan={editingVIFC}
-          interfaces={vlanModalInterfaces}
-          capabilities={vlanModalCapabilities}
-          service={vlanModalService}
-          onSuccess={() => {
-            setEditingVIFC(null);
-            loadData();
-          }}
-        />
-      )}
-
-      {/* Delete VLAN Modal (shared for all types) */}
-      {deletingVLAN && (
-        <DeleteVLANModal
-          open={!!deletingVLAN}
-          onOpenChange={(open) => !open && setDeletingVLAN(null)}
-          vlanType={deletingVLAN.type}
-          parentInterface={deletingVLAN.parentInterface}
-          vlanId={deletingVLAN.vlanId}
-          sVlanId={deletingVLAN.sVlanId}
-          description={deletingVLAN.description}
-          addresses={deletingVLAN.addresses}
-          service={vlanModalService}
-          onSuccess={() => {
-            setDeletingVLAN(null);
-            loadData();
-          }}
+          key={vlanModalKey}
+          level={vlanModal.level}
+          open={vlanModalOpen}
+          onOpenChange={setVlanModalOpen}
+          onSuccess={reload}
+          existing={vlanModal.existing}
+          {...vlanContext(vlanModal.parentType)}
         />
       )}
 
@@ -4222,90 +4404,38 @@ function InterfacesPageInner() {
         bridgeMember={!!editingVxlan && bridgeInterfaces.some((b) => b.members.some((m) => m.name === editingVxlan.name))}
         existing={editingVxlan}
       />
-      <DeleteVxlanModal
-        key={deleteVxlanKey}
-        open={deleteVxlanOpen}
-        onOpenChange={setDeleteVxlanOpen}
-        onSuccess={loadData}
-        interfaceData={deletingVxlan}
-      />
       {/* Tunnel Modals */}
       <TunnelModal
-        open={isCreateTunnelModalOpen || !!editingTunnel}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateTunnelModalOpen(false);
-            setEditingTunnel(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingTunnel(null);
-          loadData();
-        }}
+        key={tunnelModalKey}
+        open={tunnelModalOpen}
+        onOpenChange={setTunnelModalOpen}
+        onSuccess={reload}
         capabilities={tunnelCapabilities}
-        existingInterfaces={tunnelInterfaces.map((i) => i.name)}
+        others={tunnelInterfaces.filter((i) => i.name !== editingTunnel?.name)}
         existing={editingTunnel}
-      />
-      <DeleteTunnelModal
-        open={!!deletingTunnel}
-        onOpenChange={(open) => !open && setDeletingTunnel(null)}
-        onSuccess={() => {
-          setDeletingTunnel(null);
-          loadData();
-        }}
-        interfaceData={deletingTunnel}
       />
       {/* Dummy Modals */}
       <DummyModal
-        open={isCreateDummyModalOpen || !!editingDummy}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateDummyModalOpen(false);
-            setEditingDummy(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingDummy(null);
-          loadData();
-        }}
+        key={dummyModalKey}
+        open={dummyModalOpen}
+        onOpenChange={setDummyModalOpen}
+        onSuccess={loadData}
         capabilities={dummyCapabilities}
-        existingInterfaces={dummyInterfaces.map((i) => i.name)}
+        others={dummyInterfaces.filter((i) => i.name !== editingDummy?.name)}
+        bridgeMember={!!editingDummy && bridgeInterfaces.some((b) => b.members.some((m) => m.name === editingDummy.name))}
+        netnsNames={dummyNetnsNames}
         existing={editingDummy}
-      />
-      <DeleteDummyModal
-        open={!!deletingDummy}
-        onOpenChange={(open) => !open && setDeletingDummy(null)}
-        onSuccess={() => {
-          setDeletingDummy(null);
-          loadData();
-        }}
-        interfaceData={deletingDummy}
       />
       {/* GENEVE Modals */}
       <GeneveModal
-        open={isCreateGeneveModalOpen || !!editingGeneve}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateGeneveModalOpen(false);
-            setEditingGeneve(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingGeneve(null);
-          loadData();
-        }}
+        key={geneveModalKey}
+        open={geneveModalOpen}
+        onOpenChange={setGeneveModalOpen}
+        onSuccess={loadData}
         capabilities={geneveCapabilities}
-        existingInterfaces={geneveInterfaces.map((i) => i.name)}
+        others={geneveInterfaces.filter((i) => i.name !== editingGeneve?.name)}
+        bridgeMember={!!editingGeneve && bridgeInterfaces.some((b) => b.members.some((m) => m.name === editingGeneve.name))}
         existing={editingGeneve}
-      />
-      <DeleteGeneveModal
-        open={!!deletingGeneve}
-        onOpenChange={(open) => !open && setDeletingGeneve(null)}
-        onSuccess={() => {
-          setDeletingGeneve(null);
-          loadData();
-        }}
-        interfaceData={deletingGeneve}
       />
       {/* Input Modals */}
       <InputModal
@@ -4324,65 +4454,25 @@ function InterfacesPageInner() {
         existingInterfaces={inputInterfaces.map((i) => i.name)}
         existing={editingInput}
       />
-      <DeleteInputModal
-        open={!!deletingInput}
-        onOpenChange={(open) => !open && setDeletingInput(null)}
-        onSuccess={() => {
-          setDeletingInput(null);
-          loadData();
-        }}
-        interfaceData={deletingInput}
-      />
       {/* L2TPv3 Modals */}
       <L2TPv3Modal
-        open={isCreateL2tpv3ModalOpen || !!editingL2tpv3}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateL2tpv3ModalOpen(false);
-            setEditingL2tpv3(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingL2tpv3(null);
-          loadData();
-        }}
+        key={l2tpv3ModalKey}
+        open={l2tpv3ModalOpen}
+        onOpenChange={setL2tpv3ModalOpen}
+        onSuccess={loadData}
         capabilities={l2tpv3Capabilities}
-        existingInterfaces={l2tpv3Interfaces.map((i) => i.name)}
+        others={l2tpv3Interfaces.filter((i) => i.name !== editingL2tpv3?.name)}
+        bridgeMember={!!editingL2tpv3 && bridgeInterfaces.some((b) => b.members.some((m) => m.name === editingL2tpv3.name))}
         existing={editingL2tpv3}
-      />
-      <DeleteL2TPv3Modal
-        open={!!deletingL2tpv3}
-        onOpenChange={(open) => !open && setDeletingL2tpv3(null)}
-        onSuccess={() => {
-          setDeletingL2tpv3(null);
-          loadData();
-        }}
-        interfaceData={deletingL2tpv3}
       />
       {/* Loopback Modals */}
       <LoopbackModal
-        open={isCreateLoopbackModalOpen || !!editingLoopback}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateLoopbackModalOpen(false);
-            setEditingLoopback(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingLoopback(null);
-          loadData();
-        }}
+        key={loopbackModalKey}
+        open={loopbackModalOpen}
+        onOpenChange={setLoopbackModalOpen}
+        onSuccess={loadData}
         capabilities={loopbackCapabilities}
         existing={editingLoopback}
-      />
-      <DeleteLoopbackModal
-        open={!!deletingLoopback}
-        onOpenChange={(open) => !open && setDeletingLoopback(null)}
-        onSuccess={() => {
-          setDeletingLoopback(null);
-          loadData();
-        }}
-        interfaceData={deletingLoopback}
       />
       {/* MACsec Modals */}
       <MacsecModal
@@ -4394,94 +4484,42 @@ function InterfacesPageInner() {
         existingInterfaces={macsecInterfaces.map((i) => i.name)}
         existing={editingMacsec}
       />
-      <DeleteMacsecModal
-        key={deleteMacsecKey}
-        open={deleteMacsecOpen}
-        onOpenChange={setDeleteMacsecOpen}
-        onSuccess={loadData}
-        interfaceData={deletingMacsec}
-      />
       {/* Bonding Modals */}
       <BondingModal
-        open={isCreateBondingModalOpen || !!editingBonding}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateBondingModalOpen(false);
-            setEditingBonding(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingBonding(null);
-          loadData();
-        }}
+        key={bondingModalKey}
+        open={bondingModalOpen}
+        onOpenChange={setBondingModalOpen}
+        onSuccess={reload}
         capabilities={bondingCapabilities}
-        existingInterfaces={bondingInterfaces.map((i) => i.name)}
+        others={bondingInterfaces.filter((i) => i.name !== editingBonding?.name)}
+        ethernet={interfaces}
+        bridgeMembers={bridgeInterfaces.flatMap((b) => b.members.map((m) => m.name))}
         existing={editingBonding}
-      />
-      <DeleteBondingModal
-        open={!!deletingBonding}
-        onOpenChange={(open) => !open && setDeletingBonding(null)}
-        onSuccess={() => {
-          setDeletingBonding(null);
-          loadData();
-        }}
-        interfaceData={deletingBonding}
       />
       {/* PPPoE Modals */}
       <PppoeModal
-        open={isCreatePppoeModalOpen || !!editingPppoe}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreatePppoeModalOpen(false);
-            setEditingPppoe(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingPppoe(null);
-          loadData();
-        }}
+        key={pppoeModalKey}
+        open={pppoeModalOpen}
+        onOpenChange={setPppoeModalOpen}
+        onSuccess={loadData}
         capabilities={pppoeCapabilities}
         existingInterfaces={pppoeInterfaces.map((i) => i.name)}
-        availableEthernet={pppoeSourceInterfaces}
         existing={editingPppoe}
       />
-      <DeletePppoeModal
-        open={!!deletingPppoe}
-        onOpenChange={(open) => !open && setDeletingPppoe(null)}
-        onSuccess={() => {
-          setDeletingPppoe(null);
-          loadData();
-        }}
-        interfaceData={deletingPppoe}
-      />
       {/* Pseudo-Ethernet Modals */}
-      <CreatePseudoEthernetModal
-        open={isCreatePseudoEthernetModalOpen}
-        onOpenChange={setIsCreatePseudoEthernetModalOpen}
-        onSuccess={loadData}
-        availableInterfaces={interfaces}
+      <PseudoEthernetModal
+        key={pseudoEthernetModalKey}
+        open={pseudoEthernetModalOpen}
+        onOpenChange={setPseudoEthernetModalOpen}
+        onSuccess={reload}
+        onVlanChange={reload}
         capabilities={pseudoEthernetCapabilities}
-        existingNames={pseudoEthernetInterfaces.map((i) => i.name)}
-      />
-      <EditPseudoEthernetModal
-        open={!!editingPseudoEthernet}
-        onOpenChange={(o) => !o && setEditingPseudoEthernet(null)}
-        onSuccess={() => {
-          setEditingPseudoEthernet(null);
-          loadData();
-        }}
-        interfaceData={editingPseudoEthernet}
-        availableInterfaces={interfaces}
-        capabilities={pseudoEthernetCapabilities}
-      />
-      <DeletePseudoEthernetModal
-        open={!!deletingPseudoEthernet}
-        onOpenChange={(o) => !o && setDeletingPseudoEthernet(null)}
-        onSuccess={() => {
-          setDeletingPseudoEthernet(null);
-          loadData();
-        }}
-        interfaceData={deletingPseudoEthernet}
+        others={pseudoEthernetInterfaces.filter((i) => i.name !== editingPseudoEthernet?.name)}
+        // As the last load has it, so the dialog's VLAN list follows a VLAN save.
+        existing={
+          editingPseudoEthernet &&
+          (pseudoEthernetInterfaces.find((i) => i.name === editingPseudoEthernet.name) ?? editingPseudoEthernet)
+        }
       />
       {/* SSTPC Modals */}
       <SstpcModal
@@ -4500,193 +4538,128 @@ function InterfacesPageInner() {
         existingInterfaces={sstpcInterfaces.map((i) => i.name)}
         existing={editingSstpc}
       />
-      <DeleteSstpcModal
-        open={!!deletingSstpc}
-        onOpenChange={(o) => !o && setDeletingSstpc(null)}
-        onSuccess={() => {
-          setDeletingSstpc(null);
-          loadData();
-        }}
-        interfaceData={deletingSstpc}
-      />
       {/* Virtual Ethernet Modals */}
-      <CreateVirtualEthernetModal
-        open={isCreateVirtualEthernetModalOpen}
-        onOpenChange={setIsCreateVirtualEthernetModalOpen}
-        onSuccess={loadData}
+      <VirtualEthernetModal
+        key={virtualEthernetModalKey}
+        open={virtualEthernetModalOpen}
+        onOpenChange={setVirtualEthernetModalOpen}
+        onSuccess={reload}
+        onVlanChange={reload}
         capabilities={virtualEthernetCapabilities}
-        existingNames={virtualEthernetInterfaces.map((i) => i.name)}
-      />
-      <EditVirtualEthernetModal
-        open={!!editingVirtualEthernet}
-        onOpenChange={(o) => !o && setEditingVirtualEthernet(null)}
-        onSuccess={() => {
-          setEditingVirtualEthernet(null);
-          loadData();
-        }}
-        interfaceData={editingVirtualEthernet}
-        capabilities={virtualEthernetCapabilities}
-      />
-      <DeleteVirtualEthernetModal
-        open={!!deletingVirtualEthernet}
-        onOpenChange={(o) => !o && setDeletingVirtualEthernet(null)}
-        onSuccess={() => {
-          setDeletingVirtualEthernet(null);
-          loadData();
-        }}
-        interfaceData={deletingVirtualEthernet}
+        netnsNames={virtualEthernetNetnsNames}
+        others={virtualEthernetInterfaces.filter((i) => i.name !== editingVirtualEthernet?.name)}
+        // As the last load has it, so the dialog's VLAN list follows a VLAN save.
+        existing={
+          editingVirtualEthernet &&
+          (virtualEthernetInterfaces.find((i) => i.name === editingVirtualEthernet.name) ?? editingVirtualEthernet)
+        }
       />
       {/* VPP Modals */}
       <VppModal
-        open={isCreateVppModalOpen || !!editingVpp}
-        onOpenChange={(o) => {
-          if (!o) {
-            setIsCreateVppModalOpen(false);
-            setEditingVpp(null);
-          }
-        }}
-        onSuccess={() => { setEditingVpp(null); loadData(); }}
+        key={vppModalKey}
+        open={vppModalOpen}
+        onOpenChange={setVppModalOpen}
+        onSuccess={loadData}
         capabilities={vppCapabilities}
-        existingNames={[...vppBonding, ...vppBridge, ...vppGre, ...vppIpip, ...vppLoopback, ...vppVxlanIfaces, ...vppXconnect].map((i) => i.name)}
+        rows={vppRows}
+        settingsInterfaces={vppSettingsInterfaces}
+        featureInterfaces={vppFeatureInterfaces}
+        pppoeServerInterfaces={vppPppoeServerInterfaces}
+        tunnelSourceAddresses={vppTunnelSourceAddresses}
         existing={editingVpp?.data ?? null}
         existingSubType={editingVpp?.subType ?? null}
       />
-      <DeleteVppModal
-        open={!!deletingVpp}
-        onOpenChange={(o) => !o && setDeletingVpp(null)}
-        onSuccess={() => { setDeletingVpp(null); loadData(); }}
-        interfaceData={deletingVpp ? { name: deletingVpp.name } : null}
-        subType={deletingVpp?.subType ?? null}
-      />
       {/* VTI Modals */}
       <VtiModal
-        open={isCreateVtiModalOpen || !!editingVti}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateVtiModalOpen(false);
-            setEditingVti(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingVti(null);
-          loadData();
-        }}
+        key={vtiModalKey}
+        open={vtiModalOpen}
+        onOpenChange={setVtiModalOpen}
+        onSuccess={loadData}
         capabilities={vtiCapabilities}
-        existingInterfaces={vtiInterfaces.map((i) => i.name)}
+        others={vtiInterfaces.filter((i) => i.name !== editingVti?.name)}
         existing={editingVti}
-      />
-      <DeleteVtiModal
-        open={!!deletingVti}
-        onOpenChange={(open) => !open && setDeletingVti(null)}
-        onSuccess={() => {
-          setDeletingVti(null);
-          loadData();
-        }}
-        interfaceData={deletingVti}
       />
       {/* Wireless Modals */}
       <WirelessModal
-        open={isCreateWirelessModalOpen || !!editingWireless}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateWirelessModalOpen(false);
-            setEditingWireless(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingWireless(null);
-          loadData();
-        }}
+        key={wirelessModalKey}
+        open={wirelessModalOpen}
+        onOpenChange={setWirelessModalOpen}
+        onSuccess={reload}
         capabilities={wirelessCapabilities}
-        existingInterfaces={wirelessInterfaces.map((i) => i.name)}
+        others={wirelessInterfaces.filter((i) => i.name !== editingWireless?.name)}
         existing={editingWireless}
-      />
-      <DeleteWirelessModal
-        open={!!deletingWireless}
-        onOpenChange={(open) => !open && setDeletingWireless(null)}
-        onSuccess={() => {
-          setDeletingWireless(null);
-          loadData();
-        }}
-        interfaceData={deletingWireless}
       />
       {/* WWAN Modals */}
       <WwanModal
-        open={isCreateWwanModalOpen || !!editingWwan}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateWwanModalOpen(false);
-            setEditingWwan(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingWwan(null);
-          loadData();
-        }}
+        key={wwanModalKey}
+        open={wwanModalOpen}
+        onOpenChange={setWwanModalOpen}
+        onSuccess={reload}
         capabilities={wwanCapabilities}
-        existingInterfaces={wwanInterfaces.map((i) => i.name)}
+        others={wwanInterfaces.filter((i) => i.name !== editingWwan?.name).map((i) => i.name)}
         existing={editingWwan}
-      />
-      <DeleteWwanModal
-        open={!!deletingWwan}
-        onOpenChange={(open) => !open && setDeletingWwan(null)}
-        onSuccess={() => {
-          setDeletingWwan(null);
-          loadData();
-        }}
-        interfaceData={deletingWwan}
       />
       {/* Bridge Modals */}
       <BridgeModal
-        open={isCreateBridgeModalOpen || !!editingBridge}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateBridgeModalOpen(false);
-            setEditingBridge(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingBridge(null);
-          loadData();
-        }}
+        key={bridgeModalKey}
+        open={bridgeModalOpen}
+        onOpenChange={setBridgeModalOpen}
+        onSuccess={reload}
         capabilities={bridgeCapabilities}
-        existingInterfaces={bridgeInterfaces.map((i) => i.name)}
+        others={bridgeInterfaces
+          .filter((i) => i.name !== editingBridge?.name)
+          .map((i) => ({ name: i.name, members: i.members.map((m) => m.name) }))}
+        bondMembers={bondingInterfaces.flatMap((b) => b.members)}
+        ports={bridgePorts([
+          ...interfaces,
+          ...bondingInterfaces,
+          ...bridgeInterfaces,
+          ...dummyInterfaces,
+          ...vxlanInterfaces,
+          ...geneveInterfaces,
+          ...l2tpv3Interfaces,
+          ...tunnelInterfaces,
+          ...macsecInterfaces,
+          ...pppoeInterfaces,
+          ...pseudoEthernetInterfaces,
+          ...sstpcInterfaces,
+          ...virtualEthernetInterfaces,
+          ...vtiInterfaces,
+          ...wireGuardInterfaces,
+          ...wirelessInterfaces,
+          ...wwanInterfaces,
+        ])}
         existing={editingBridge}
       />
-      <DeleteBridgeModal
-        open={!!deletingBridge}
-        onOpenChange={(open) => !open && setDeletingBridge(null)}
-        onSuccess={() => {
-          setDeletingBridge(null);
-          loadData();
-        }}
-        interfaceData={deletingBridge}
-      />
-      <BridgeVifModal
-        open={!!createVifForBridge || !!editingVif}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateVifForBridge(null);
-            setEditingVif(null);
-          }
-        }}
-        onSuccess={() => {
-          setCreateVifForBridge(null);
-          setEditingVif(null);
-          loadData();
-        }}
-        interfaceName={editingVif?.bridge ?? createVifForBridge ?? ""}
-        existingVlanIds={bridgeInterfaces.find((b) => b.name === (editingVif?.bridge ?? createVifForBridge))?.vifs?.map((v) => v.vlan_id) ?? []}
-        existing={editingVif?.vif ?? null}
-      />
-      <DeleteBridgeVifModal
-        open={!!deletingVif}
-        onOpenChange={(open) => { if (!open) setDeletingVif(null); }}
-        onSuccess={() => { setDeletingVif(null); loadData(); }}
-        interfaceName={deletingVif?.bridge ?? ""}
-        vlanId={deletingVif?.vifId ?? null}
+      {/* Bridge VIF Modals: the shared VLAN dialogs on the one bridge the row opened them for */}
+      {bridgeVif && (
+        <ComprehensiveVLANModal
+          key={bridgeVifKey}
+          level="vif"
+          open={bridgeVifOpen}
+          onOpenChange={setBridgeVifOpen}
+          onSuccess={reload}
+          existing={bridgeVif.existing}
+          parents={[bridgeAsVlanParent(bridgeVif.bridge)]}
+          service={bridgeService}
+          capabilities={bridgeSubCapabilities(bridgeCapabilities)}
+        />
+      )}
+      <PageConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        action={currentDelete ?? deleteState?.opened ?? null}
       />
     </AppLayout>
+  );
+}
+
+function InterfacesPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={PAGE_FEATURES[FeatureGroup.INTERFACES]} page={navTitle("Interfaces")}>
+      {({ canRead, canWrite }) => <InterfacesScreen canRead={canRead} canWrite={canWrite} />}
+    </ReadGate>
   );
 }
 

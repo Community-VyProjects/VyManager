@@ -7,6 +7,7 @@ waited for the next unrelated wake-up (the 30 s keepalive).
 """
 
 import asyncio
+import json
 import threading
 from types import SimpleNamespace
 from typing import cast
@@ -46,7 +47,7 @@ def test_emit_from_a_worker_thread_wakes_a_waiting_subscriber():
     manager = EventManager()
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         return await _wait_while_worker_runs(manager, queue, asyncio.to_thread)
 
     assert '"x": 1' in asyncio.run(main())
@@ -58,7 +59,7 @@ def test_emit_through_run_in_threadpool_wakes_a_waiting_subscriber():
     manager = EventManager()
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         return await _wait_while_worker_runs(manager, queue, run_in_threadpool)
 
     assert '"x": 1' in asyncio.run(main())
@@ -69,7 +70,7 @@ def test_subscribers_change_while_a_worker_emits():
     manager = EventManager()
 
     async def main():
-        queues = [manager.subscribe("inst") for _ in range(50)]
+        queues = [manager.subscribe("inst", {EVENT_CONFIG_DIFF}) for _ in range(50)]
 
         def burst():
             for _ in range(200):
@@ -77,7 +78,7 @@ def test_subscribers_change_while_a_worker_emits():
 
         worker = asyncio.ensure_future(asyncio.to_thread(burst))
         for _ in range(200):
-            q = manager.subscribe("inst")
+            q = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
             manager.unsubscribe("inst", q)
             await asyncio.sleep(0)
         await worker
@@ -87,23 +88,26 @@ def test_subscribers_change_while_a_worker_emits():
     assert asyncio.run(main()) == 200
 
 
-def test_emit_on_the_loop_delivers_immediately():
+def test_emit_on_the_loop_does_not_overtake_one_from_a_worker():
     manager = EventManager()
 
     async def main():
-        queue = manager.subscribe("inst")
-        manager.emit("inst", EVENT_CONFIG_DIFF, None)
-        return queue.get_nowait()
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
+        worker = threading.Thread(target=manager.emit, args=("inst", EVENT_CONFIG_DIFF, "worker"))
+        worker.start()
+        worker.join()  # its put is handed to the loop, which has not run since
+        manager.emit("inst", EVENT_CONFIG_DIFF, "loop")
+        return [json.loads(await asyncio.wait_for(queue.get(), timeout=2))["data"] for _ in range(2)]
 
-    assert '"config_diff"' in asyncio.run(main())
+    assert asyncio.run(main()) == ["worker", "loop"]
 
 
 def test_emit_only_reaches_that_instance():
     manager = EventManager()
 
     async def main():
-        mine = manager.subscribe("inst")
-        other = manager.subscribe("other")
+        mine = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
+        other = manager.subscribe("other", {EVENT_CONFIG_DIFF})
         await asyncio.to_thread(manager.emit, "inst", EVENT_CONFIG_DIFF, None)
         await asyncio.wait_for(mine.get(), timeout=2)
         return other.qsize()
@@ -119,7 +123,7 @@ def test_emit_after_the_loop_closed_does_not_raise():
     manager = EventManager()
 
     async def main():
-        manager.subscribe("inst")
+        manager.subscribe("inst", {EVENT_CONFIG_DIFF})
 
     asyncio.run(main())
     errors = []
@@ -151,7 +155,7 @@ def test_each_queue_is_served_on_its_own_loop():
 
     def other_loop():
         async def run():
-            queue = manager.subscribe("inst")
+            queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
             ready.set()
             started = time.monotonic()
             seen["other"] = await asyncio.wait_for(queue.get(), timeout=3)
@@ -163,7 +167,7 @@ def test_each_queue_is_served_on_its_own_loop():
     assert ready.wait(2)
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         await asyncio.to_thread(manager.emit, "inst", EVENT_CONFIG_DIFF, {"n": 1})
         return await asyncio.wait_for(queue.get(), timeout=2)
 
@@ -189,7 +193,7 @@ def _confirm_service(monkeypatch, status_code, body):
 
     service = VyOSService(VyOSDeviceConfig(hostname="lab", apikey="key", version="1.5", instance_id="inst-1703"))
     commit_confirm_state.set_active("inst-1703", 3)
-    monkeypatch.setattr("vyos_service._requests.post", lambda url, data, verify, timeout: _JsonResp(status_code, body))
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda url, data, verify, timeout: _JsonResp(status_code, body))
     emitted = []
     monkeypatch.setattr("vyos_service.event_manager.emit", lambda *args: emitted.append(args[:2]))
     return service, emitted
@@ -229,14 +233,21 @@ def test_confirm_route_leaves_the_banner_events_to_confirm_commit(monkeypatch):
         return None
 
     class _Service:
-        def confirm_commit(self, instance_id):
+        def confirm_commit(self, instance_id, may=None):
             return ApiResponse(status=200, request={}, result={}, error="")
+
+        def get_version(self):
+            return "1.5"
 
         def get_full_config(self, refresh=False):
             raise AssertionError("a confirm changes no config; it must not re-read and re-mark it")
 
+    async def administrator(request):
+        return False
+
     monkeypatch.setattr(config_router, "require_write_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda request: _Service())
+    monkeypatch.setattr(config_router, "caller_is_administrator", administrator)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda request: _Service())
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": "inst"})))
 
     response = asyncio.run(config_router.confirm_commit(request))
@@ -269,7 +280,7 @@ def _route_stubs(monkeypatch, service):
     emitted = []
     monkeypatch.setattr(config_router, "require_write_permission", allowed)
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda request: service)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda request: service)
     monkeypatch.setattr(config_router.event_manager, "emit", lambda *args: emitted.append(args))
     return emitted
 
@@ -288,11 +299,14 @@ class _WriteThenRead:
         self.wrote = True
         return ApiResponse(status=200, request={}, result={}, error="")
 
-    def commit_operations(self, operations):
+    def commit_operations(self, operations, history=None):
         from pyvyos.core.rest_client import ApiResponse
         self.wrote = True
         self.ops = operations
         return ApiResponse(status=200, request={}, result={}, error="")
+
+    def get_version(self):
+        return "1.5"
 
     def get_full_config(self, refresh=False):
         if self.wrote and self.fail_after_write:
@@ -366,7 +380,7 @@ def test_refresh_passes_the_no_session_400_through(monkeypatch):
         raise HTTPException(status_code=400, detail={"error": "No active instance"})
 
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", no_session)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", no_session)
 
     with pytest.raises(HTTPException) as exc:
         asyncio.run(config_router.refresh_config(_config_request()))
@@ -384,7 +398,7 @@ def test_commit_confirm_status_without_an_instance_is_a_400(monkeypatch):
         raise AssertionError("a status read must not build a VyOS service")
 
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", no_service)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", no_service)
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance=None)))
 
     with pytest.raises(HTTPException) as exc:
@@ -400,7 +414,7 @@ def test_commit_confirm_status_reads_state_without_building_a_service(monkeypatc
         raise AssertionError("a status read must not build a VyOS service")
 
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", no_service)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", no_service)
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": "inst-none"})))
 
     assert asyncio.run(config_router.get_commit_confirm_status(request)).active is False
@@ -423,4 +437,4 @@ def test_new_session_service_does_no_device_io(monkeypatch):
         service = session_vyos_service.get_session_vyos_service(request)
         assert service.config.instance_id == "inst-1411"
     finally:
-        session_vyos_service.clear_session_cache("inst-1411")
+        session_vyos_service.retire_session_service("inst-1411")

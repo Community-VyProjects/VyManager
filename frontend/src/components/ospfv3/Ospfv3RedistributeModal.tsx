@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -21,11 +20,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { NumberField } from "@/components/ui/number-field";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Redistribute, Ospfv3Capabilities } from "@/lib/api/ospfv3";
-import { ospfv3ProblemArgs, ospfv3Range, ospfv3RedistributeProblem } from "@/lib/api/ospfv3-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { ospfv3Range, ospfv3RedistributeProblem } from "@/lib/api/ospfv3-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
+import { useOspfv3ProblemText } from "./useOspfv3ProblemText";
 
 interface Ospfv3RedistributeModalProps {
   open: boolean;
@@ -37,6 +39,7 @@ interface Ospfv3RedistributeModalProps {
   routeMapNames?: string[];
 }
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function Ospfv3RedistributeModal({
   open,
   onOpenChange,
@@ -48,11 +51,12 @@ export function Ospfv3RedistributeModal({
 }: Ospfv3RedistributeModalProps) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
+  const problemText = useOspfv3ProblemText();
   const isEditMode = !!existingEntry;
-  const [protocol, setProtocol] = useState("");
-  const [metric, setMetric] = useState("");
-  const [metricType, setMetricType] = useState("");
-  const [routeMap, setRouteMap] = useState("");
+  const [protocol, setProtocol] = useState(existingEntry?.protocol ?? "");
+  const [metric, setMetric] = useState(existingEntry?.metric ?? "");
+  const [metricType, setMetricType] = useState(existingEntry?.metric_type ?? "");
+  const [routeMap, setRouteMap] = useState(existingEntry?.route_map ?? "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,16 +64,6 @@ export function Ospfv3RedistributeModal({
   const allProtocols = capabilities?.features?.redistribute?.protocols || [];
   const metricTypes = capabilities?.features?.redistribute?.metric_types || [];
   const availableProtocols = allProtocols.filter((p) => !existingProtocols.includes(p));
-  const metricRange = ospfv3Range(capabilities, "metric");
-
-  useEffect(() => {
-    if (!open) return;
-    setProtocol(existingEntry?.protocol ?? "");
-    setMetric(existingEntry?.metric ?? "");
-    setMetricType(existingEntry?.metric_type ?? "");
-    setRouteMap(existingEntry?.route_map ?? "");
-    setError(null);
-  }, [open, existingEntry]);
 
   const handleClose = () => onOpenChange(false);
 
@@ -86,7 +80,7 @@ export function Ospfv3RedistributeModal({
     };
     const problem = ospfv3RedistributeProblem(entry, capabilities);
     if (problem) {
-      setError(t(`validation.${problem.key}`, ospfv3ProblemArgs(problem)));
+      setError(problemText(problem));
       return;
     }
 
@@ -96,7 +90,7 @@ export function Ospfv3RedistributeModal({
       await onSubmit(entry);
       handleClose();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -129,18 +123,14 @@ export function Ospfv3RedistributeModal({
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="ospfv3-redist-metric">{t("fields.metric")}</Label>
-              <Input
-                id="ospfv3-redist-metric"
-                type="number"
-                min={metricRange?.min}
-                max={metricRange?.max}
-                value={metric}
-                onChange={(e) => setMetric(e.target.value)}
-                placeholder={t("redistributeModal.metricPlaceholder")}
-              />
-            </div>
+            <NumberField
+              id="ospfv3-redist-metric"
+              label={t("fields.metric")}
+              value={metric}
+              onChange={setMetric}
+              range={ospfv3Range(capabilities, "metric")}
+              placeholder={t("redistributeModal.metricPlaceholder")}
+            />
             <div className="space-y-2">
               <Label htmlFor="ospfv3-redist-metric-type">{t("fields.metricType")}</Label>
               <Select value={metricType || NONE_SENTINEL} onValueChange={(v) => setMetricType(v === NONE_SENTINEL ? "" : v)}>
@@ -168,12 +158,7 @@ export function Ospfv3RedistributeModal({
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

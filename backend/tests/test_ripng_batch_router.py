@@ -104,7 +104,7 @@ def test_batch_ops_are_exact(monkeypatch, version):
     ("not_an_op", "Unknown operation: not_an_op"),
     ("set_neighbor", "Unknown operation: set_neighbor"),
     ("set_version", "Unknown operation: set_version"),
-    ("_protocol", "Invalid operation: _protocol"),
+    ("add_set", "Invalid operation: add_set"),
     ("get_capabilities", "Invalid operation: get_capabilities"),
 ])
 def test_bad_op_is_400(client, op, detail):
@@ -157,12 +157,15 @@ def test_value_on_zero_arg_op_is_400(client, operation):
     ({"op": "set_default_metric", "value": "0"}, "metric"),
     ({"op": "set_redistribute_metric", "value": "bgp,99"}, "metric"),
     ({"op": "set_timers_update", "value": "4"}, "timer"),
-    ({"op": "set_timers_timeout", "value": "2147483648"}, "timer"),
+    ({"op": "set_timers_timeout", "value": "65536"}, "timer"),
     ({"op": "set_network", "value": "2001:db8::1/48"}, "host bits"),
     ({"op": "set_route", "value": "10.0.0.0/8"}, "IPv6"),
+    ({"op": "set_network", "value": "::ffff:10.0.0.0/104"}, "IPv6"),
     ({"op": "set_route_map", "value": ".bad"}, "route_map"),
     ({"op": "set_redistribute", "value": "ospf"}, "redistribute"),
-    ({"op": "set_distribute_list_access_list_in", "value": "a b"}, "access-list name"),
+    ({"op": "delete_redistribute", "value": "ripng"}, "redistribute"),
+    ({"op": "delete_redistribute_metric", "value": "isis"}, "redistribute"),
+    ({"op": "set_distribute_list_access_list_in", "value": "a b"}, "access-list6 name"),
     ({"op": "set_distribute_list_prefix_list_out", "value": "PL.6"}, "prefix-list name"),
     ({"op": "set_distribute_list_interface_prefix_list_in", "value": "eth0,PL+6"}, "prefix-list name"),
 ])
@@ -174,12 +177,14 @@ def test_out_of_range_value_is_400(client, operation, needle):
     assert service.executed == []
 
 
-def test_comma_in_last_part_is_kept_and_rejected_by_the_builder(client):
+def test_comma_in_last_part_is_kept_as_the_list_name(client):
+    """access-list6 is a free txt tag: a comma is part of the name, not a split."""
     test_client, service = client
     resp = _post(test_client, [{"op": "set_distribute_list_interface_access_list_in", "value": "eth0,a,b"}])
-    assert resp.status_code == 400
-    assert "access-list name" in resp.json()["detail"]
-    assert service.executed == []
+    assert resp.status_code == 200, resp.text
+    assert service.executed == [[
+        {"op": "set", "path": BASE + ["distribute-list", "interface", "eth0", "access-list", "in", "a,b"]},
+    ]]
 
 
 def test_empty_batch_stays_500(client):
@@ -206,7 +211,7 @@ def test_capabilities_route_serves_builder_values(client):
     assert body["features"]["redistribute"]["protocols"] == [
         "babel", "bgp", "connected", "kernel", "ospfv3", "static",
     ]
-    assert body["ranges"] == {"metric": {"min": 1, "max": 16}, "timer": {"min": 5, "max": 2147483647}}
+    assert body["ranges"] == {"metric": {"min": 1, "max": 16}, "timer": {"min": 5, "max": 65535}}
 
 
 @pytest.mark.parametrize("method,path", [
@@ -262,3 +267,16 @@ def test_routes_check_the_ripng_permission(monkeypatch, method, path, kind):
     resp = getattr(TestClient(app), method)(path, **kwargs)
     assert resp.status_code == 403, resp.text
     assert seen == [(kind, FeatureGroup.RIPNG)]
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_interface", "value": "eth 0"},
+    {"op": "delete_interface", "value": "eth'0"},
+])
+def test_bad_interface_name_is_400(client, operation):
+    """The mapper refuses a name that cannot be one CLI word; nothing commits."""
+    test_client, service = client
+    resp = _post(test_client, [{"op": "set_network", "value": "2001:db8::/32"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert service.executed == []

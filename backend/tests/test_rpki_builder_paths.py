@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from vyos_builders.rpki.rpki_batch_builder import DEFAULTS, RANGES, RpkiBatchBuilder
+from tests.value_check_rows import check_padded_leaf_is_refused, number_refusal
+from vyos_builders.rpki.rpki_batch_builder import DEFAULTS, RpkiBatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.rpki.rpki import RpkiMapper
+from vyos_mappers.rpki.rpki import RANGES, RpkiMapper
 from vyos_mappers.rpki.rpki_versions import RpkiMapperV1_5, get_rpki_mapper
 
 BASE = ["protocols", "rpki"]
@@ -108,8 +109,8 @@ def test_source_address_paths_live_only_on_the_subclass():
     for name in ("get_cache_source_address", "get_cache_source_address_delete"):
         assert not hasattr(RpkiMapper, name)
         assert name in RpkiMapperV1_5.__dict__
-    assert RpkiMapper("1.4").versioned_cache_nodes() == frozenset()
-    assert RpkiMapperV1_5("1.5").versioned_cache_nodes() == frozenset({"source-address"})
+    assert RpkiMapper("1.4").versioned_nodes() == frozenset()
+    assert RpkiMapperV1_5("1.5").versioned_nodes() == frozenset({"source-address"})
 
 
 def test_no_empty_version_files():
@@ -208,3 +209,11 @@ def test_ssh_username_is_1_to_128_ascii(username):
     assert builder.get_operations() == []
     builder.set_cache_ssh_username(ADDR, "x" * 128)
     assert _ops(builder) == [("set", CACHE + ["ssh", "username", "x" * 128])]
+
+
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_cache_port", ("192.0.2.1", "0323"), "323", number_refusal("rpki cache port", 1, 65535)),
+    ("set_polling_period", ("0300",), "300", number_refusal("rpki polling-period", 1, 86400)),
+])
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: RpkiBatchBuilder("1.5"), method, args, plain, refusal)

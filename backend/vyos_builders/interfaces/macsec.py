@@ -16,11 +16,6 @@ from vyos_mappers.interfaces.macsec import MacsecInterfaceMapper
 class MacsecInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for MACsec interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_macsec"
@@ -47,7 +42,7 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
     def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
         """Path of a 1.5-only leaf; ValueError when this device lacks it."""
         mapper = self._mapper()
-        mapper._require_interface_node(node)
+        mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
@@ -56,19 +51,23 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         mapper = self._mapper()
-        nodes = mapper.versioned_interface_nodes()
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
             "features": {
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "address": {"supported": True, "description": "IPv4/IPv6 address assignment"},
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
-                "mtu": {"supported": True, "description": "Maximum Transmission Unit (68-16000, default 1460)"},
+                "mtu": {"supported": True, "description": "Maximum Transmission Unit (default 1460)"},
                 "source_interface": {"supported": True, "description": "Physical source interface for MACsec traffic"},
                 "vrf": {"supported": True, "description": "VRF instance assignment"},
                 "security_cipher": {"supported": True, "description": "Cipher suite (gcm-aes-128, gcm-aes-256)"},
                 "security_encrypt": {"supported": True, "description": "Enable optional MACsec encryption"},
-                "security_replay_window": {"supported": True, "description": "Replay protection window (0-4294967295)"},
+                "security_replay_window": {"supported": True, "description": "Replay protection window"},
                 "security_mka": {"supported": True, "description": "MACsec Key Agreement (CAK, CKN, priority)"},
                 "security_static": {"supported": True, "description": "Static key and peer configuration"},
                 "ip_settings": {"supported": True, "description": "IPv4 settings (ARP, forwarding, source validation, etc.)"},
@@ -93,7 +92,11 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
             "values": {
                 "cipher": mapper.cipher_values(),
                 "source_validation": mapper.source_validation_values(),
+                "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
+                "adjust_mss_keywords": mapper.adjust_mss_keywords(),
             },
+            "ranges": mapper.ranges(),
+            "defaults": mapper.default_values(),
         }
 
     # ========================================================================
@@ -224,9 +227,6 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
     def set_ip_adjust_mss(self, interface: str, mss: str) -> "MacsecInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_ip_adjust_mss(interface, mss))
 
-    def set_ip_adjust_mss_clamp_to_pmtu(self, interface: str) -> "MacsecInterfaceBuilderMixin":
-        return self.add_set(self._mapper().get_ip_adjust_mss_clamp_mss_to_pmtu(interface))
-
     def delete_ip_adjust_mss(self, interface: str) -> "MacsecInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_ip_adjust_mss_path(interface))
 
@@ -333,9 +333,6 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
 
     def set_ipv6_adjust_mss(self, interface: str, mss: str) -> "MacsecInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_ipv6_adjust_mss(interface, mss))
-
-    def set_ipv6_adjust_mss_clamp_to_pmtu(self, interface: str) -> "MacsecInterfaceBuilderMixin":
-        return self.add_set(self._mapper().get_ipv6_adjust_mss_clamp_mss_to_pmtu(interface))
 
     def delete_ipv6_adjust_mss(self, interface: str) -> "MacsecInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_ipv6_adjust_mss_path(interface))

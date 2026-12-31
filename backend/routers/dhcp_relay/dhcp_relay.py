@@ -1,10 +1,10 @@
 """DHCP Relay Service Router.
 
 API endpoints for managing VyOS DHCP Relay configuration.
-The template structure is identical between VyOS 1.4 and 1.5.
+service dhcp-relay is the same on VyOS 1.4 and 1.5.
 
 Endpoints:
-  GET  /vyos/dhcp-relay/capabilities  — version-aware feature flags
+  GET  /vyos/dhcp-relay/capabilities  — feature flags, ranges and policy values
   GET  /vyos/dhcp-relay/config        — normalized relay configuration
   POST /vyos/dhcp-relay/batch         — atomic set/delete operations
 """
@@ -12,15 +12,16 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
-from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.dhcp_relay import DHCPRelayMapper
 from vyos_builders.dhcp_relay import DHCPRelayBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ router = APIRouter(prefix="/vyos/dhcp-relay", tags=["dhcp-relay"])
 
 class DHCPRelayOptions(BaseModel):
     """Relay agent options."""
+    configured: bool = False  # relay-options exists (a bare node counts)
     hop_count: Optional[int] = None
     max_size: Optional[int] = None
     relay_agents_packets: Optional[str] = None
@@ -41,6 +43,7 @@ class DHCPRelayOptions(BaseModel):
 
 class DHCPRelayConfig(BaseModel):
     """Full DHCP relay service configuration."""
+    configured: bool = False  # service dhcp-relay exists (a bare node counts)
     disabled: bool = False
     interfaces: List[str] = []
     listen_interfaces: List[str] = []
@@ -53,11 +56,7 @@ class DHCPRelayBatchOperation(BaseModel):
     op: str = Field(..., description="Builder method name")
     value: Optional[str] = Field(
         None,
-        description=(
-            "Argument(s) for the operation. "
-            "Single-arg methods: plain string. "
-            "Multi-arg methods: comma-separated (e.g., 'eth0,eth1')."
-        ),
+        description="The op's single argument (an interface, a server or a value); none for a zero-arg op.",
     )
 
 
@@ -77,16 +76,16 @@ class VyOSResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_dhcp_relay_capabilities(request: Request):
-    """Return DHCP relay feature capabilities based on the VyOS version."""
+    """Return DHCP relay feature capabilities."""
     await require_read_permission(request, FeatureGroup.DHCP_RELAY)
     try:
         service = get_session_vyos_service(request)
         builder = DHCPRelayBatchBuilder(version=service.get_version())
         caps = builder.get_capabilities()
-        if hasattr(request.state, "instance") and request.state.instance:
-            caps["instance_name"] = request.state.instance.get("name")
-            caps["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(caps, request)
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_dhcp_relay_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -105,8 +104,10 @@ async def get_dhcp_relay_config(http_request: Request, refresh: bool = False):
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("dhcp_relay", version)
+        mapper = cast(DHCPRelayMapper, CommandMapperRegistry.get_mapper("dhcp_relay", version))
         return DHCPRelayConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_dhcp_relay_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -127,36 +128,24 @@ async def dhcp_relay_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = DHCPRelayBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
+        try:
+            for operation in body.operations:
+                # A blank value counts as missing; a value is sent trimmed.
+                value = operation.value.strip() if operation.value else operation.value
+                call_comma_batch_op(builder, operation.op, value)
+        except ValueError as exc:
+            # The mapper refuses a value that is not an interface name. execute_batch raises
+            # ValueError for an empty batch, so it stays outside this block.
+            raise HTTPException(status_code=400, detail=str(exc))
 
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
-
-        response = service.execute_batch(builder)
+        response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "DHCP Relay configuration updated"},
+            data={"message": "DHCP Relay configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in dhcp_relay_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")
-

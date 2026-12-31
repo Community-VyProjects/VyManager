@@ -11,18 +11,21 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertTriangle, Loader2 } from "lucide-react";
-import { slaService, SLAConfig } from "@/lib/api/sla";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { slaService, SLACapabilities, SLAConfig } from "@/lib/api/sla";
+import { normalizeSlaDraft, portProblem, slaDraft, type SLADraft } from "@/lib/api/sla-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface SLASettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: SLAConfig;
+  capabilities: SLACapabilities;
   onSuccess: () => void;
 }
 
@@ -30,59 +33,50 @@ export function SLASettingsModal({
   open,
   onOpenChange,
   config,
+  capabilities,
   onSuccess,
 }: SLASettingsModalProps) {
   const t = useTranslations("sla");
   const tc = useTranslations("common");
-  const [owampEnabled, setOwampEnabled] = useState(config.owamp_server.enabled);
-  const [owampPort, setOwampPort] = useState(
-    config.owamp_server.port !== null ? String(config.owamp_server.port) : ""
-  );
-  const [twampEnabled, setTwampEnabled] = useState(config.twamp_server.enabled);
-  const [twampPort, setTwampPort] = useState(
-    config.twamp_server.port !== null ? String(config.twamp_server.port) : ""
-  );
+  const owamp = capabilities.features.owamp_server;
+  const twamp = capabilities.features.twamp_server;
+  const [draft, setDraft] = useState<SLADraft>(() => slaDraft(config));
 
   const [submitting, setSubmitting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  const validatePort = (value: string): string | null => {
-    if (!value) return null;
-    const n = Number(value);
-    if (!Number.isInteger(n) || n < 1 || n > 65535) {
-      return t("settings.portRange");
-    }
-    return null;
+  const update = (patch: Partial<SLADraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setApiError(null);
   };
 
-  const owampPortError = validatePort(owampPort);
-  const twampPortError = validatePort(twampPort);
-  const hasPortError = !!(owampPortError || twampPortError);
+  const owampProblem = portProblem(draft.owampEnabled, draft.owampPort, capabilities.ranges.owamp_port);
+  const twampProblem = portProblem(draft.twampEnabled, draft.twampPort, capabilities.ranges.twamp_port);
+  const hasPortError = !!(owampProblem || twampProblem);
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
     if (hasPortError) return;
     setSubmitting(true);
     setApiError(null);
     try {
-      await slaService.updateSettings(
-        config,
-        owampEnabled,
-        owampPort,
-        twampEnabled,
-        twampPort
-      );
+      await slaService.updateSettings(config, normalizeSlaDraft(draft));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : tc("operationFailed"));
+      setApiError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("settings.title")}</DialogTitle>
           <DialogDescription>
@@ -90,125 +84,78 @@ export function SLASettingsModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-6 py-1">
-            {/* OWAMP Server */}
-            <div className="space-y-4">
-              <div className="flex items-start gap-3">
-                <Checkbox
-                  id="owamp-enabled"
-                  checked={owampEnabled}
-                  onCheckedChange={(checked) => {
-                    setOwampEnabled(!!checked);
-                    if (!checked) setOwampPort("");
-                    setApiError(null);
-                  }}
-                />
-                <Label htmlFor="owamp-enabled" className="cursor-pointer leading-tight">
-                  <span className="font-medium">{t("settings.enableOwamp")}</span>
-                  <span className="block text-xs text-muted-foreground mt-0.5">
-                    {t("settings.owampHint")}
-                  </span>
-                </Label>
-              </div>
-
-              <div className="space-y-1.5 pl-7">
-                <Label
-                  htmlFor="owamp-port"
-                  className={!owampEnabled ? "text-muted-foreground" : ""}
-                >
-                  {t("settings.port")}
-                </Label>
-                <Input
-                  id="owamp-port"
-                  type="number"
-                  min={1}
-                  max={65535}
-                  placeholder={t("settings.portPlaceholder", { port: "861" })}
-                  value={owampPort}
-                  onChange={(e) => {
-                    setOwampPort(e.target.value);
-                    setApiError(null);
-                  }}
-                  disabled={!owampEnabled}
-                />
-                {owampPortError && owampEnabled && (
-                  <p className="text-xs text-destructive">{owampPortError}</p>
-                )}
-                {!owampPortError && (
-                  <p className="text-xs text-muted-foreground">
-                    {t("settings.portHint", { port: "861" })}
-                  </p>
-                )}
-              </div>
+        <fieldset disabled={submitting} className="space-y-6 py-1 min-w-0">
+          {/* OWAMP Server */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <Checkbox
+                id="owamp-enabled"
+                checked={draft.owampEnabled}
+                onCheckedChange={(checked) =>
+                  update(checked ? { owampEnabled: true } : { owampEnabled: false, owampPort: "" })
+                }
+              />
+              <Label htmlFor="owamp-enabled" className="cursor-pointer font-medium">
+                {t("settings.enableOwamp")}
+              </Label>
             </div>
 
-            <Separator />
-
-            {/* TWAMP Server */}
-            <div className="space-y-4">
-              <div className="flex items-start gap-3">
-                <Checkbox
-                  id="twamp-enabled"
-                  checked={twampEnabled}
-                  onCheckedChange={(checked) => {
-                    setTwampEnabled(!!checked);
-                    if (!checked) setTwampPort("");
-                    setApiError(null);
-                  }}
-                />
-                <Label htmlFor="twamp-enabled" className="cursor-pointer leading-tight">
-                  <span className="font-medium">{t("settings.enableTwamp")}</span>
-                  <span className="block text-xs text-muted-foreground mt-0.5">
-                    {t("settings.twampHint")}
-                  </span>
-                </Label>
-              </div>
-
-              <div className="space-y-1.5 pl-7">
-                <Label
-                  htmlFor="twamp-port"
-                  className={!twampEnabled ? "text-muted-foreground" : ""}
-                >
-                  {t("settings.port")}
-                </Label>
-                <Input
-                  id="twamp-port"
-                  type="number"
-                  min={1}
-                  max={65535}
-                  placeholder={t("settings.portPlaceholder", { port: "862" })}
-                  value={twampPort}
-                  onChange={(e) => {
-                    setTwampPort(e.target.value);
-                    setApiError(null);
-                  }}
-                  disabled={!twampEnabled}
-                />
-                {twampPortError && twampEnabled && (
-                  <p className="text-xs text-destructive">{twampPortError}</p>
-                )}
-                {!twampPortError && (
-                  <p className="text-xs text-muted-foreground">
-                    {t("settings.portHint", { port: "862" })}
-                  </p>
-                )}
-              </div>
+            <div className="space-y-1.5 pl-7">
+              <NumberField
+                id="owamp-port"
+                className="space-y-1.5"
+                labelClassName={!draft.owampEnabled ? "text-muted-foreground" : undefined}
+                label={tc("port")}
+                range={capabilities.ranges.owamp_port}
+                placeholder={tc("defaultPlaceholder", { value: String(owamp.default) })}
+                value={draft.owampPort}
+                onChange={(value) => update({ owampPort: value })}
+                disabled={!draft.owampEnabled}
+              />
+              <FormErrorLine message={owampProblem && tc("rangeError", { field: tc("port"), ...owampProblem.params })} />
             </div>
           </div>
-        </ScrollArea>
 
-        {apiError && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{apiError}</span>
+          <Separator />
+
+          {/* TWAMP Server */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <Checkbox
+                id="twamp-enabled"
+                checked={draft.twampEnabled}
+                onCheckedChange={(checked) =>
+                  update(checked ? { twampEnabled: true } : { twampEnabled: false, twampPort: "" })
+                }
+              />
+              <Label htmlFor="twamp-enabled" className="cursor-pointer font-medium">
+                {t("settings.enableTwamp")}
+              </Label>
+            </div>
+
+            <div className="space-y-1.5 pl-7">
+              <NumberField
+                id="twamp-port"
+                className="space-y-1.5"
+                labelClassName={!draft.twampEnabled ? "text-muted-foreground" : undefined}
+                label={tc("port")}
+                range={capabilities.ranges.twamp_port}
+                placeholder={tc("defaultPlaceholder", { value: String(twamp.default) })}
+                value={draft.twampPort}
+                onChange={(value) => update({ twampPort: value })}
+                disabled={!draft.twampEnabled}
+              />
+              <FormErrorLine message={twampProblem && tc("rangeError", { field: tc("port"), ...twampProblem.params })} />
+            </div>
           </div>
-        )}
+        </fieldset>
+
+        <FormErrorLine message={apiError} />
 
         <DialogFooter>
           <Button
             variant="outline"
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleOpenChange(false)}
             disabled={submitting}
           >
             {tc("cancel")}

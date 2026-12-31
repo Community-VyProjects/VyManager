@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -12,9 +12,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { showService, type InterfaceName } from "@/lib/api/show";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { staticRoutesService, type ArpEntry } from "@/lib/api/static-routes";
 import {
@@ -23,8 +23,9 @@ import {
   type ArpFields,
   type ArpProblem,
 } from "@/lib/api/static-routes-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
-import type { ApiError } from "@/lib/types/api";
+import { OptionalText } from "@/components/ui/optional-text";
 
 export interface ArpExisting {
   interface: string;
@@ -48,6 +49,7 @@ export function ArpEntryModal({
   configured,
 }: ArpEntryModalProps) {
   const t = useTranslations("routingExtras");
+  const ts = useTranslations("staticRoutes");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const initial = useMemo(
@@ -56,7 +58,6 @@ export function ArpEntryModal({
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
   const [draft, setDraft] = useState<ArpFields>(initial);
 
   const seedKey = open ? JSON.stringify(initial) : "";
@@ -67,22 +68,6 @@ export function ArpEntryModal({
     setError(null);
   }
 
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (live) setAvailableInterfaces(res.interfaces);
-      })
-      .catch(() => {
-        if (live) setAvailableInterfaces([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [open]);
-
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
     onOpenChange(next);
@@ -92,14 +77,16 @@ export function ArpEntryModal({
   const lockedInterface = lockedIdentity(existing, (e) => e.interface, draft.interface);
   const lockedIp = lockedIdentity(existing, (e) => e.entry.ip_address, draft.address);
 
-  const problemMessage = (problem: ArpProblem): string => {
-    switch (problem.key) {
+  const problemMessage = (issue: ArpProblem): string => {
+    switch (issue.problem) {
       case "arpEntryExists":
-        return t("validation.arpEntryExists", { name: problem.name });
+        return t("validation.arpEntryExists", issue.params);
+      case "descriptionQuote":
       case "descriptionTooLong":
-        return t("validation.descriptionTooLong", { max: problem.max });
+      case "descriptionMultiline":
+        return tc(issue.problem, issue.params);
       default:
-        return t(`validation.${problem.key}`);
+        return t(`validation.${issue.problem}`);
     }
   };
 
@@ -114,15 +101,11 @@ export function ArpEntryModal({
     setLoading(true);
     setError(null);
     try {
-      const result = await staticRoutesService.saveArpEntry(original, draft);
-      if (result && !result.success) {
-        setError(result.error || failed);
-        return;
-      }
-      if (result) onSuccess();
+      await staticRoutesService.saveArpEntry(original, draft);
       onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || failed);
+      setError(caughtMessage(err, failed));
     } finally {
       setLoading(false);
     }
@@ -141,13 +124,6 @@ export function ArpEntryModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
-
           <div className="space-y-2">
             <Label htmlFor="interface">{t("shared.interface")}</Label>
             {lockedInterface.disabled ? (
@@ -157,8 +133,7 @@ export function ArpEntryModal({
                 id="interface"
                 value={draft.interface}
                 onValueChange={(value) => patch({ interface: value })}
-                interfaces={availableInterfaces}
-                placeholder={t("shared.selectInterface")}
+                placeholder={tc("selectInterface")}
               />
             )}
           </div>
@@ -167,7 +142,7 @@ export function ArpEntryModal({
             <Label htmlFor="ip-address">{t("arpModal.ipAddress")}</Label>
             <Input
               id="ip-address"
-              placeholder="192.168.1.100"
+              placeholder={ts("modal.example", { value: "192.168.1.100" })}
               value={lockedIp.value}
               disabled={lockedIp.disabled}
               className={lockedIp.disabled ? "bg-muted" : undefined}
@@ -179,14 +154,14 @@ export function ArpEntryModal({
             <Label htmlFor="mac-address">{t("arpModal.macAddress")}</Label>
             <Input
               id="mac-address"
-              placeholder="00:11:22:33:44:55"
+              placeholder={ts("modal.example", { value: "00:11:22:33:44:55" })}
               value={draft.mac}
               onChange={(e) => patch({ mac: e.target.value })}
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="description">{t("shared.descriptionOptional")}</Label>
+            <Label htmlFor="description"><OptionalText label={tc("description")} /></Label>
             <Input
               id="description"
               placeholder={t("arpModal.descriptionPlaceholder")}
@@ -196,6 +171,7 @@ export function ArpEntryModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

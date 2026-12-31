@@ -1,6 +1,5 @@
 import { haService } from "@/lib/api/high-availability";
 import { firewallGlobalOptionsService } from "@/lib/api/firewall-global-options";
-import { firewallIPv6Service } from "@/lib/api/firewall-ipv6";
 import { flowtablesService } from "@/lib/api/firewall-flowtables";
 import { accessListService } from "@/lib/api/access-list";
 import { prefixListService } from "@/lib/api/prefix-list";
@@ -37,328 +36,326 @@ import { bridgeService } from "@/lib/api/bridge";
 import { tunnelService } from "@/lib/api/tunnel";
 import { vxlanService } from "@/lib/api/vxlan";
 import { systemSettingsService } from "@/lib/api/system-settings";
+import { FeatureGroup } from "@/lib/api/user-management";
 import type { SearchEntityKind } from "./types";
+import {
+  babelTab,
+  bfdTab,
+  globalOptionsCard,
+  highAvailabilityTab,
+  ipsecTab,
+  isisTab,
+  l2tpTab,
+  mplsTab,
+  nat66Type,
+  openfabricTab,
+  ospfTab,
+  ospfv3Tab,
+  ripngTab,
+  ripTab,
+  rpkiTab,
+  staticRoutesLink,
+  systemSettingsLink,
+  trafficEngineeringTab,
+} from "./config-tabs";
 
 export interface ConfigSourceDefinition {
   id: string;
   feature: string;
+  /** The feature whose read permission the backend asks for. */
+  permission: FeatureGroup;
   hrefBase: string;
   fetch: () => Promise<unknown>;
   hrefParams?: (path: string[]) => Record<string, string>;
   kind?: SearchEntityKind;
 }
 
-function params(tab: string, extra?: Record<string, string>): Record<string, string> {
-  return extra ? { tab, ...extra } : { tab };
-}
-
-function tabFromPath(path: string[], map: Record<string, string>, fallback: string): Record<string, string> {
-  const joined = path.join(".").toLowerCase();
-  for (const [needle, tab] of Object.entries(map)) {
-    if (joined.includes(needle)) return params(tab);
-  }
-  return params(fallback);
+/** A config answer without its `configured` flag, which says whether the root node exists and is not a field. */
+async function withoutConfigured(load: Promise<object>): Promise<Record<string, unknown>> {
+  const config: Record<string, unknown> = { ...(await load) };
+  delete config.configured;
+  return config;
 }
 
 export const configSources: ConfigSourceDefinition[] = [
   {
     id: "system-settings",
     feature: "System",
+    permission: FeatureGroup.SYSTEM,
     hrefBase: "/system/settings",
     fetch: () => systemSettingsService.getConfig(),
-    hrefParams: (path) => {
-      const j = path.join(".").toLowerCase();
-      if (j.includes("host")) return params("hostmap");
-      if (j.includes("user") || j.includes("login")) return params("users");
-      if (j.includes("syslog")) return params("syslog");
-      if (j.includes("conntrack")) {
-        if (j.includes("tcp")) return params("conntrack", { section: "tcp-settings" });
-        if (j.includes("table") || j.includes("hash") || j.includes("size")) {
-          return params("conntrack", { section: "table-sizes" });
-        }
-        return params("conntrack");
-      }
-      if (j.includes("advanced")) return params("advanced");
-      return params("general");
-    },
+    hrefParams: systemSettingsLink,
   },
   {
     id: "ha",
     feature: "High Availability",
+    permission: FeatureGroup.HIGH_AVAILABILITY,
     hrefBase: "/network/high-availability",
     fetch: () => haService.getConfig(),
-    hrefParams: (path) =>
-      tabFromPath(path, { sync_groups: "sync", virtual_servers: "vs", vrrp: "vrrp" }, "vrrp"),
+    hrefParams: (path) => ({ tab: highAvailabilityTab(path) }),
   },
   {
     id: "firewall-global-options",
     feature: "Firewall",
+    permission: FeatureGroup.FIREWALL_GLOBAL_OPTIONS,
     hrefBase: "/firewall/global-options",
     fetch: async () => {
-      // `configured` is not a field; the 1.5-only bridged/geoip/timeout sections
+      // The 1.5-only bridged/geoip/timeout sections
       // parse as false/null on 1.4, so index them only when something is set.
-      const config: Record<string, unknown> = { ...(await firewallGlobalOptionsService.getConfig()) };
-      delete config.configured;
+      const config = await withoutConfigured(firewallGlobalOptionsService.getConfig());
       for (const section of ["bridged_traffic", "geoip", "timeouts"]) {
         const values = Object.values((config[section] ?? {}) as Record<string, unknown>);
         if (!values.some((value) => (Array.isArray(value) ? value.length > 0 : !!value))) delete config[section];
       }
       return config;
     },
-    hrefParams: (path) => {
-      const s = path.join(".").toLowerCase();
-      if (s.includes("timeout")) return { section: "connection-timeouts" };
-      if (s.includes("state_policy")) return { section: "state-policies" };
-      if (s.includes("bridged")) return { section: "bridged-traffic" };
-      if (s.includes("geoip")) return { section: "geoip" };
-      if (s.includes("redirect")) return { section: "icmp-redirects" };
-      if (s.includes("src_route")) return { section: "source-routing" };
-      if (s.includes("ping") || s.includes("broadcast")) return { section: "icmp-settings" };
-      if (s.includes("resolver")) return { section: "dns-resolver" };
-      return { section: "security-options" };
-    },
-  },
-  {
-    id: "firewall-ipv6",
-    feature: "Firewall",
-    hrefBase: "/firewall/policies",
-    fetch: () => firewallIPv6Service.getConfig(),
-    hrefParams: () => ({ section: "ipv6" }),
+    hrefParams: (path) => ({ section: globalOptionsCard(path) }),
   },
   {
     id: "firewall-flowtables",
     feature: "Firewall",
+    permission: FeatureGroup.FIREWALL_FLOWTABLES,
     hrefBase: "/firewall/flowtables",
     fetch: () => flowtablesService.getConfig(),
   },
   {
     id: "access-list",
     feature: "Policies",
+    permission: FeatureGroup.ACCESS_LIST,
     hrefBase: "/policies/access-list",
     fetch: () => accessListService.getConfig(),
-    hrefParams: (path) =>
-      path.join(".").includes("ipv6") ? { section: "ipv6" } : { section: "ipv4" },
+    hrefParams: (path) => ({ section: path[0] === "ipv6_lists" ? "ipv6" : "ipv4" }),
   },
   {
     id: "prefix-list",
     feature: "Policies",
+    permission: FeatureGroup.PREFIX_LIST,
     hrefBase: "/policies/prefix-list",
     fetch: () => prefixListService.getConfig(),
-    hrefParams: (path) =>
-      path.join(".").includes("ipv6") ? { section: "ipv6" } : { section: "ipv4" },
+    hrefParams: (path) => ({ section: path[0] === "ipv6_lists" ? "ipv6" : "ipv4" }),
   },
   {
     id: "route-policy",
     feature: "Policies",
+    permission: FeatureGroup.ROUTE_POLICY,
     hrefBase: "/policies/route",
     // Only the policy lists are config; the totals are counts.
     fetch: () =>
       routeService.getConfig().then(({ ipv4_policies, ipv6_policies }) => ({ ipv4_policies, ipv6_policies })),
-    hrefParams: (path) => (path.includes("ipv6_policies") ? { section: "route6" } : { section: "route" }),
+    hrefParams: (path) => ({ section: path[0] === "ipv6_policies" ? "route6" : "route" }),
   },
   {
     id: "route-map",
     feature: "Policies",
+    permission: FeatureGroup.ROUTE_MAP,
     hrefBase: "/policies/route-map",
     fetch: () => routeMapService.getConfig(),
   },
   {
     id: "local-route",
     feature: "Policies",
+    permission: FeatureGroup.LOCAL_ROUTE,
     hrefBase: "/policies/local-route",
-    fetch: () => localRouteService.getConfig(),
-    hrefParams: (path) =>
-      path.join(".").includes("ipv6") ? { section: "ipv6" } : { section: "ipv4" },
+    // Only the rules are config; the totals are counts.
+    fetch: () => localRouteService.getConfig().then(({ ipv4_rules, ipv6_rules }) => ({ ipv4_rules, ipv6_rules })),
+    hrefParams: (path) => ({ section: path[0] === "ipv6_rules" ? "ipv6" : "ipv4" }),
   },
   {
     id: "bgp-as-path",
     feature: "Policies",
+    permission: FeatureGroup.BGP_AS_PATH,
     hrefBase: "/policies/as-path-list",
     fetch: () => asPathListService.getConfig(),
   },
   {
     id: "bgp-community",
     feature: "Policies",
+    permission: FeatureGroup.BGP_COMMUNITY,
     hrefBase: "/policies/community-list",
     fetch: () => communityListService.getConfig(),
   },
   {
     id: "bgp-ext-community",
     feature: "Policies",
+    permission: FeatureGroup.BGP_EXTENDED_COMMUNITY,
     hrefBase: "/policies/extcommunity-list",
     fetch: () => extcommunityListService.getConfig(),
   },
   {
     id: "bgp-large-community",
     feature: "Policies",
+    permission: FeatureGroup.BGP_LARGE_COMMUNITY,
     hrefBase: "/policies/large-community-list",
     fetch: () => largeCommunityListService.getConfig(),
   },
   {
     id: "ipsec",
     feature: "VPN",
+    permission: FeatureGroup.IPSEC,
     hrefBase: "/vpn/ipsec",
     fetch: () => ipsecService.getConfig(),
-    hrefParams: (path) => {
-      const j = path.join(".").toLowerCase();
-      if (j.includes("ike")) return { tab: "ike" };
-      if (j.includes("esp")) return { tab: "esp" };
-      if (j.includes("remote")) return { tab: "ra" };
-      if (j.includes("auth")) return { tab: "auth" };
-      if (j.includes("pool")) return { tab: "pools" };
-      if (j.includes("site")) return { tab: "s2s" };
-      return { tab: "s2s" };
-    },
+    hrefParams: (path) => ({ tab: ipsecTab(path) }),
   },
   {
     id: "l2tp",
     feature: "VPN",
+    permission: FeatureGroup.L2TP,
     hrefBase: "/vpn/l2tp",
     fetch: () => l2tpService.getConfig(),
-    hrefParams: (path) => tabFromPath(path, { user: "users", pool: "pools", radius: "radius", auth: "auth" }, "overview"),
+    hrefParams: (path) => ({ tab: l2tpTab(path) }),
   },
   {
     id: "openvpn",
     feature: "VPN",
+    permission: FeatureGroup.OPENVPN,
     hrefBase: "/vpn/openvpn",
     fetch: () => openvpnService.getConfig(),
   },
   {
     id: "static-routes",
     feature: "Routing",
+    permission: FeatureGroup.STATIC_ROUTES,
     hrefBase: "/routing/static-failover/static-routes",
     fetch: () => staticRoutesService.getConfig(),
-    hrefParams: (path) => {
-      const j = path.join(".").toLowerCase();
-      if (j.includes("arp")) return { section: "arp" };
-      if (j.includes("mroute") || j.includes("multicast")) return { section: "mroute" };
-      if (j.includes("table")) return { section: "tables" };
-      if (j.includes("neighbor")) return { section: "neighbor-proxy" };
-      return { section: "routes" };
-    },
+    hrefParams: staticRoutesLink,
   },
   {
     id: "nat64",
     feature: "Network",
+    permission: FeatureGroup.NAT64,
     hrefBase: "/network/nat64",
     fetch: () => nat64Service.getConfig(),
   },
   {
     id: "nat66",
     feature: "Network",
+    permission: FeatureGroup.NAT66,
     hrefBase: "/network/nat66",
     fetch: () => nat66Service.getConfig(),
+    hrefParams: (path) => ({ type: nat66Type(path) }),
   },
   {
     id: "ospf",
     feature: "Routing",
+    permission: FeatureGroup.OSPF,
     hrefBase: "/routing/unicast-protocols",
     fetch: () => ospfService.getConfig(),
-    hrefParams: () => ({ protocol: "ospf" }),
+    hrefParams: (path) => ({ protocol: "ospf", tab: ospfTab(path) }),
   },
   {
     id: "ospfv3",
     feature: "Routing",
+    permission: FeatureGroup.OSPFV3,
     hrefBase: "/routing/unicast-protocols",
     fetch: () => ospfv3Service.getConfig(),
-    hrefParams: () => ({ protocol: "ospfv3" }),
+    hrefParams: (path) => ({ protocol: "ospfv3", tab: ospfv3Tab(path) }),
   },
   {
     id: "isis",
     feature: "Routing",
+    permission: FeatureGroup.ISIS,
     hrefBase: "/routing/unicast-protocols",
     fetch: () => isisService.getConfig(),
-    hrefParams: () => ({ protocol: "isis" }),
+    hrefParams: (path) => ({ protocol: "isis", tab: isisTab(path) }),
   },
   {
     id: "rip",
     feature: "Routing",
+    permission: FeatureGroup.RIP,
     hrefBase: "/routing/unicast-protocols",
     fetch: () => ripService.getConfig(),
-    hrefParams: () => ({ protocol: "rip" }),
+    hrefParams: (path) => ({ protocol: "rip", tab: ripTab(path) }),
   },
   {
     id: "ripng",
     feature: "Routing",
+    permission: FeatureGroup.RIPNG,
     hrefBase: "/routing/unicast-protocols",
     fetch: () => ripNgService.getConfig(),
-    hrefParams: () => ({ protocol: "ripng" }),
+    hrefParams: (path) => ({ protocol: "ripng", tab: ripngTab(path) }),
   },
   {
     id: "babel",
     feature: "Routing",
+    permission: FeatureGroup.BABEL,
     hrefBase: "/routing/unicast-protocols",
-    fetch: () => babelService.getConfig(),
-    hrefParams: () => ({ protocol: "babel" }),
+    fetch: () => withoutConfigured(babelService.getConfig()),
+    hrefParams: (path) => ({ protocol: "babel", tab: babelTab(path) }),
   },
   {
     id: "openfabric",
     feature: "Routing",
+    permission: FeatureGroup.OPENFABRIC,
     hrefBase: "/routing/unicast-protocols",
     fetch: () => openfabricService.getConfig(),
-    hrefParams: () => ({ protocol: "openfabric" }),
+    hrefParams: (path) => ({ protocol: "openfabric", tab: openfabricTab(path) }),
   },
   {
     id: "bfd",
     feature: "Routing",
+    permission: FeatureGroup.BFD,
     hrefBase: "/routing/infrastructure",
     fetch: () => bfdService.getConfig(),
-    hrefParams: () => ({ section: "bfd" }),
+    hrefParams: (path) => ({ section: "bfd", tab: bfdTab(path) }),
   },
   {
     id: "mpls",
     feature: "Routing",
+    permission: FeatureGroup.MPLS,
     hrefBase: "/routing/infrastructure",
     fetch: () => mplsService.getConfig(),
-    hrefParams: () => ({ section: "mpls" }),
+    hrefParams: (path) => ({ section: "mpls", tab: mplsTab(path) }),
   },
   {
     id: "nhrp",
     feature: "Routing",
+    permission: FeatureGroup.NHRP,
     hrefBase: "/routing/infrastructure",
-    fetch: () => nhrpService.getConfig(),
+    fetch: () => withoutConfigured(nhrpService.getConfig()),
     hrefParams: () => ({ section: "nhrp" }),
   },
   {
     id: "rpki",
     feature: "Routing",
+    permission: FeatureGroup.RPKI,
     hrefBase: "/routing/infrastructure",
     fetch: () => rpkiService.getConfig(),
-    hrefParams: () => ({ section: "rpki" }),
+    hrefParams: (path) => ({ section: "rpki", tab: rpkiTab(path) }),
   },
   {
     id: "traffic-engineering",
     feature: "Routing",
+    permission: FeatureGroup.TRAFFIC_ENGINEERING,
     hrefBase: "/routing/infrastructure",
     fetch: () => trafficEngineeringService.getConfig(),
-    hrefParams: () => ({ section: "traffic-engineering" }),
+    hrefParams: (path) => ({ section: "traffic-engineering", tab: trafficEngineeringTab(path) }),
   },
   {
     id: "failover",
     feature: "Routing",
+    permission: FeatureGroup.FAILOVER,
     hrefBase: "/routing/static-failover/failover",
     fetch: () => failoverService.getConfig(),
   },
   {
     id: "igmp-proxy",
     feature: "Routing",
+    permission: FeatureGroup.IGMP_PROXY,
     hrefBase: "/routing/multicast",
     fetch: () => igmpProxyService.getConfig(),
+    hrefParams: () => ({ section: "igmp-proxy" }),
   },
   {
     id: "broadcast-relay",
     feature: "Service",
+    permission: FeatureGroup.BROADCAST_RELAY,
     hrefBase: "/service/broadcast-relay",
-    fetch: async () => {
-      // `configured` is not a field.
-      const config: Record<string, unknown> = { ...(await broadcastRelayService.getConfig()) };
-      delete config.configured;
-      return config;
-    },
+    fetch: () => withoutConfigured(broadcastRelayService.getConfig()),
   },
   {
     id: "bonding",
     feature: "Network",
+    permission: FeatureGroup.BONDING,
     hrefBase: "/network/interfaces",
     fetch: () => bondingService.getConfig(),
     hrefParams: () => ({ type: "bonding" }),
@@ -366,6 +363,7 @@ export const configSources: ConfigSourceDefinition[] = [
   {
     id: "bridge-if",
     feature: "Network",
+    permission: FeatureGroup.BRIDGE,
     hrefBase: "/network/interfaces",
     fetch: () => bridgeService.getConfig(),
     hrefParams: () => ({ type: "bridge" }),
@@ -373,6 +371,7 @@ export const configSources: ConfigSourceDefinition[] = [
   {
     id: "tunnel",
     feature: "Network",
+    permission: FeatureGroup.TUNNEL,
     hrefBase: "/network/interfaces",
     fetch: () => tunnelService.getConfig(),
     hrefParams: () => ({ type: "tunnel" }),
@@ -380,6 +379,7 @@ export const configSources: ConfigSourceDefinition[] = [
   {
     id: "vxlan",
     feature: "Network",
+    permission: FeatureGroup.VXLAN,
     hrefBase: "/network/interfaces",
     fetch: () => vxlanService.getConfig(),
     hrefParams: () => ({ type: "vxlan" }),

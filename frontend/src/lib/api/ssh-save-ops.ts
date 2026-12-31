@@ -1,0 +1,320 @@
+import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
+import { canonicalAddress, canonicalPrefix, isIPAddressOrLinkLocal, isIPAddressOrPrefix } from "../validators/ip-address";
+import { wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { firstDuplicate, flag, leaf, multi, textList, textOrNull, texts } from "../save-ops";
+
+export type SSHRangeField =
+  | "port"
+  | "client_keepalive_interval"
+  | "dynamic_protection_block_time"
+  | "dynamic_protection_detect_time"
+  | "dynamic_protection_threshold"
+  | "rekey_data"
+  | "rekey_time";
+
+export type SSHRanges = Record<SSHRangeField, NumberRange>;
+
+const RANGE_FIELDS: SSHRangeField[] = [
+  "port",
+  "client_keepalive_interval",
+  "dynamic_protection_block_time",
+  "dynamic_protection_detect_time",
+  "dynamic_protection_threshold",
+  "rekey_data",
+  "rekey_time",
+];
+
+/** The value ranges from capabilities, or null when any is missing. */
+export function sshRanges(capabilities: Pick<SSHCapabilities, "ranges"> | null | undefined): SSHRanges | null {
+  const ranges = capabilities?.ranges;
+  if (!ranges) return null;
+  const out = {} as SSHRanges;
+  for (const field of RANGE_FIELDS) {
+    const range = ranges[field];
+    if (typeof range?.min !== "number" || typeof range?.max !== "number") return null;
+    out[field] = { min: range.min, max: range.max };
+  }
+  return out;
+}
+
+/** The one normalizer the save check and the emit both read. Ports and the numeric leaves are read as `wholeText`. */
+export function normalizeConfig(config: SSHConfig): SSHConfig {
+  return {
+    ...config,
+    ports: texts(config.ports).map(wholeText),
+    listen_addresses: texts(config.listen_addresses),
+    vrfs: texts(config.vrfs),
+    loglevel: textOrNull(config.loglevel),
+    client_keepalive_interval: wholeOrNull(config.client_keepalive_interval),
+    ciphers: texts(config.ciphers),
+    macs: texts(config.macs),
+    key_exchanges: texts(config.key_exchanges),
+    hostkey_algorithms: texts(config.hostkey_algorithms),
+    pubkey_accepted_algorithms: texts(config.pubkey_accepted_algorithms),
+    trusted_user_ca: textOrNull(config.trusted_user_ca),
+    access_control: {
+      allow_users: texts(config.access_control.allow_users),
+      allow_groups: texts(config.access_control.allow_groups),
+      deny_users: texts(config.access_control.deny_users),
+      deny_groups: texts(config.access_control.deny_groups),
+    },
+    dynamic_protection: {
+      enabled: config.dynamic_protection.enabled,
+      allow_from: texts(config.dynamic_protection.allow_from),
+      block_time: wholeOrNull(config.dynamic_protection.block_time),
+      detect_time: wholeOrNull(config.dynamic_protection.detect_time),
+      threshold: wholeOrNull(config.dynamic_protection.threshold),
+    },
+    fido: { ...config.fido },
+    rekey: {
+      data: wholeOrNull(config.rekey.data),
+      time: wholeOrNull(config.rekey.time),
+    },
+  };
+}
+
+// Lab validators.
+const USER = /^[-_a-zA-Z0-9.]{1,100}$/;
+const GROUP = /^[a-z_][a-z0-9_-]{1,31}[$]?$/;
+
+type RangeKey =
+  | "keepaliveRange"
+  | "blockTimeRange"
+  | "detectTimeRange"
+  | "thresholdRange"
+  | "rekeyDataRange"
+  | "rekeyTimeRange";
+
+export type SSHProblem = SaveIssue<
+  | "portInvalid"
+  | "listenAddressInvalid"
+  | "userInvalid"
+  | "groupInvalid"
+  | "allowFromInvalid"
+  | "duplicate"
+  | RangeKey
+  | "rekeyDataRequired"
+>;
+
+/** Blocks a save the lab validators or verify would reject. */
+export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | null {
+  const c = normalizeConfig(config);
+  for (const port of c.ports) {
+    const portIssue = rangeIssue("portInvalid", port, ranges.port, { port });
+    if (portIssue) return portIssue;
+  }
+  for (const address of c.listen_addresses) {
+    if (!isIPAddressOrLinkLocal(address)) return saveIssue("listenAddressInvalid", { address });
+  }
+  const ac = c.access_control;
+  for (const name of [...ac.allow_users, ...ac.deny_users]) {
+    if (!USER.test(name)) return saveIssue("userInvalid", { name });
+  }
+  for (const name of [...ac.allow_groups, ...ac.deny_groups]) {
+    if (!GROUP.test(name)) return saveIssue("groupInvalid", { name });
+  }
+  const dp = c.dynamic_protection;
+  if (dp.enabled) {
+    for (const value of dp.allow_from) {
+      if (!isIPAddressOrPrefix(value)) return saveIssue("allowFromInvalid", { value });
+    }
+  }
+  const numbers: [string | null, NumberRange, RangeKey][] = [
+    [c.client_keepalive_interval, ranges.client_keepalive_interval, "keepaliveRange"],
+    [dp.enabled ? dp.block_time : null, ranges.dynamic_protection_block_time, "blockTimeRange"],
+    [dp.enabled ? dp.detect_time : null, ranges.dynamic_protection_detect_time, "detectTimeRange"],
+    [dp.enabled ? dp.threshold : null, ranges.dynamic_protection_threshold, "thresholdRange"],
+    [c.rekey.data, ranges.rekey_data, "rekeyDataRange"],
+    [c.rekey.time, ranges.rekey_time, "rekeyTimeRange"],
+  ];
+  for (const [value, range, key] of numbers) {
+    const issue = rangeIssue(key, value, range);
+    if (issue) return issue;
+  }
+  // verify: `rekey` needs `data`.
+  if (c.rekey.time && !c.rekey.data) return saveIssue("rekeyDataRequired");
+
+  const lists: [string[], (value: string) => string][] = [
+    // Already `wholeText` from the normalizer: `022` and `22` are one port.
+    [c.ports, (v) => v],
+    [c.listen_addresses, canonicalAddress],
+    [c.vrfs, (v) => v],
+    [ac.allow_users, (v) => v],
+    [ac.allow_groups, (v) => v],
+    [ac.deny_users, (v) => v],
+    [ac.deny_groups, (v) => v],
+    [dp.enabled ? dp.allow_from : [], canonicalPrefix],
+  ];
+  for (const [values, canonical] of lists) {
+    const duplicate = firstDuplicate(values, canonical);
+    if (duplicate !== null) return saveIssue("duplicate", { value: duplicate });
+  }
+  return null;
+}
+
+// ============================================================================
+// Emit
+// ============================================================================
+
+/**
+ * An algorithm list sshd reads in preference order. VyOS appends a new value,
+ * so when the kept values change order (or a pick lands before a kept one) the
+ * list is deleted and set again in the wanted order.
+ */
+function ordered(
+  ops: BatchOperation[],
+  setOp: string,
+  deleteOp: string,
+  deleteAllOp: string,
+  before: string[],
+  after: string[],
+): void {
+  const stored = textList(before);
+  const wanted = [...new Set(after)];
+  const appended = [
+    ...stored.filter((value) => wanted.includes(value)),
+    ...wanted.filter((value) => !stored.includes(value)),
+  ];
+  if (wanted.length === 0 || appended.every((value, i) => value === wanted[i])) {
+    multi(ops, setOp, deleteOp, before, after, { clearOp: deleteAllOp });
+    return;
+  }
+  ops.push({ op: deleteAllOp });
+  for (const value of wanted) ops.push({ op: setOp, value });
+}
+
+type SSHFeatures = SSHCapabilities["features"];
+
+/**
+ * The ops that turn `original` into `updated`. Each modal edits a copy of the
+ * config, so untouched sections emit nothing. Emptying every entry of a plain
+ * parent (`access-control`, its `allow` / `deny`, `fido`, `rekey`) deletes the
+ * parent, so no bare node is left behind; `rekey` cannot stay without `data`.
+ */
+export function sshOps(original: SSHConfig, updated: SSHConfig, features: SSHFeatures): BatchOperation[] {
+  const before = normalizeConfig(original);
+  const after = normalizeConfig(updated);
+  const ops: BatchOperation[] = [];
+
+  // A stored port is compared as a number and deleted as stored (`022` is port 22, deleted as `022`).
+  multi(ops, "set_port", "delete_port", original.ports, after.ports, { clearOp: "delete_all_ports", key: wholeText });
+  multi(ops, "set_listen_address", "delete_listen_address",
+    before.listen_addresses, after.listen_addresses, { clearOp: "delete_all_listen_addresses", key: canonicalAddress });
+  multi(ops, "set_vrf", "delete_vrf", before.vrfs, after.vrfs, { clearOp: "delete_all_vrfs" });
+  leaf(ops, "set_loglevel", "delete_loglevel", before.loglevel, after.loglevel);
+  leaf(
+    ops,
+    "set_client_keepalive_interval",
+    "delete_client_keepalive_interval",
+    before.client_keepalive_interval,
+    after.client_keepalive_interval,
+  );
+
+  // rekey
+  const rekeyBefore = Boolean(before.rekey.data || before.rekey.time);
+  if (!after.rekey.data && !after.rekey.time) {
+    if (rekeyBefore) ops.push({ op: "delete_rekey" });
+  } else {
+    leaf(ops, "set_rekey_data", "delete_rekey_data", before.rekey.data, after.rekey.data);
+    leaf(ops, "set_rekey_time", "delete_rekey_time", before.rekey.time, after.rekey.time);
+  }
+
+  // Algorithms
+  ordered(ops, "set_cipher", "delete_cipher", "delete_all_ciphers", before.ciphers, after.ciphers);
+  ordered(ops, "set_mac", "delete_mac", "delete_all_macs", before.macs, after.macs);
+  ordered(
+    ops,
+    "set_key_exchange",
+    "delete_key_exchange",
+    "delete_all_key_exchanges",
+    before.key_exchanges,
+    after.key_exchanges,
+  );
+  ordered(
+    ops,
+    "set_hostkey_algorithm",
+    "delete_hostkey_algorithm",
+    "delete_all_hostkey_algorithms",
+    before.hostkey_algorithms,
+    after.hostkey_algorithms,
+  );
+  ordered(
+    ops,
+    "set_pubkey_accepted_algorithm",
+    "delete_pubkey_accepted_algorithm",
+    "delete_all_pubkey_accepted_algorithms",
+    before.pubkey_accepted_algorithms,
+    after.pubkey_accepted_algorithms,
+  );
+
+  // Authentication and access
+  flag(
+    ops,
+    "set_disable_password_authentication",
+    "delete_disable_password_authentication",
+    before.disable_password_authentication,
+    after.disable_password_authentication,
+  );
+  const b = before.access_control;
+  const a = after.access_control;
+  const allowBefore = b.allow_users.length + b.allow_groups.length > 0;
+  const denyBefore = b.deny_users.length + b.deny_groups.length > 0;
+  const allowAfter = a.allow_users.length + a.allow_groups.length > 0;
+  const denyAfter = a.deny_users.length + a.deny_groups.length > 0;
+  if ((allowBefore || denyBefore) && !allowAfter && !denyAfter) {
+    ops.push({ op: "delete_access_control" });
+  } else {
+    if (allowBefore && !allowAfter) {
+      ops.push({ op: "delete_access_control_allow" });
+    } else {
+      multi(ops, "set_access_control_allow_user", "delete_access_control_allow_user", b.allow_users, a.allow_users);
+      multi(ops, "set_access_control_allow_group", "delete_access_control_allow_group", b.allow_groups, a.allow_groups);
+    }
+    if (denyBefore && !denyAfter) {
+      ops.push({ op: "delete_access_control_deny" });
+    } else {
+      multi(ops, "set_access_control_deny_user", "delete_access_control_deny_user", b.deny_users, a.deny_users);
+      multi(ops, "set_access_control_deny_group", "delete_access_control_deny_group", b.deny_groups, a.deny_groups);
+    }
+  }
+  if (features.trusted_user_ca) {
+    leaf(ops, "set_trusted_user_ca", "delete_trusted_user_ca", before.trusted_user_ca, after.trusted_user_ca);
+  }
+  if (features.fido) {
+    const fidoBefore = before.fido.pin_required || before.fido.touch_required;
+    if (fidoBefore && !after.fido.pin_required && !after.fido.touch_required) {
+      ops.push({ op: "delete_fido" });
+    } else {
+      flag(ops, "set_fido_pin_required", "delete_fido_pin_required", before.fido.pin_required, after.fido.pin_required);
+      flag(ops, "set_fido_touch_required", "delete_fido_touch_required", before.fido.touch_required, after.fido.touch_required);
+    }
+  }
+
+  // Protection
+  flag(
+    ops,
+    "set_disable_host_validation",
+    "delete_disable_host_validation",
+    before.disable_host_validation,
+    after.disable_host_validation,
+  );
+  const db = before.dynamic_protection;
+  const da = after.dynamic_protection;
+  if (!da.enabled) {
+    if (db.enabled) ops.push({ op: "delete_dynamic_protection" });
+  } else {
+    if (!db.enabled) ops.push({ op: "set_dynamic_protection" });
+    multi(ops, "set_dynamic_protection_allow_from", "delete_dynamic_protection_allow_from",
+      db.allow_from, da.allow_from, { clearOp: "delete_all_dynamic_protection_allow_from", key: canonicalPrefix });
+    leaf(ops, "set_dynamic_protection_block_time", "delete_dynamic_protection_block_time", db.block_time, da.block_time);
+    leaf(ops, "set_dynamic_protection_detect_time", "delete_dynamic_protection_detect_time", db.detect_time, da.detect_time);
+    leaf(ops, "set_dynamic_protection_threshold", "delete_dynamic_protection_threshold", db.threshold, da.threshold);
+  }
+  return ops;
+}
+
+/** The bare `service ssh` node (sshd on port 22), or its delete (stops sshd). */
+export function sshServiceOps(enable: boolean): BatchOperation[] {
+  return [{ op: enable ? "set_ssh" : "delete_ssh" }];
+}

@@ -20,13 +20,149 @@ function resolveBackendUrl(): string {
 import { ApiError } from "../types/api";
 import { recordApiError } from "../error-capture";
 import { websocketBaseUrl } from "../ws-base";
+import {
+  BASE_HEADER, ConfigRevisions, REVISION_HEADER, STAGED_HEADER, changesRouter, rewritesConfig,
+} from "./config-revisions";
+import { RouterReads, readsRouter, type Reader } from "./router-reads";
+import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
+import { notifyLoginQuestioned, questionsLogin } from "../login-signal";
+
+const ERROR_FIELDS = ["detail", "message", "error"] as const;
+const NESTED_ERROR_FIELDS = ["message", "detail", "error"] as const;
+// Where FastAPI found a rejected value: the first entry of a validation item's `loc`.
+const LOC_SOURCES = new Set(["body", "query", "path", "header", "cookie"]);
+// A validation list can name every field of a large body: the message says the first few.
+const MAX_VALIDATION_ITEMS = 5;
+
+/** Whether a body that is not JSON is an HTML page (a proxy's or the server's error page). */
+function isHtmlPage(text: string): boolean {
+  return /<!doctype|<html[\s>]/i.test(text);
+}
+
+function nonBlank(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+/** A refusal its screen explains, no error to report: a `reason` code, or the conflicts of a pending commit. */
+function expectedRefusal(answer: { reason?: unknown; conflicts?: unknown }): boolean {
+  return nonBlank(answer.reason) !== null || (Array.isArray(answer.conflicts) && answer.conflicts.length > 0);
+}
+
+/** One item of a FastAPI 422 `detail` list as text: "address: Field required". */
+function validationItemText(item: unknown): string | null {
+  if (!item || typeof item !== "object") {
+    return nonBlank(item);
+  }
+  const { loc, msg } = item as { loc?: unknown; msg?: unknown };
+  const text = nonBlank(msg);
+  if (!text) {
+    return null;
+  }
+  const field = (Array.isArray(loc) ? loc : [])
+    .filter((part, index) => !(index === 0 && typeof part === "string" && LOC_SOURCES.has(part)))
+    .filter((part) => typeof part === "string" || typeof part === "number")
+    .join(".");
+  return field ? `${field}: ${text}` : text;
+}
+
+function extractStringFromField(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    const parts = [...new Set(value.map(validationItemText).filter((part): part is string => part !== null))];
+    if (parts.length === 0) {
+      return null;
+    }
+    const said = parts.slice(0, MAX_VALIDATION_ITEMS).join("; ");
+    return parts.length > MAX_VALIDATION_ITEMS ? `${said}; (+${parts.length - MAX_VALIDATION_ITEMS} more)` : said;
+  }
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    for (const key of NESTED_ERROR_FIELDS) {
+      const nested = nonBlank(obj[key]);
+      if (nested) {
+        return nested;
+      }
+    }
+    return null;
+  }
+  return nonBlank(value);
+}
+
+/**
+ * A string error message from any parsed JSON error body, else the fallback.
+ * FastAPI 422 responses return `detail` as a list of `{ loc, msg, type }`,
+ * and other handlers can return nested objects or `null`.
+ */
+function extractErrorMessage(errorData: unknown, fallback: string): string {
+  if (!errorData || typeof errorData !== "object" || Array.isArray(errorData)) {
+    return fallback;
+  }
+  const record = errorData as Record<string, unknown>;
+  for (const field of ERROR_FIELDS) {
+    const extracted = extractStringFromField(record[field]);
+    if (extracted) {
+      return extracted;
+    }
+  }
+  return fallback;
+}
+
+/** The page the browser shows. */
+const pathname = (): string => window.location?.pathname ?? "";
 
 export class ApiClient {
   private readonly _baseUrl?: string;
+  // Which config each page's data was read from (see config-revisions.ts).
+  // Only in the browser: on the server one client serves every user.
+  private readonly revisions = typeof window !== "undefined" ? new ConfigRevisions() : null;
+  // The turns its reads of the router take (see router-reads.ts). Only in the browser, whose connections run out.
+  private readonly reads = typeof window !== "undefined" ? new RouterReads(pathname) : null;
 
   constructor(baseUrl?: string) {
     this._baseUrl = baseUrl;
   }
+
+  /** Whether the open page shows config of this feature, or (no feature) any config: see ConfigRevisions.shows. */
+  pageShows(feature?: string): boolean {
+    return this.revisions?.shows(feature) ?? false;
+  }
+
+  private routerTurns = 0;
+
+  /** Another number once the session turned to another router (or to none): what was asked of the last one is not about this one. */
+  router = (): number => this.routerTurns;
+
+  private reader: Reader = "page";
+
+  /**
+   * For what stays on screen across pages (the banners): a read started inside
+   * `read` is not the open page's, so it does not make the page one that shows that config
+   * (pageShows). Only a request started before `read` returns counts: call the service method
+   * itself in it, `await apiClient.background(() => service.getConfig())`, one call each.
+   */
+  background<T>(read: () => T): T {
+    return this.readAs("frame", read);
+  }
+
+  /** `background` for what nobody waits for (the search index, a poll): the read is sent once no other waits. */
+  whenFree<T>(read: () => T): T {
+    return this.readAs("whenFree", read);
+  }
+
+  private readAs<T>(reader: Reader, read: () => T): T {
+    const before = this.reader;
+    this.reader = reader;
+    try {
+      return read();
+    } finally {
+      this.reader = before;
+    }
+  }
+
+  /** Names the open page's current load of config: see ConfigRevisions.load. */
+  pageLoad = (): number => this.revisions?.load ?? 0;
+
+  /** Calls the listener whenever pageLoad() gives another number; returns how to stop. */
+  onPageLoad = (listener: () => void): (() => void) => this.revisions?.onLoad(listener) ?? (() => {});
 
   private get baseUrl(): string {
     return this._baseUrl ?? resolveBackendUrl();
@@ -37,6 +173,15 @@ export class ApiClient {
     options?: RequestInit
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
+    const method = (options?.method ?? "GET").toUpperCase();
+    // What this request's answer is recorded with: the page it was sent from.
+    const begun = this.revisions?.begin(pathname()) ?? 0;
+    const reader = this.reader;
+    const byPage = reader === "page";
+    const base = method === "GET" ? undefined : this.revisions?.baseFor(endpoint);
+    const reads = readsRouter(endpoint, method) ? this.reads : null;
+    const turn = reads?.begin(reader);
+    if (turn) await turn;
 
     try {
       const response = await fetch(url, {
@@ -44,9 +189,33 @@ export class ApiClient {
         credentials: "include", // Send cookies (including session token) with every request
         headers: {
           "Content-Type": "application/json",
+          ...(base ? { [BASE_HEADER]: base } : {}),
           ...options?.headers,
         },
       });
+
+      if (questionsLogin(response)) {
+        // SessionWatch asks about the login now. The request still fails below, as it did.
+        notifyLoginQuestioned();
+      }
+      if (response.ok && method === "GET") {
+        this.revisions?.record(endpoint, response.headers.get(REVISION_HEADER), begun, byPage);
+      }
+      if (response.ok && changesRouter(endpoint)) {
+        this.routerTurns += 1;
+        // An appliance connects to its one router again: what waits is still asked of the same one.
+        if (endpoint !== "/session/connect-local") this.reads?.leaveRouter();
+      }
+      if (response.ok && (changesRouter(endpoint) || rewritesConfig(endpoint))) {
+        this.revisions?.clear();
+      }
+      if (response.headers.get(STAGED_HEADER) === "1") {
+        noteStaged();
+      }
+      if (response.ok && typeof window !== "undefined" && mayStage(endpoint, method)) {
+        // A save is staged, not committed: the pending-changes banner fetches its list again.
+        notifyPendingChanged();
+      }
 
       if (!response.ok) {
         let errorMessage = `HTTP error! status: ${response.status}`;
@@ -57,23 +226,15 @@ export class ApiClient {
 
         try {
           // Try to parse as JSON
-          const errorData = JSON.parse(textBody);
+          const errorData: unknown = JSON.parse(textBody);
           errorDetails = errorData;
-
-          // Extract user-friendly error message from FastAPI response
-          if (errorData.detail) {
-            errorMessage = errorData.detail;
-          } else if (errorData.message) {
-            errorMessage = errorData.message;
-          } else if (errorData.error) {
-            errorMessage = errorData.error;
-          }
+          errorMessage = extractErrorMessage(errorData, errorMessage);
         } catch {
           // Response body is not JSON (could be HTML error page)
-          if (textBody.includes("<!DOCTYPE")) {
+          if (isHtmlPage(textBody)) {
             errorMessage = `Server returned an error page (${response.status})`;
-          } else if (textBody) {
-            errorMessage = textBody.substring(0, 200);
+          } else if (textBody.trim()) {
+            errorMessage = textBody.trim().substring(0, 200);
           }
         }
 
@@ -110,20 +271,21 @@ export class ApiClient {
         if (
           parsed &&
           typeof parsed === "object" &&
-          (parsed as { success?: unknown }).success === false
+          (parsed as { success?: unknown }).success === false &&
+          !expectedRefusal(parsed)
         ) {
           const payload = typeof options?.body === "string" ? options.body : undefined;
           recordApiError(
             endpoint,
             response.status,
-            (parsed as { error?: string }).error || "Operation failed",
+            nonBlank((parsed as { error?: unknown }).error) ?? "Operation failed",
             payload,
           );
         }
         return parsed;
       } catch {
         // If response is not valid JSON, throw error
-        if (responseText.includes("<!DOCTYPE")) {
+        if (isHtmlPage(responseText)) {
           throw {
             message: "Server returned an HTML page instead of JSON",
             status: response.status,
@@ -146,6 +308,8 @@ export class ApiClient {
         message,
         details: error,
       } as ApiError;
+    } finally {
+      reads?.end(reader);
     }
   }
 

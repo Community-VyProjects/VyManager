@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { containerTabFromSearch, type ContainerTab } from "@/lib/query-tabs";
@@ -8,20 +8,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { AlertCircle, Box, Database, Loader2, Network, RefreshCw, Trash2 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { Box, Database, Network, RefreshCw, Trash2 } from "lucide-react";
 import { containerService, type ContainerCapabilities, type ContainerConfig } from "@/lib/api/container";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { ContainersTab } from "./ContainersTab";
 import { NetworksTab } from "./NetworksTab";
 import { RegistriesTab } from "./RegistriesTab";
@@ -32,6 +23,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
 import { useSessionStore } from "@/store/session-store";
+import { Loads } from "@/lib/overlapping-reads";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** The router's text when the instance has no SSH key; it opens the set-up screen. */
 const SSH_KEY_NOT_CONFIGURED = "SSH key not configured.";
@@ -51,38 +44,43 @@ export function ContainerContent() {
   const [error, setError] = useState<string | null>(null);
   const [baseDirExists, setBaseDirExists] = useState<boolean | null>(null);
   const [pickedTab, setPickedTab] = useState<{ search: string; tab: ContainerTab } | null>(null);
-  const [rootOpen, setRootOpen] = useState(false);
-  const [rootSaving, setRootSaving] = useState(false);
-  const [rootError, setRootError] = useState<string | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   // State is set only after the requests return, so the mount effect sets none synchronously.
   const load = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       const [configData, capsData, baseDirData] = await Promise.all([
         containerService.getConfig(refresh),
         containerService.getCapabilities(),
         containerService.checkBaseDir(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capsData);
       setBaseDirExists(baseDirData.exists);
       setError(null);
     } catch (err: unknown) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     void load(false);
   }, [load]);
 
   /** Re-read the device config after a save without swapping the page for the spinner. */
-  const reload = useCallback(async () => {
+  const reload = useCallback(() => {
     setRefreshing(true);
-    await load(true);
-    setRefreshing(false);
+    return load(true);
   }, [load]);
 
   const retry = () => {
@@ -95,25 +93,22 @@ export function ContainerContent() {
   const searchTab = containerTabFromSearch((key) => searchParams.get(key));
   const selectedTab = pickedTab && pickedTab.search === searchKey ? pickedTab.tab : searchTab ?? "containers";
 
-  const handleRootOpenChange = (next: boolean) => {
-    if (!next && rootSaving) return;
-    if (!next) setRootError(null);
-    setRootOpen(next);
-  };
-
-  const deleteRoot = async (event: MouseEvent) => {
-    event.preventDefault();
-    setRootSaving(true);
-    setRootError(null);
-    try {
-      await containerService.deleteContainerRoot();
-      setRootOpen(false);
-      void reload();
-    } catch (err: unknown) {
-      setRootError((err as ApiError).message || t("content.deleteAllFailed"));
-    } finally {
-      setRootSaving(false);
-    }
+  const openDeleteRoot = () => {
+    if (!hasWritePermission) return;
+    setConfirm({
+      title: t("content.deleteAll"),
+      description: t("content.deleteAllConfirm"),
+      confirmLabel: tc("apply"),
+      failedMessage: t("content.deleteAllFailed"),
+      destructive: true,
+      run: async () => {
+        // The appliance runs VyManager itself in containers; the whole tree is never deleted there.
+        if (appliance) throw new Error(t("tab.stackProtected"));
+        await containerService.deleteContainerRoot();
+      },
+      onSuccess: () => void reload(),
+    });
+    setConfirmOpen(true);
   };
 
   const totalContainers = config?.containers.length ?? 0;
@@ -121,23 +116,23 @@ export function ContainerContent() {
   const totalRegistries = config?.registries.length ?? 0;
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error && (!config || !capabilities)) {
+    // No SSH key is a setup step to take, not a read to ask for again.
+    if (error !== SSH_KEY_NOT_CONFIGURED) return <PageLoadFailed message={error} onRetry={retry} />;
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        {error === SSH_KEY_NOT_CONFIGURED ? <SSHNotConfigured /> : <p className="text-destructive whitespace-pre-wrap">{error}</p>}
-        {error !== SSH_KEY_NOT_CONFIGURED && <Button variant="outline" onClick={retry}>{tc("retry")}</Button>}
+        <SSHNotConfigured />
       </div>
     );
   }
 
   if (!config || !capabilities) return null;
+
+  // A refresh that finds no `container` tree closes the delete-all confirm.
+  if (confirmOpen && !config.configured) setConfirmOpen(false);
 
   return (
     <div className="flex flex-col h-full">
@@ -163,7 +158,7 @@ export function ContainerContent() {
                 size="sm"
                 className="text-destructive hover:text-destructive"
                 disabled={refreshing}
-                onClick={() => setRootOpen(true)}
+                onClick={openDeleteRoot}
               >
                 <Trash2 className="h-4 w-4 mr-2" />{t("content.deleteAll")}
               </Button>
@@ -175,8 +170,8 @@ export function ContainerContent() {
         </div>
 
         {error && (
-          <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-            {error}
+          <div className="mb-4">
+            <FormErrorLine message={error} />
           </div>
         )}
 
@@ -266,7 +261,12 @@ export function ContainerContent() {
           </TabsContent>
 
           <TabsContent value="images" className="mt-4">
-            <ImagesTab config={config} hasWritePermission={hasWritePermission} onReload={reload} />
+            <ImagesTab
+              config={config}
+              hasWritePermission={hasWritePermission}
+              refreshing={refreshing}
+              onReload={reload}
+            />
           </TabsContent>
 
           <TabsContent value="apps" className="mt-4">
@@ -286,34 +286,7 @@ export function ContainerContent() {
         onCreated={() => setBaseDirExists(true)}
       />
 
-      <AlertDialog open={rootOpen} onOpenChange={handleRootOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("content.deleteAll")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("content.deleteAllConfirm")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {rootError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{rootError}</p>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={rootSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={deleteRoot}
-              disabled={rootSaving}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {rootSaving ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("deleting")}</>
-              ) : (
-                t("tab.apply")
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

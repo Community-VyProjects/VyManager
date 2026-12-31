@@ -1,56 +1,91 @@
-"""Policy list mapper parameterized by community-list family."""
+"""Policy list mapper parameterized by list family (as-path and community lists)."""
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+from vyos_builders.value_checks import choice
 
 from ..base import BaseFeatureMapper
+from ..rule_tree import tree_set_paths
 
 POLICY_LIST_KINDS: Tuple[str, ...] = (
+    "as-path-list",
     "community-list",
     "extcommunity-list",
     "large-community-list",
 )
 
 KIND_SPEC = {
+    "as-path-list": {
+        "ident": "as_path_list",
+        "lists_field": "as_path_lists",
+        "label": "AS path list",
+    },
     "community-list": {
         "ident": "community_list",
         "lists_field": "community_lists",
-        "name_field": "community_list_name",
         "label": "community list",
     },
     "extcommunity-list": {
         "ident": "extcommunity_list",
         "lists_field": "extcommunity_lists",
-        "name_field": "extcommunity_list_name",
         "label": "extcommunity list",
     },
     "large-community-list": {
         "ident": "large_community_list",
         "lists_field": "large_community_lists",
-        "name_field": "large_community_list_name",
         "label": "large community list",
     },
 }
 
 
-class PolicyListMapper(BaseFeatureMapper):
-    """Mapper for policy community-list families (identical on 1.4 and 1.5)."""
+# Lab ``allowed:`` of a rule's ``action`` (every family, both versions).
+RULE_ACTIONS: Tuple[str, ...] = ("permit", "deny")
 
-    def __init__(self, version: str, kind: str):
-        if kind not in POLICY_LIST_KINDS:
-            raise ValueError(f"unsupported policy list kind: {kind}")
+# Lab syntax bounds (the same for every family, on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {"rule": {"min": 1, "max": 65535}}
+
+
+class PolicyListMapper(BaseFeatureMapper):
+    """Mapper for the policy list families (the command tree is the same on 1.4 and 1.5).
+
+    Each family subclass sets ``kind`` to its ``policy`` node.
+    """
+
+    kind: str = ""
+    # Lab tag regex of the list name; None where the lab node has no validator.
+    name_pattern: Optional[str] = None
+
+    def rule_action_values(self) -> Tuple[str, ...]:
+        return RULE_ACTIONS
+
+    def regex_format(self) -> Optional[Dict[str, Any]]:
+        """What the lab validator of a rule ``regex`` takes; None where the leaf has none."""
+        return None
+
+    def __init__(self, version: str):
+        choice("policy list kind", self.kind, POLICY_LIST_KINDS)
         super().__init__(version)
-        self.kind = kind
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_policy_list_config
 
         return parse_policy_list_config(self, full_config)
 
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+        """Raw rule subtrees of one list (reorder), or None when the list is absent."""
+        from .config_parse import rule_trees
+
+        return rule_trees(self, full_config, name)
+
+    def rule_tree_paths(self, name: str, rule: str, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.get_rule_path(name, rule), tree)
+
     def _path(self, *parts: str) -> List[str]:
         return ["policy", self.kind, *parts]
-
-    def get_list(self, name: str) -> List[str]:
-        return self._path(name)
 
     def get_list_path(self, name: str) -> List[str]:
         return self._path(name)
@@ -60,9 +95,6 @@ class PolicyListMapper(BaseFeatureMapper):
 
     def get_list_description_path(self, name: str) -> List[str]:
         return self._path(name, "description")
-
-    def get_rule(self, name: str, rule: str) -> List[str]:
-        return self._path(name, "rule", rule)
 
     def get_rule_path(self, name: str, rule: str) -> List[str]:
         return self._path(name, "rule", rule)

@@ -6,14 +6,15 @@ Configuration lives under: service https
 
 Key sections:
   - Global: listen-address, allow-client, port, tls-version, vrf, enable-http-redirect
-  - Certificates: certificate, ca-certificate, dh-params (reference PKI names)
+  - Certificates: certificate, ca-certificate, dh-params (reference PKI names), verify-client (1.5)
   - API keys: tagged by id with a plaintext key value
   - GraphQL: authentication (expiration, secret-length, type), introspection, CORS
-  - REST API: debug, strict (path differs between 1.4 and 1.5)
+  - REST API: debug, strict (path differs between 1.4 and 1.5), authentication (1.5)
 
 Version differences live on the mapper subclass:
   - 1.4: api/debug, api/strict, api/cors/allow-origin
-  - 1.5: api/rest/debug, api/rest/strict, api/graphql/cors/allow-origin
+  - 1.5: api/rest/debug, api/rest/strict, api/graphql/cors/allow-origin,
+    api/rest/authentication, certificates/verify-client
 """
 
 from typing import Any, Dict, List, cast
@@ -37,8 +38,12 @@ class HTTPSBatchBuilder(BatchBuilder):
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
+        nodes = self.m.versioned_nodes()
+        verify_client = "certificates verify-client" in nodes
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
+            "defaults": self.m.defaults(),
             "features": {
                 "listen_address": {
                     "supported": True,
@@ -50,17 +55,11 @@ class HTTPSBatchBuilder(BatchBuilder):
                 },
                 "port": {
                     "supported": True,
-                    "description": "HTTPS listening port (default: 443)",
-                    "default": 443,
-                    "min": 1,
-                    "max": 65535,
+                    "description": "HTTPS listening port",
                 },
                 "request_body_size_limit": {
                     "supported": True,
-                    "description": "Maximum request body size in megabytes (default: 1)",
-                    "default": 1,
-                    "min": 1,
-                    "max": 256,
+                    "description": "Maximum request body size in megabytes",
                 },
                 "tls_version": {
                     "supported": True,
@@ -80,6 +79,11 @@ class HTTPSBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "PKI-referenced TLS certificates and CA",
                 },
+                "verify_client": {
+                    "supported": verify_client,
+                    "description": "Client certificate check against the CA certificate (mTLS)",
+                    "modes": self.m.verify_client_modes() if verify_client else [],
+                },
                 "api_keys": {
                     "supported": True,
                     "description": "Plaintext API keys (tagged by id)",
@@ -92,12 +96,6 @@ class HTTPSBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "GraphQL authentication (key or JWT token)",
                     "auth_types": self.m.graphql_auth_types(),
-                    "token_expiration_default": 3600,
-                    "token_expiration_min": 60,
-                    "token_expiration_max": 31536000,
-                    "secret_length_default": 32,
-                    "secret_length_min": 16,
-                    "secret_length_max": 65535,
                 },
                 "api_graphql_introspection": {
                     "supported": True,
@@ -109,8 +107,12 @@ class HTTPSBatchBuilder(BatchBuilder):
                     "cors_scope": self.m.cors_scope(),
                 },
                 "api_rest": {
-                    "supported": "api rest" in self.m.versioned_nodes(),
+                    "supported": "api rest" in nodes,
                     "description": "REST API endpoint",
+                },
+                "api_rest_auth": {
+                    "supported": "api rest authentication" in nodes,
+                    "description": "REST token lifetime, secret length and OpenID Connect",
                 },
                 "api_debug": {
                     "supported": True,
@@ -231,6 +233,16 @@ class HTTPSBatchBuilder(BatchBuilder):
     def delete_certificates_dh_params(self) -> "HTTPSBatchBuilder":
         return self.add_delete(self.m.get_certificates_dh_params_delete())
 
+    def set_certificates_verify_client(self, mode: str) -> "HTTPSBatchBuilder":
+        return self.add_set(
+            self._versioned_path("certificates verify-client", "get_certificates_verify_client", mode)
+        )
+
+    def delete_certificates_verify_client(self) -> "HTTPSBatchBuilder":
+        return self.add_delete(
+            self._versioned_path("certificates verify-client", "get_certificates_verify_client_delete")
+        )
+
     # -----------------------------------------------------------------------
     # API keys
     # -----------------------------------------------------------------------
@@ -319,3 +331,37 @@ class HTTPSBatchBuilder(BatchBuilder):
 
     def delete_api_rest(self) -> "HTTPSBatchBuilder":
         return self.add_delete(self._versioned_path("api rest", "get_api_rest"))
+
+    # -----------------------------------------------------------------------
+    # REST authentication (1.5)
+    # -----------------------------------------------------------------------
+
+    def set_api_rest_auth_expiration(self, value: str) -> "HTTPSBatchBuilder":
+        return self.add_set(self._versioned_path("api rest authentication", "get_api_rest_auth_expiration", value))
+
+    def delete_api_rest_auth_expiration(self) -> "HTTPSBatchBuilder":
+        return self.add_delete(self._versioned_path("api rest authentication", "get_api_rest_auth_expiration_delete"))
+
+    def set_api_rest_auth_secret_length(self, value: str) -> "HTTPSBatchBuilder":
+        return self.add_set(self._versioned_path("api rest authentication", "get_api_rest_auth_secret_length", value))
+
+    def delete_api_rest_auth_secret_length(self) -> "HTTPSBatchBuilder":
+        return self.add_delete(self._versioned_path("api rest authentication", "get_api_rest_auth_secret_length_delete"))
+
+    def set_api_rest_auth_oidc_issuer(self, url: str) -> "HTTPSBatchBuilder":
+        return self.add_set(self._versioned_path("api rest authentication", "get_api_rest_auth_oidc_issuer", url))
+
+    def delete_api_rest_auth_oidc_issuer(self) -> "HTTPSBatchBuilder":
+        return self.add_delete(self._versioned_path("api rest authentication", "get_api_rest_auth_oidc_issuer_delete"))
+
+    def set_api_rest_auth_oidc_audience(self, audience: str) -> "HTTPSBatchBuilder":
+        return self.add_set(self._versioned_path("api rest authentication", "get_api_rest_auth_oidc_audience", audience))
+
+    def delete_api_rest_auth_oidc_audience(self) -> "HTTPSBatchBuilder":
+        return self.add_delete(self._versioned_path("api rest authentication", "get_api_rest_auth_oidc_audience_delete"))
+
+    def set_api_rest_auth_oidc_jwks_url(self, url: str) -> "HTTPSBatchBuilder":
+        return self.add_set(self._versioned_path("api rest authentication", "get_api_rest_auth_oidc_jwks_url", url))
+
+    def delete_api_rest_auth_oidc_jwks_url(self) -> "HTTPSBatchBuilder":
+        return self.add_delete(self._versioned_path("api rest authentication", "get_api_rest_auth_oidc_jwks_url_delete"))

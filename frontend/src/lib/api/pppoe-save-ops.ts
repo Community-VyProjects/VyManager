@@ -1,0 +1,610 @@
+/**
+ * Batch ops and save checks for the PPPoE interface screen. The create and
+ * edit dialogs share one form; a create diffs it against nothing, an edit
+ * against the loaded interface. A changed leaf is set, a cleared leaf is
+ * deleted, an untouched leaf emits nothing. A section the edit empties (`ip`,
+ * `ipv6`, `ipv6 address`, `dhcpv6-options`, `dhcpv6-options pd`, `mirror`,
+ * `authentication`) is deleted as one node. The save check and the emit read
+ * every value through the same normalizer.
+ *
+ * The router binds the interface from the request. An op with one extra
+ * argument sends it as `value`; the prefix-delegation ops pack theirs
+ * colon-separated (`<instance>:<interface>:<value>`).
+ */
+import type { PppoeBatchOperation, PppoeCapabilities, PppoeInterface, PppoeRanges } from "./pppoe";
+import { authenticationOps, authenticationProblem, type AuthenticationProblemKey } from "./authentication-save-ops";
+import { firstFreeName } from "../free-name";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isInterfaceIdentifier } from "../validators/interface-identifier";
+import { firstFreeId } from "../validators/number-range";
+import { adjustMssProblem } from "../validators/adjust-mss";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { isDuid } from "../validators/dhcp-option";
+import { isPlainName } from "../validators/tag-name";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "../mirror-redirect";
+import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
+
+// ============================================================================
+// Lab lengths and syntax (node.def validators on 1.4 and 1.5)
+// ============================================================================
+
+/** `host-uniq` is this many hex byte pairs at most. */
+export const HOST_UNIQ_MAX_BYTES = 18;
+
+const INTERFACE_NAME_RE = /^pppoe[0-9]+$/;
+const SERVICE_NAME_RE = /^[a-zA-Z0-9]+$/;
+const HOST_UNIQ_RE = new RegExp(`^([a-fA-F0-9]{2}){1,${HOST_UNIQ_MAX_BYTES}}$`);
+const DIGITS_RE = /^[0-9]+$/;
+
+// ============================================================================
+// Capabilities
+// ============================================================================
+
+type Caps = PppoeCapabilities | null | undefined;
+
+/** The leaves only 1.5 has. */
+export type PppoeVersionedFeature =
+  | "address_dhcpv6"
+  | "dhcpv6_no_request_dns"
+  | "dhcpv6_no_request_domain_name"
+  | "ipv6_address_interface_identifier";
+
+export function pppoeSupports(caps: Caps, flag: PppoeVersionedFeature): boolean {
+  return caps?.features?.[flag]?.supported === true;
+}
+
+/** An enumerated leaf's values on this device (empty until capabilities load). */
+export function pppoeValues(caps: Caps, leaf: keyof PppoeCapabilities["values"]): string[] {
+  return caps?.values?.[leaf] || [];
+}
+
+/** The value the device uses while the leaf is unset (empty until capabilities load). */
+export function pppoeDefault(caps: Caps, leaf: keyof PppoeCapabilities["defaults"]): string {
+  return caps?.defaults?.[leaf] || "";
+}
+
+/** The longest value the leaf takes on this device (null until capabilities load). */
+export function pppoeLimit(caps: Caps, leaf: keyof PppoeCapabilities["limits"]): number | null {
+  return caps?.limits?.[leaf] ?? null;
+}
+
+/** The `address` value the stateful-DHCPv6 checkbox sets, or "" when the device has no `address` leaf. */
+export function pppoeDhcpv6Address(caps: Caps): string {
+  return pppoeSupports(caps, "address_dhcpv6") ? pppoeValues(caps, "address")[0] || "" : "";
+}
+
+// ============================================================================
+// Form (what the dialog edits)
+// ============================================================================
+
+export interface PppoePdInterfaceForm {
+  name: string;
+  address: string;
+  sla_id: string;
+}
+
+export interface PppoePdInstanceForm {
+  instance: string;
+  length: string;
+  interfaces: PppoePdInterfaceForm[];
+}
+
+export interface PppoeForm {
+  name: string;
+  description: string;
+  disabled: boolean;
+  source_interface: string;
+  access_concentrator: string;
+  service_name: string;
+  vrf: string;
+  redirect: string;
+  // PPP
+  username: string;
+  /** MASKED_SECRET while the stored password is kept. */
+  password: string;
+  mtu: string;
+  mru: string;
+  local_address: string;
+  remote_address: string;
+  holdoff: string;
+  idle_timeout: string;
+  host_uniq: string;
+  // Routing
+  connect_on_demand: boolean;
+  no_default_route: boolean;
+  default_route_distance: string;
+  no_peer_dns: boolean;
+  // IP
+  /** A number, or CLAMP_MSS_TO_PMTU. */
+  ip_adjust_mss: string;
+  ip_disable_forwarding: boolean;
+  ip_source_validation: string;
+  // IPv6
+  /** The `address` multi leaf (1.5 only). */
+  addresses: string[];
+  ipv6_address_autoconf: boolean;
+  /** A number, or CLAMP_MSS_TO_PMTU. */
+  ipv6_adjust_mss: string;
+  ipv6_disable_forwarding: boolean;
+  ipv6_address_interface_identifier: string;
+  // DHCPv6
+  dhcpv6_duid: string;
+  dhcpv6_no_release: boolean;
+  dhcpv6_no_request_dns: boolean;
+  dhcpv6_no_request_domain_name: boolean;
+  dhcpv6_parameters_only: boolean;
+  dhcpv6_rapid_commit: boolean;
+  dhcpv6_temporary: boolean;
+  pd: PppoePdInstanceForm[];
+  // Mirror
+  mirror_ingress: string;
+  mirror_egress: string;
+}
+
+/** The dialog's starting form: the loaded interface, or a new one. */
+export function pppoeForm(existing: PppoeInterface | null, existingNames: string[] = []): PppoeForm {
+  const dhcpv6 = existing?.dhcpv6_options;
+  return {
+    name: existing ? existing.name : firstFreeName("pppoe", existingNames),
+    description: rawText(existing?.description),
+    disabled: existing?.disabled ?? false,
+    source_interface: rawText(existing?.source_interface),
+    access_concentrator: rawText(existing?.access_concentrator),
+    service_name: rawText(existing?.service_name),
+    vrf: rawText(existing?.vrf),
+    redirect: rawText(existing?.redirect),
+    username: rawText(existing?.authentication?.username),
+    password: rawText(existing?.authentication?.password),
+    mtu: rawText(existing?.mtu),
+    mru: rawText(existing?.mru),
+    local_address: rawText(existing?.local_address),
+    remote_address: rawText(existing?.remote_address),
+    holdoff: rawText(existing?.holdoff),
+    idle_timeout: rawText(existing?.idle_timeout),
+    host_uniq: rawText(existing?.host_uniq),
+    connect_on_demand: existing?.connect_on_demand ?? false,
+    no_default_route: existing?.no_default_route ?? false,
+    default_route_distance: rawText(existing?.default_route_distance),
+    no_peer_dns: existing?.no_peer_dns ?? false,
+    ip_adjust_mss: rawText(existing?.ip?.adjust_mss),
+    ip_disable_forwarding: existing?.ip?.disable_forwarding ?? false,
+    ip_source_validation: rawText(existing?.ip?.source_validation),
+    addresses: [...(existing?.addresses ?? [])],
+    ipv6_address_autoconf: existing?.ipv6?.address_autoconf ?? false,
+    ipv6_adjust_mss: rawText(existing?.ipv6?.adjust_mss),
+    ipv6_disable_forwarding: existing?.ipv6?.disable_forwarding ?? false,
+    ipv6_address_interface_identifier: rawText(existing?.ipv6?.address_interface_identifier),
+    dhcpv6_duid: rawText(dhcpv6?.duid),
+    dhcpv6_no_release: dhcpv6?.no_release ?? false,
+    dhcpv6_no_request_dns: dhcpv6?.no_request_dns ?? false,
+    dhcpv6_no_request_domain_name: dhcpv6?.no_request_domain_name ?? false,
+    dhcpv6_parameters_only: dhcpv6?.parameters_only ?? false,
+    dhcpv6_rapid_commit: dhcpv6?.rapid_commit ?? false,
+    dhcpv6_temporary: dhcpv6?.temporary ?? false,
+    pd: (dhcpv6?.pd ?? []).map((pd) => ({
+      instance: pd.instance,
+      length: rawText(pd.length),
+      interfaces: (pd.interfaces ?? []).map((i) => ({ name: i.name, address: rawText(i.address), sla_id: rawText(i.sla_id) })),
+    })),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+  };
+}
+
+/**
+ * The id of a new prefix-delegation row: the lowest number that neither a
+ * current row nor a loaded instance uses. A loaded instance the edit removed
+ * keeps its id reserved, or the diff would treat the new row as an edit of the
+ * stored instance instead of a delete plus a create. Blank until capabilities
+ * load.
+ */
+export function nextPdInstance(rows: PppoePdInstanceForm[], loaded: PppoePdInstanceForm[], caps: Caps): string {
+  const range = caps?.ranges.pd_id;
+  if (!range) return "";
+  return firstFreeId([...rows, ...loaded].map((row) => row.instance), range.min, range);
+}
+
+// ============================================================================
+// Normalizer (read by both the save check and the emit)
+// ============================================================================
+
+/**
+ * Trimmed prefix-delegation rows. A row left entirely blank is dropped; a row
+ * that holds data keeps its blank id, so the save check can refuse it.
+ */
+function pdRows(rows: PppoePdInstanceForm[]): PppoePdInstanceForm[] {
+  return rows
+    .map((row) => ({
+      instance: text(row.instance),
+      length: text(row.length),
+      interfaces: row.interfaces
+        .map((i) => ({ name: text(i.name), address: text(i.address), sla_id: text(i.sla_id) }))
+        .filter((i) => i.name || i.address || i.sla_id),
+    }))
+    .filter((row) => row.instance || row.length || row.interfaces.length > 0);
+}
+
+/**
+ * Every text value trimmed. The password is kept as typed: MASKED_SECRET means
+ * the stored password stays. A 1.5-only leaf the device (or a missing
+ * capabilities object) hides keeps its `stored` value, so it is never sent and
+ * a section that still holds it is not deleted as empty.
+ */
+function normalize(f: PppoeForm, caps: Caps, stored: PppoeForm): PppoeForm {
+  return {
+    ...f,
+    name: text(f.name),
+    description: text(f.description),
+    source_interface: text(f.source_interface),
+    access_concentrator: text(f.access_concentrator),
+    service_name: text(f.service_name),
+    vrf: text(f.vrf),
+    redirect: text(f.redirect),
+    username: text(f.username),
+    mtu: text(f.mtu),
+    mru: text(f.mru),
+    local_address: text(f.local_address),
+    remote_address: text(f.remote_address),
+    holdoff: text(f.holdoff),
+    idle_timeout: text(f.idle_timeout),
+    host_uniq: text(f.host_uniq),
+    default_route_distance: text(f.default_route_distance),
+    ip_adjust_mss: text(f.ip_adjust_mss),
+    ip_source_validation: text(f.ip_source_validation),
+    addresses: textList(pppoeDhcpv6Address(caps) ? f.addresses : stored.addresses),
+    ipv6_adjust_mss: text(f.ipv6_adjust_mss),
+    ipv6_address_interface_identifier: text(
+      pppoeSupports(caps, "ipv6_address_interface_identifier")
+        ? f.ipv6_address_interface_identifier
+        : stored.ipv6_address_interface_identifier,
+    ),
+    dhcpv6_duid: text(f.dhcpv6_duid),
+    dhcpv6_no_request_dns: pppoeSupports(caps, "dhcpv6_no_request_dns")
+      ? f.dhcpv6_no_request_dns
+      : stored.dhcpv6_no_request_dns,
+    dhcpv6_no_request_domain_name: pppoeSupports(caps, "dhcpv6_no_request_domain_name")
+      ? f.dhcpv6_no_request_domain_name
+      : stored.dhcpv6_no_request_domain_name,
+    pd: pdRows(f.pd),
+    mirror_ingress: text(f.mirror_ingress),
+    mirror_egress: text(f.mirror_egress),
+  };
+}
+
+/** The normalized loaded interface (an empty form on create) and the normalized form. */
+function sides(original: PppoeInterface | null, form: PppoeForm, caps: Caps): { before: PppoeForm; after: PppoeForm } {
+  const stored = pppoeForm(original);
+  return { before: normalize(stored, caps, stored), after: normalize(form, caps, stored) };
+}
+
+// ============================================================================
+// Emit helpers
+// ============================================================================
+
+const ipEmpty = (f: PppoeForm) => !f.ip_adjust_mss && !f.ip_disable_forwarding && !f.ip_source_validation;
+
+function ipOps(ops: PppoeBatchOperation[], b: PppoeForm, a: PppoeForm): void {
+  // Deleting the last leaf leaves a bare `ip {}`, so an emptied section goes as one node.
+  if (!ipEmpty(b) && ipEmpty(a)) {
+    ops.push(op("delete_ip_settings"));
+    return;
+  }
+  leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", b.ip_adjust_mss, a.ip_adjust_mss);
+  flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", b.ip_disable_forwarding, a.ip_disable_forwarding);
+  leaf(ops, "set_ip_source_validation", "delete_ip_source_validation", b.ip_source_validation, a.ip_source_validation);
+}
+
+const ipv6AddressEmpty = (f: PppoeForm) => !f.ipv6_address_autoconf && !f.ipv6_address_interface_identifier;
+const ipv6Empty = (f: PppoeForm) => !f.ipv6_adjust_mss && !f.ipv6_disable_forwarding && ipv6AddressEmpty(f);
+
+function ipv6Ops(ops: PppoeBatchOperation[], b: PppoeForm, a: PppoeForm): void {
+  // The highest emptied container is deleted: `ipv6`, else `ipv6 address`.
+  if (!ipv6Empty(b) && ipv6Empty(a)) {
+    ops.push(op("delete_ipv6_settings"));
+    return;
+  }
+  leaf(ops, "set_ipv6_adjust_mss", "delete_ipv6_adjust_mss", b.ipv6_adjust_mss, a.ipv6_adjust_mss);
+  flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding",
+    b.ipv6_disable_forwarding, a.ipv6_disable_forwarding);
+  if (!ipv6AddressEmpty(b) && ipv6AddressEmpty(a)) {
+    ops.push(op("delete_ipv6_address"));
+    return;
+  }
+  flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", b.ipv6_address_autoconf, a.ipv6_address_autoconf);
+  leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier",
+    b.ipv6_address_interface_identifier, a.ipv6_address_interface_identifier);
+}
+
+/** One delegated interface under a kept or new instance. */
+function pdInterfaceOps(
+  ops: PppoeBatchOperation[],
+  instance: string,
+  before: PppoePdInterfaceForm | undefined,
+  after: PppoePdInterfaceForm,
+): void {
+  const scope = `${instance}:${after.name}`;
+  // A new interface with nothing under it is set as a bare node; a leaf set creates it otherwise.
+  if (!before && !after.address && !after.sla_id) {
+    ops.push(op("set_dhcpv6_pd_interface", scope));
+    return;
+  }
+  leaf(ops, "set_dhcpv6_pd_interface_address", "delete_dhcpv6_pd_interface_address",
+    before?.address, after.address, scope, ":");
+  leaf(ops, "set_dhcpv6_pd_interface_sla_id", "delete_dhcpv6_pd_interface_sla_id",
+    before?.sla_id, after.sla_id, scope, ":");
+}
+
+/** One instance: only its changed leaves and interfaces; a kept instance is never deleted and re-created. */
+function pdInstanceOps(
+  ops: PppoeBatchOperation[],
+  before: PppoePdInstanceForm | undefined,
+  after: PppoePdInstanceForm,
+): void {
+  const id = after.instance;
+  if (!before && !after.length && after.interfaces.length === 0) {
+    ops.push(op("set_dhcpv6_pd_instance", id));
+    return;
+  }
+  leaf(ops, "set_dhcpv6_pd_length", "delete_dhcpv6_pd_length", before?.length, after.length, id, ":");
+  const stored = new Map((before?.interfaces ?? []).map((i) => [i.name, i]));
+  const kept = new Set(after.interfaces.map((i) => i.name));
+  for (const name of stored.keys()) if (!kept.has(name)) ops.push(op("delete_dhcpv6_pd_interface", `${id}:${name}`));
+  for (const row of after.interfaces) pdInterfaceOps(ops, id, stored.get(row.name), row);
+}
+
+function pdOps(ops: PppoeBatchOperation[], before: PppoePdInstanceForm[], after: PppoePdInstanceForm[]): void {
+  if (before.length > 0 && after.length === 0) {
+    ops.push(op("delete_dhcpv6_pd"));
+    return;
+  }
+  const stored = new Map(before.map((row) => [row.instance, row]));
+  const kept = new Set(after.map((row) => row.instance));
+  for (const id of stored.keys()) if (!kept.has(id)) ops.push(op("delete_dhcpv6_pd_instance", id));
+  for (const row of after) pdInstanceOps(ops, stored.get(row.instance), row);
+}
+
+const dhcpv6Empty = (f: PppoeForm) =>
+  !f.dhcpv6_duid &&
+  !f.dhcpv6_no_release &&
+  !f.dhcpv6_no_request_dns &&
+  !f.dhcpv6_no_request_domain_name &&
+  !f.dhcpv6_parameters_only &&
+  !f.dhcpv6_rapid_commit &&
+  !f.dhcpv6_temporary &&
+  f.pd.length === 0;
+
+function dhcpv6Ops(ops: PppoeBatchOperation[], b: PppoeForm, a: PppoeForm): void {
+  // Deleting the last leaf leaves a bare `dhcpv6-options {}`, so an emptied section goes as one node.
+  if (!dhcpv6Empty(b) && dhcpv6Empty(a)) {
+    ops.push(op("delete_dhcpv6_options"));
+    return;
+  }
+  leaf(ops, "set_dhcpv6_duid", "delete_dhcpv6_duid", b.dhcpv6_duid, a.dhcpv6_duid);
+  flag(ops, "set_dhcpv6_no_release", "delete_dhcpv6_no_release", b.dhcpv6_no_release, a.dhcpv6_no_release);
+  flag(ops, "set_dhcpv6_no_request_dns", "delete_dhcpv6_no_request_dns", b.dhcpv6_no_request_dns, a.dhcpv6_no_request_dns);
+  flag(ops, "set_dhcpv6_no_request_domain_name", "delete_dhcpv6_no_request_domain_name",
+    b.dhcpv6_no_request_domain_name, a.dhcpv6_no_request_domain_name);
+  flag(ops, "set_dhcpv6_parameters_only", "delete_dhcpv6_parameters_only",
+    b.dhcpv6_parameters_only, a.dhcpv6_parameters_only);
+  flag(ops, "set_dhcpv6_rapid_commit", "delete_dhcpv6_rapid_commit", b.dhcpv6_rapid_commit, a.dhcpv6_rapid_commit);
+  flag(ops, "set_dhcpv6_temporary", "delete_dhcpv6_temporary", b.dhcpv6_temporary, a.dhcpv6_temporary);
+  pdOps(ops, b.pd, a.pd);
+}
+
+function diffOps(b: PppoeForm, a: PppoeForm, mirrorNode: boolean): PppoeBatchOperation[] {
+  const ops: PppoeBatchOperation[] = [];
+  requiredLeaf(ops, "set_source_interface", b.source_interface, a.source_interface);
+  leaf(ops, "set_interface_description", "delete_interface_description", b.description, a.description);
+  flag(ops, "set_interface_disable", "delete_interface_disable", b.disabled, a.disabled);
+  leaf(ops, "set_access_concentrator", "delete_access_concentrator", b.access_concentrator, a.access_concentrator);
+  leaf(ops, "set_service_name", "delete_service_name", b.service_name, a.service_name);
+  leaf(ops, "set_vrf", "delete_vrf", b.vrf, a.vrf);
+  ops.push(...authenticationOps(b, a));
+  leaf(ops, "set_mtu", "delete_mtu", b.mtu, a.mtu);
+  leaf(ops, "set_mru", "delete_mru", b.mru, a.mru);
+  leaf(ops, "set_local_address", "delete_local_address", b.local_address, a.local_address);
+  leaf(ops, "set_remote_address", "delete_remote_address", b.remote_address, a.remote_address);
+  leaf(ops, "set_holdoff", "delete_holdoff", b.holdoff, a.holdoff);
+  leaf(ops, "set_idle_timeout", "delete_idle_timeout", b.idle_timeout, a.idle_timeout);
+  leaf(ops, "set_host_uniq", "delete_host_uniq", b.host_uniq, a.host_uniq);
+  flag(ops, "set_connect_on_demand", "delete_connect_on_demand", b.connect_on_demand, a.connect_on_demand);
+  flag(ops, "set_no_default_route", "delete_no_default_route", b.no_default_route, a.no_default_route);
+  leaf(ops, "set_default_route_distance", "delete_default_route_distance",
+    b.default_route_distance, a.default_route_distance);
+  flag(ops, "set_no_peer_dns", "delete_no_peer_dns", b.no_peer_dns, a.no_peer_dns);
+  ipOps(ops, b, a);
+  multi(ops, "set_address", "delete_address", b.addresses, a.addresses);
+  ipv6Ops(ops, b, a);
+  dhcpv6Ops(ops, b, a);
+  mirrorOps(ops, b, a, mirrorNode);
+  leaf(ops, "set_redirect", "delete_redirect", b.redirect, a.redirect);
+  return ops;
+}
+
+/** Ops that create the interface from the form. Run `pppoeProblem` first. */
+export function pppoeCreateOps(form: PppoeForm, caps: Caps): PppoeBatchOperation[] {
+  const { before, after } = sides(null, form, caps);
+  return diffOps(before, after, false);
+}
+
+/** Ops that turn the loaded interface into the form. Run `pppoeProblem` first. */
+export function pppoeUpdateOps(original: PppoeInterface, form: PppoeForm, caps: Caps): PppoeBatchOperation[] {
+  const { before, after } = sides(original, form, caps);
+  return diffOps(before, after, original.mirror_configured);
+}
+
+export function pppoeDeleteOps(): PppoeBatchOperation[] {
+  return [op("delete_interface")];
+}
+
+// ============================================================================
+// Save checks
+// ============================================================================
+
+export type PppoeProblemKey =
+  | "capabilitiesMissing"
+  | "nameRequired"
+  | "namePattern"
+  | "nameExists"
+  | DescriptionProblemKey
+  | "sourceInterfaceRequired"
+  | "accessConcentratorInvalid"
+  | "serviceNameInvalid"
+  | "redirectSelf"
+  | AuthenticationProblemKey
+  | "mtuRange"
+  | "mruRange"
+  | "mruAboveMtu"
+  | "localAddressInvalid"
+  | "remoteAddressInvalid"
+  | "holdoffRange"
+  | "idleTimeoutRange"
+  | "hostUniqInvalid"
+  | "onDemandWithVrf"
+  | "defaultRouteDistanceRange"
+  | "ipAdjustMssInvalid"
+  | "ipv6AdjustMssInvalid"
+  | "interfaceIdentifierInvalid"
+  | "duidInvalid"
+  | "pdInstanceRequired"
+  | "pdInstanceRange"
+  | "pdInstanceDuplicate"
+  | "pdLengthRange"
+  | "pdInterfaceRequired"
+  | "pdInterfaceDuplicate"
+  | "pdAddressRange"
+  | "pdSlaIdRange"
+  | MirrorProblemKey;
+
+export interface PppoeProblem extends SaveIssue<PppoeProblemKey> {
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
+}
+
+/** The longest username and password this device takes. */
+function authenticationLimits(caps: Caps) {
+  return {
+    username: pppoeLimit(caps, "authentication_username"),
+    password: pppoeLimit(caps, "authentication_password"),
+  };
+}
+
+/**
+ * MTU and MRU. A stored MTU below the range must not block an unrelated edit,
+ * so the range applies to a changed MTU only. An MRU above the effective MTU
+ * (the field, or the device default while unset) fails the commit.
+ */
+function mtuProblem(n: PppoeForm, stored: PppoeForm, caps: PppoeCapabilities): PppoeProblem | null {
+  const mtuChanged = n.mtu !== stored.mtu;
+  const ranges = first(
+    mtuChanged ? rangeIssue("mtuRange", n.mtu, caps.ranges.mtu) : null,
+    rangeIssue("mruRange", n.mru, caps.ranges.mru),
+  );
+  if (ranges) return ranges;
+  if (!n.mru || (!mtuChanged && n.mru === stored.mru)) return null;
+  const effective = n.mtu || pppoeDefault(caps, "mtu");
+  if (!DIGITS_RE.test(effective)) return null;
+  return Number(n.mru) > Number(effective) ? saveIssue("mruAboveMtu", { mtu: effective }) : null;
+}
+
+/** The prefix-delegation rows: ids, lengths and delegated interfaces. */
+function pdProblem(rows: PppoePdInstanceForm[], ranges: PppoeRanges): PppoeProblem | null {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const instance = row.instance;
+    // A row whose id was cleared still holds data: refuse it rather than drop it.
+    if (!instance) return saveIssue("pdInstanceRequired");
+    const id = rangeIssue("pdInstanceRange", instance, ranges.pd_id, { instance });
+    if (id) return id;
+    if (seen.has(instance)) return saveIssue("pdInstanceDuplicate", { instance });
+    seen.add(instance);
+    const length = rangeIssue("pdLengthRange", row.length, ranges.pd_length, { instance });
+    if (length) return length;
+    const names = new Set<string>();
+    for (const iface of row.interfaces) {
+      const name = iface.name;
+      if (!name) return saveIssue("pdInterfaceRequired", { instance });
+      if (names.has(name)) return saveIssue("pdInterfaceDuplicate", { instance, name });
+      names.add(name);
+      const issue = first(
+        rangeIssue("pdAddressRange", iface.address, ranges.pd_interface_address, { instance, name }),
+        rangeIssue("pdSlaIdRange", iface.sla_id, ranges.pd_sla_id, { instance, name }),
+      );
+      if (issue) return issue;
+    }
+  }
+  return null;
+}
+
+/** The device state a save is checked against, beyond the interface itself. */
+export interface PppoeSaveContext {
+  /** Names of the configured PPPoE interfaces, for the Add-mode duplicate check. */
+  existingNames?: string[];
+}
+
+/** The first reason the lab would reject this save, or null. */
+export function pppoeProblem(
+  original: PppoeInterface | null,
+  form: PppoeForm,
+  caps: Caps,
+  ctx: PppoeSaveContext = {},
+): PppoeProblem | null {
+  if (!caps) return saveIssue("capabilitiesMissing");
+  const { ranges } = caps;
+  const { before: stored, after: n } = sides(original, form, caps);
+  const ownName = original ? original.name : n.name;
+
+  // Basic
+  if (!original) {
+    if (!n.name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(n.name)) return saveIssue("namePattern");
+    if ((ctx.existingNames ?? []).includes(n.name)) return saveIssue("nameExists", { name: n.name });
+  }
+  const described = descriptionIssue(n.description);
+  if (described) return described;
+  if (!n.source_interface) return saveIssue("sourceInterfaceRequired");
+  if (n.access_concentrator && !isPlainName(n.access_concentrator)) {
+    return saveIssue("accessConcentratorInvalid");
+  }
+  if (n.service_name && !SERVICE_NAME_RE.test(n.service_name)) return saveIssue("serviceNameInvalid");
+  if (n.redirect === ownName) return saveIssue("redirectSelf");
+
+  // PPP
+  const ppp = first(authenticationProblem(n, stored, authenticationLimits(caps)), mtuProblem(n, stored, caps));
+  if (ppp) return ppp;
+  if (n.local_address && !isIPv4Address(n.local_address)) return saveIssue("localAddressInvalid", { value: n.local_address });
+  if (n.remote_address && !isIPv4Address(n.remote_address)) {
+    return saveIssue("remoteAddressInvalid", { value: n.remote_address });
+  }
+  const timers = first(
+    rangeIssue("holdoffRange", n.holdoff, ranges.holdoff),
+    rangeIssue("idleTimeoutRange", n.idle_timeout, ranges.idle_timeout),
+  );
+  if (timers) return timers;
+  if (n.host_uniq && !HOST_UNIQ_RE.test(n.host_uniq)) return saveIssue("hostUniqInvalid", { max: HOST_UNIQ_MAX_BYTES });
+
+  // Routing
+  if (n.connect_on_demand && n.vrf) return saveIssue("onDemandWithVrf");
+  const distance = rangeIssue("defaultRouteDistanceRange", n.default_route_distance, ranges.default_route_distance);
+  if (distance) return distance;
+
+  // IP / IPv6
+  const keywords = caps.values.adjust_mss_keywords;
+  const ip = first(
+    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, keywords),
+    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, keywords),
+  );
+  if (ip) return ip;
+  if (n.ipv6_address_interface_identifier && !isInterfaceIdentifier(n.ipv6_address_interface_identifier)) {
+    return saveIssue("interfaceIdentifierInvalid");
+  }
+
+  // DHCPv6
+  if (n.dhcpv6_duid && !isDuid(n.dhcpv6_duid)) return saveIssue("duidInvalid");
+  const pd = pdProblem(n.pd, ranges);
+  if (pd) return pd;
+
+  // Mirror / redirect
+  return mirrorIssue(n, ownName);
+}

@@ -11,20 +11,18 @@ import io
 import logging
 import tokenize
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 import pytest
 
 import routers.monitoring.monitoring as monitoring
 import utils.archive_url as archive_url
+from stream_auth import SignedIn
+from tests.backend_sources import backend_sources
+from utils import stream_tasks
 from vyos_mappers.ipsec.ipsec import IPSecMapper
 
-BACKEND = Path(__file__).resolve().parents[1]
-_SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__"}
 
-
-def _silent_handlers(path: Path):
-    src = path.read_text()
+def _silent_handlers(src: str):
     tree = ast.parse(src)
     comment_lines = {
         tok.start[0]
@@ -43,11 +41,9 @@ def _silent_handlers(path: Path):
 
 
 def test_no_uncommented_empty_except_in_backend():
-    offenders = []
-    for path in sorted(BACKEND.rglob("*.py")):
-        if _SKIP_DIRS.intersection(path.relative_to(BACKEND).parts):
-            continue
-        offenders += [f"{path.relative_to(BACKEND)}:{n}" for n in _silent_handlers(path)]
+    offenders = [
+        f"{name}:{n}" for name, source in backend_sources(with_tests=True) for n in _silent_handlers(source)
+    ]
     assert offenders == []
 
 
@@ -61,15 +57,23 @@ def test_ipsec_parse_error_reaches_the_caller():
 
 def test_ftp_nlst_fallback_failure_is_logged(monkeypatch, caplog):
     class RefusingFTP:
+        def __init__(self, sessions):
+            self.sessions = sessions
+
         def connect(self, *args, **kwargs):
             raise OSError("refused")
 
-    monkeypatch.setattr(archive_url.ftplib, "FTP", RefusingFTP)
+        def close(self):
+            return None
+
+    async def addresses(hostname, port, *, private_allowed):
+        return ["192.0.2.10"]
+
+    monkeypatch.setattr(archive_url, "_ArchiveFTP", RefusingFTP)
+    monkeypatch.setattr(archive_url, "_archive_addresses", addresses)
     caplog.set_level(logging.WARNING, logger=archive_url.logger.name)
 
-    files = asyncio.run(
-        archive_url._list_ftp(hostname="h", port=21, username="u", password="p", path="/")
-    )
+    files = asyncio.run(archive_url.list_archive_files("ftp://u:p@h/"))
 
     assert files == []
     messages = [r.getMessage() for r in caplog.records]
@@ -104,10 +108,8 @@ class _FakeWebSocket:
 def test_monitoring_logs_pending_task_teardown_error(monkeypatch, caplog):
     # When the output stream ends, the other tasks are cancelled and
     # awaited. A task that fails during that teardown used to vanish.
-    user = {"user_id": "u_mon", "instance_id": "i_mon"}
-
-    async def authenticate(_ws):
-        return user
+    async def sign_in(_ws):
+        return SignedIn(user_id="u_mon", instance_id="i_mon")
 
     class Conn:
         async def fetchrow(self, *args):
@@ -144,32 +146,31 @@ def test_monitoring_logs_pending_task_teardown_error(monkeypatch, caplog):
     async def connect(**kwargs):
         return SshConn()
 
-    async def revocation_watch_that_fails_on_cancel(*args):
+    async def access_watch_that_fails_on_cancel(*args):
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
             raise RuntimeError("teardown failed")
 
     monkeypatch.setattr(monitoring, "websocket_origin_allowed", lambda origin: True)
-    monkeypatch.setattr(monitoring, "_authenticate_websocket", authenticate)
+    monkeypatch.setattr(monitoring, "sign_in_websocket", sign_in)
     monkeypatch.setattr(monitoring, "ws_org_conn", org_conn)
     monkeypatch.setattr(monitoring, "check_permission", allowed)
     monkeypatch.setattr(monitoring, "build_command", lambda name, params: "show version")
-    monkeypatch.setattr(monitoring, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(monitoring.asyncssh, "import_private_key", lambda pem: object())
+    monkeypatch.setattr(monitoring, "open_private_key", lambda *args: object())
     monkeypatch.setattr(monitoring, "connect_ssh", connect)
     monkeypatch.setattr(
-        monitoring, "watch_stream_revocation", revocation_watch_that_fails_on_cancel
+        monitoring, "watch_stream_access", access_watch_that_fails_on_cancel
     )
     monkeypatch.setattr(monitoring, "_active_sessions", {})
-    caplog.set_level(logging.ERROR, logger=monitoring.logger.name)
+    caplog.set_level(logging.ERROR, logger=stream_tasks.logger.name)
 
     ws = _FakeWebSocket()
     asyncio.run(asyncio.wait_for(monitoring.websocket_monitor(ws), timeout=5))
 
     teardown = [
         r for r in caplog.records
-        if r.getMessage() == "Monitoring: error while cancelling pending task"
+        if r.getMessage() == "A stream task failed while it was ended"
     ]
     assert len(teardown) == 1
     assert isinstance(teardown[0].exc_info[1], RuntimeError)

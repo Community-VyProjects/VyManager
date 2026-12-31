@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -14,32 +15,36 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { isisService, type IsisCapabilities, type IsisFrrGlobal } from "@/lib/api/isis";
+import type { IsisCapabilities, IsisFrrGlobal, IsisWriteService } from "@/lib/api/isis";
 import {
   ISIS_SPLIT_LEVELS,
-  ISIS_TIEBREAKER_INDEX,
   isisPriorityLimitFreeLevels,
   isisPriorityLimitProblem,
   isisRemotePrefixListFreeLevels,
   isisRemotePrefixListProblem,
+  isisTiebreakerIndex,
   isisTiebreakerProblem,
   type IsisProblem,
 } from "@/lib/api/isis-save-ops";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import type { IsisConfirm } from "./IsisConfirmDialog";
+import type { PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { useIsisProblemText } from "./useIsisProblemText";
 
 interface IsisFrrCardProps {
   frr: IsisFrrGlobal;
   capabilities: IsisCapabilities;
   prefixListNames: string[];
+  /** Sends each change: the global service, or one VRF's. */
+  service: IsisWriteService;
   canEdit: boolean;
   /** Blocks every change (IS-IS not configured yet); checked again before each confirm. */
   setupProblem: IsisProblem | null;
   /** Opens the Cancel / Apply dialog; ``run`` commits and reloads. */
-  onConfirm: (confirm: IsisConfirm) => void;
+  onConfirm: (confirm: PageConfirmAction) => void;
+  /** A save or reload runs on the page: no change may start beside it. */
+  busy: boolean;
   reload: () => Promise<void>;
 }
 
@@ -52,9 +57,11 @@ export function IsisFrrCard({
   frr,
   capabilities,
   prefixListNames,
+  service,
   canEdit,
   setupProblem,
   onConfirm,
+  busy,
   reload,
 }: IsisFrrCardProps) {
   const t = useTranslations("isis");
@@ -65,9 +72,9 @@ export function IsisFrrCard({
 
   const [plPriority, setPlPriority] = useState(priorities[0] ?? "");
   const [plLevel, setPlLevel] = useState<string>(ISIS_SPLIT_LEVELS[0]);
-  const [tbType, setTbType] = useState(tbTypes[0] ?? "");
-  const [tbIndex, setTbIndex] = useState("");
-  const [tbLevel, setTbLevel] = useState<string>(ISIS_SPLIT_LEVELS[0]);
+  const [tiebreakerTypeDraft, setTiebreakerTypeDraft] = useState(tbTypes[0] ?? "");
+  const [tiebreakerIndexDraft, setTiebreakerIndexDraft] = useState("");
+  const [tiebreakerLevelDraft, setTiebreakerLevelDraft] = useState<string>(ISIS_SPLIT_LEVELS[0]);
   const [rplName, setRplName] = useState("");
   const [rplLevel, setRplLevel] = useState<string>(NONE_SENTINEL);
   const [error, setError] = useState<string | null>(null);
@@ -103,6 +110,7 @@ export function IsisFrrCard({
       title: t("confirm.title"),
       description,
       confirmLabel,
+      failedMessage: t("confirm.failed"),
       destructive,
       run: async () => {
         await commit();
@@ -112,7 +120,7 @@ export function IsisFrrCard({
   };
 
   const levelSelect = (id: string, value: string, onChange: (v: string) => void, levels: readonly string[]) => (
-    <Select value={value} onValueChange={onChange}>
+    <Select value={value} onValueChange={onChange} disabled={busy}>
       <SelectTrigger id={id} className="h-8 w-32">
         <SelectValue />
       </SelectTrigger>
@@ -126,7 +134,7 @@ export function IsisFrrCard({
 
   const removeButton = (onClick: () => void) =>
     canEdit && (
-      <button type="button" aria-label={tc("delete")} onClick={onClick} className="ml-1 hover:text-destructive">
+      <button type="button" aria-label={tc("delete")} disabled={busy} onClick={onClick} className="ml-1 hover:text-destructive disabled:opacity-50">
         <X className="h-3 w-3" />
       </button>
     );
@@ -149,12 +157,7 @@ export function IsisFrrCard({
       <CardContent className="p-6 space-y-4">
         <h3 className="font-semibold">{t("advanced.fastRerouteLfa")}</h3>
 
-        {error && (
-          <div className="p-2 rounded-md bg-destructive/10 text-destructive text-xs flex items-start gap-2">
-            <AlertCircle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <div className="flex flex-wrap gap-4">
           {loadSharing.map(({ level, id, label, on, disabled }) => (
@@ -162,13 +165,13 @@ export function IsisFrrCard({
               <Checkbox
                 id={id}
                 checked={on}
-                disabled={!canEdit || disabled}
+                disabled={!canEdit || busy || disabled}
                 onCheckedChange={(v) =>
                   ask(
                     null,
                     t(v === true ? "confirm.loadSharingDisable" : "confirm.loadSharingEnable", { level: levelText(level) }),
-                    t("confirm.apply"),
-                    () => isisService.setFrrLoadSharingDisable(frr, level, v === true),
+                    tc("apply"),
+                    () => service.setFrrLoadSharingDisable(frr, level, v === true),
                   )
                 }
               />
@@ -186,8 +189,8 @@ export function IsisFrrCard({
                 {removeButton(() => ask(
                   null,
                   t("confirm.removePriorityLimit", { name: e.priority, level: bareLevelText(e.level) }),
-                  t("delete.remove"),
-                  () => isisService.removeFrrPriorityLimit(frr.lfa_priority_limit, e),
+                  tc("remove"),
+                  () => service.removeFrrPriorityLimit(frr.lfa_priority_limit, e),
                   true,
                 ))}
               </span>
@@ -197,7 +200,7 @@ export function IsisFrrCard({
             <div className="flex flex-wrap gap-2 items-end">
               <div className="space-y-1">
                 <Label htmlFor="isis-pl-priority" className="text-xs">{t("advanced.priorityLimit")}</Label>
-                <Select value={plPriority} onValueChange={setPlPriority}>
+                <Select value={plPriority} onValueChange={setPlPriority} disabled={busy}>
                   <SelectTrigger id="isis-pl-priority" className="h-8 w-32">
                     <SelectValue />
                   </SelectTrigger>
@@ -215,12 +218,12 @@ export function IsisFrrCard({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!plPriority || !plLevelShown}
+                disabled={busy || !plPriority || !plLevelShown}
                 onClick={() => ask(
                   isisPriorityLimitProblem(frr.lfa_priority_limit, plLevelShown),
                   t("confirm.addPriorityLimit", { name: plPriority, level: plLevelShown }),
-                  t("confirm.apply"),
-                  () => isisService.addFrrPriorityLimit(plPriority, plLevelShown),
+                  tc("apply"),
+                  () => service.addFrrPriorityLimit(plPriority, plLevelShown),
                 )}
               >
                 <Plus className="h-3.5 w-3.5 mr-1" />
@@ -239,8 +242,8 @@ export function IsisFrrCard({
                 {removeButton(() => ask(
                   null,
                   t("confirm.removeTiebreaker", { name: e.tb_type, index: e.index, level: bareLevelText(e.level) }),
-                  t("delete.remove"),
-                  () => isisService.removeFrrTiebreaker(frr.lfa_tiebreaker, e),
+                  tc("remove"),
+                  () => service.removeFrrTiebreaker(frr.lfa_tiebreaker, e),
                   true,
                 ))}
               </span>
@@ -250,7 +253,7 @@ export function IsisFrrCard({
             <div className="flex flex-wrap gap-2 items-end">
               <div className="space-y-1">
                 <Label htmlFor="isis-tb-type" className="text-xs">{t("advanced.type")}</Label>
-                <Select value={tbType} onValueChange={setTbType}>
+                <Select value={tiebreakerTypeDraft} onValueChange={setTiebreakerTypeDraft} disabled={busy}>
                   <SelectTrigger id="isis-tb-type" className="h-8 w-48">
                     <SelectValue />
                   </SelectTrigger>
@@ -261,33 +264,32 @@ export function IsisFrrCard({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
-                <Label htmlFor="isis-tb-index" className="text-xs">{t("advanced.index")}</Label>
-                <Input
-                  id="isis-tb-index"
-                  type="number"
-                  className="h-8 w-24"
-                  value={tbIndex}
-                  min={ISIS_TIEBREAKER_INDEX.min}
-                  max={ISIS_TIEBREAKER_INDEX.max}
-                  onChange={(e) => setTbIndex(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="isis-tb-index"
+                label={t("advanced.index")}
+                value={tiebreakerIndexDraft}
+                onChange={setTiebreakerIndexDraft}
+                range={capabilities.ranges.tiebreaker_index}
+                disabled={busy}
+                className="space-y-1"
+                labelClassName="text-xs"
+                inputClassName="h-8 w-24"
+              />
               <div className="space-y-1">
                 <Label htmlFor="isis-tb-level" className="text-xs">{t("fields.level")}</Label>
-                {levelSelect("isis-tb-level", tbLevel, setTbLevel, ISIS_SPLIT_LEVELS)}
+                {levelSelect("isis-tb-level", tiebreakerLevelDraft, setTiebreakerLevelDraft, ISIS_SPLIT_LEVELS)}
               </div>
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!tbType}
+                disabled={busy || !tiebreakerTypeDraft}
                 onClick={() => {
-                  const index = tbIndex.trim();
+                  const index = isisTiebreakerIndex(frr.lfa_tiebreaker, tiebreakerTypeDraft, tiebreakerIndexDraft);
                   ask(
-                    isisTiebreakerProblem(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel),
-                    t("confirm.addTiebreaker", { name: tbType, index, level: tbLevel }),
-                    t("confirm.apply"),
-                    () => isisService.addFrrTiebreaker(tbType, index, tbLevel),
+                    isisTiebreakerProblem(frr.lfa_tiebreaker, tiebreakerTypeDraft, tiebreakerIndexDraft, tiebreakerLevelDraft, capabilities.ranges),
+                    t("confirm.addTiebreaker", { name: tiebreakerTypeDraft, index, level: tiebreakerLevelDraft }),
+                    tc("apply"),
+                    () => service.addFrrTiebreaker(frr.lfa_tiebreaker, tiebreakerTypeDraft, tiebreakerIndexDraft, tiebreakerLevelDraft),
                   );
                 }}
               >
@@ -307,8 +309,8 @@ export function IsisFrrCard({
                 {removeButton(() => ask(
                   null,
                   t("confirm.removeRemotePrefixList", { name: e.prefix_list, level: levelText(e.level) }),
-                  t("delete.remove"),
-                  () => isisService.removeFrrRemotePrefixList(frr.lfa_remote_prefix_list, e),
+                  tc("remove"),
+                  () => service.removeFrrRemotePrefixList(frr.lfa_remote_prefix_list, e),
                   true,
                 ))}
               </span>
@@ -323,7 +325,7 @@ export function IsisFrrCard({
                   value={rplNameShown}
                   names={prefixListNames}
                   onValueChange={setRplName}
-                  disabled={rplExisting !== null}
+                  disabled={busy || rplExisting !== null}
                 />
               </div>
               <div className="space-y-1">
@@ -333,14 +335,14 @@ export function IsisFrrCard({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!rplLevelShown}
+                disabled={busy || !rplLevelShown}
                 onClick={() => {
                   const level = fromLevelValue(rplLevelShown);
                   ask(
                     isisRemotePrefixListProblem(frr.lfa_remote_prefix_list, rplNameShown, level),
                     t("confirm.addRemotePrefixList", { name: rplNameShown, level: levelText(level) }),
-                    t("confirm.apply"),
-                    () => isisService.addFrrRemotePrefixList(rplNameShown, level),
+                    tc("apply"),
+                    () => service.addFrrRemotePrefixList(rplNameShown, level),
                   );
                 }}
               >

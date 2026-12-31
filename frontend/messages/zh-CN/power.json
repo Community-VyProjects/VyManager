@@ -1,6 +1,7 @@
 {
   "banner": {
     "executingNow": "正在执行...",
+    "countdownDays": "{days} 天 {hours} 小时 {minutes} 分 {seconds} 秒",
     "countdownHours": "{hours} 小时 {minutes} 分 {seconds} 秒",
     "countdownMinutes": "{minutes} 分 {seconds} 秒",
     "countdownSeconds": "{seconds} 秒",
@@ -22,10 +23,10 @@
   "modal": {
     "enterTime": "请输入时间（HH:MM）",
     "invalidTime": "请按 HH:MM 输入时间（00:00 至 23:59）",
+    "invalidDate": "请输入有效日期",
     "enterMinutes": "请输入分钟数",
-    "invalidMinutes": "请输入 1 至 9999999 之间的整数分钟数",
     "timeLabel": "时间（HH:MM）",
-    "timeHint": "24 小时制。小时：00-23（例如 19:30，00:00 表示午夜）",
+    "dateLabel": "日期",
     "minutesLabel": "分钟",
     "scheduling": "正在计划..."
   },

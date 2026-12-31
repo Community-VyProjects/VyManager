@@ -2,26 +2,18 @@
 
 Provides all batch operations for RPKI (Resource Public Key Infrastructure)
 configuration. Covers: cache server management and global interval settings.
-The mapper allowlist (versioned_cache_nodes) decides which version-only cache
+The mapper allowlist (versioned_nodes) decides which version-only cache
 leaves this device has; a 1.5-only op raises ValueError on 1.4.
 """
 
-import ipaddress
 import re
 from typing import Any, Dict, List, cast
 
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.rpki.rpki import RpkiMapper
+from vyos_mappers.rpki.rpki import RANGES, RpkiMapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import fqdn, ipv4_address, ipv6_address, number
 
-# Lab syntax bounds (protocols rpki, identical on 1.4 and 1.5).
-RANGES: Dict[str, Dict[str, int]] = {
-    "expire_interval": {"min": 600, "max": 172800},
-    "polling_period": {"min": 1, "max": 86400},
-    "retry_interval": {"min": 1, "max": 7200},
-    "port": {"min": 1, "max": 65535},
-    "preference": {"min": 1, "max": 255},
-}
 
 # Lab defaults from the node.def help text (applied when the leaf is unset).
 DEFAULTS: Dict[str, int] = {
@@ -30,10 +22,6 @@ DEFAULTS: Dict[str, int] = {
     "retry_interval": 600,
 }
 
-# ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"[0-9]{1,10}", re.ASCII)
-# cache <ADDR> takes ip-address or fqdn; the lab fqdn validator is this regex.
-_FQDN = re.compile(r"[A-Za-z0-9][-.A-Za-z0-9]*", re.ASCII)
 # ssh username: the lab regex is [[:ascii:]]{1,128}.
 _USERNAME = re.compile(r"[\x00-\x7f]{1,128}", re.ASCII)
 
@@ -48,42 +36,24 @@ _LEAF_NAMES: Dict[str, str] = {
 }
 
 
-def _number(key: str, value: str) -> str:
-    """value when it is a decimal inside RANGES[key], else ValueError."""
-    bounds = RANGES[key]
-    text = str(value)
-    if not _DECIMAL.fullmatch(text) or not bounds["min"] <= int(text) <= bounds["max"]:
-        raise ValueError(f"rpki {_LEAF_NAMES[key]} must be a number from {bounds['min']} to {bounds['max']}")
-    return text
+def _ranged_number(key: str, value: str) -> str:
+    return number(f"rpki {_LEAF_NAMES[key]}", str(value), RANGES[key])
 
 
 def _cache_address(address: str) -> str:
     """address when the lab cache tag (ip-address or fqdn) takes it, else ValueError.
 
-    The lab ip-address check refuses a zone index and a dotted IPv4 tail in an
-    IPv6 address; an IPv4 address passes the fqdn regex.
+    An IPv4 address passes the fqdn regex.
     """
     text = str(address)
-    if ":" in text:
-        try:
-            ipaddress.IPv6Address(text)
-            valid = "%" not in text and "." not in text
-        except ValueError:
-            valid = False
-    else:
-        valid = bool(_FQDN.fullmatch(text))
-    if not valid:
-        raise ValueError("rpki cache address must be an IP address or a hostname")
-    return text
+    try:
+        return ipv6_address("address", text) if ":" in text else fqdn("address", text)
+    except ValueError:
+        raise ValueError("rpki cache address must be an IP address or a hostname") from None
 
 
 def _ipv4(value: str) -> str:
-    text = str(value)
-    try:
-        ipaddress.IPv4Address(text)
-    except ValueError:
-        raise ValueError("rpki cache source-address must be an IPv4 address") from None
-    return text
+    return ipv4_address("rpki cache source-address", str(value))
 
 
 class RpkiBatchBuilder(BatchBuilder):
@@ -103,7 +73,7 @@ class RpkiBatchBuilder(BatchBuilder):
     def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
         """Path for a cache leaf only one VyOS version has; ValueError elsewhere."""
         mapper = self.m
-        mapper.require_cache_node(node)
+        mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
@@ -131,7 +101,7 @@ class RpkiBatchBuilder(BatchBuilder):
                     "description": "Retry interval to reconnect to cache server",
                 },
                 "cache_source_address": {
-                    "supported": "source-address" in self.m.versioned_cache_nodes(),
+                    "supported": "source-address" in self.m.versioned_nodes(),
                     "description": "Source address for cache server connections",
                 },
                 "ssh_transport": {
@@ -139,8 +109,8 @@ class RpkiBatchBuilder(BatchBuilder):
                     "description": "SSH transport for cache server connections using PKI keys",
                 },
             },
-            "ranges": RANGES,
-            "defaults": DEFAULTS,
+            "ranges": self.m.ranges(),
+            "defaults": dict(DEFAULTS),
         }
 
     # ========================================================================
@@ -154,13 +124,13 @@ class RpkiBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_cache_delete(_cache_address(address)))
 
     def set_cache_port(self, address: str, port: str) -> "RpkiBatchBuilder":
-        return self.add_set(self.m.get_cache_port(_cache_address(address), _number("port", port)))
+        return self.add_set(self.m.get_cache_port(_cache_address(address), _ranged_number("port", port)))
 
     def delete_cache_port(self, address: str) -> "RpkiBatchBuilder":
         return self.add_delete(self.m.get_cache_port_delete(_cache_address(address)))
 
     def set_cache_preference(self, address: str, preference: str) -> "RpkiBatchBuilder":
-        path = self.m.get_cache_preference(_cache_address(address), _number("preference", preference))
+        path = self.m.get_cache_preference(_cache_address(address), _ranged_number("preference", preference))
         return self.add_set(path)
 
     def delete_cache_preference(self, address: str) -> "RpkiBatchBuilder":
@@ -198,19 +168,19 @@ class RpkiBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_expire_interval(self, value: str) -> "RpkiBatchBuilder":
-        return self.add_set(self.m.get_expire_interval(_number("expire_interval", value)))
+        return self.add_set(self.m.get_expire_interval(_ranged_number("expire_interval", value)))
 
     def delete_expire_interval(self) -> "RpkiBatchBuilder":
         return self.add_delete(self.m.get_expire_interval_delete())
 
     def set_polling_period(self, value: str) -> "RpkiBatchBuilder":
-        return self.add_set(self.m.get_polling_period(_number("polling_period", value)))
+        return self.add_set(self.m.get_polling_period(_ranged_number("polling_period", value)))
 
     def delete_polling_period(self) -> "RpkiBatchBuilder":
         return self.add_delete(self.m.get_polling_period_delete())
 
     def set_retry_interval(self, value: str) -> "RpkiBatchBuilder":
-        return self.add_set(self.m.get_retry_interval(_number("retry_interval", value)))
+        return self.add_set(self.m.get_retry_interval(_ranged_number("retry_interval", value)))
 
     def delete_retry_interval(self) -> "RpkiBatchBuilder":
         return self.add_delete(self.m.get_retry_interval_delete())

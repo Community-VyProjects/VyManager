@@ -6,6 +6,7 @@ are the tenant-isolation boundary (Org -> Sites -> Instances); this is the
 surface that creates them and assigns users, which previously only existed at
 the database level. ADMIN (System Administrator) only.
 """
+import logging
 import re
 import secrets
 import string
@@ -16,22 +17,24 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from org_scope import org_conn_admin
-from fastapi_permissions import require_super_admin
+from org_scope import multi_org_warning, org_conn_admin, org_enforcement_enabled
+from fastapi_permissions import reject_limited_token, require_browser_login, require_super_admin
+from record_name import RecordName
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
+logger = logging.getLogger(__name__)
 
 _ORG_ROLES = {"OWNER", "ADMIN", "MEMBER"}
 _SUFFIX_ALPHABET = string.ascii_lowercase + string.digits
 
 
 class OrgCreateInput(BaseModel):
-    name: str = Field(..., min_length=1)
+    name: RecordName
     description: Optional[str] = None
 
 
 class OrgUpdateInput(BaseModel):
-    name: Optional[str] = None
+    name: Optional[RecordName] = None
     description: Optional[str] = None
 
 
@@ -45,7 +48,7 @@ class MemberRoleInput(BaseModel):
 
 
 def _slugify(name: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     return slug or "org"
 
 
@@ -86,7 +89,7 @@ async def _require_org(conn: asyncpg.Connection, organization_id: str) -> asyncp
     return row
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(reject_limited_token)])
 async def list_organizations(
     request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)
 ):
@@ -104,7 +107,7 @@ async def list_organizations(
     return {"organizations": [_serialize_org(r) for r in rows]}
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(require_browser_login)])
 async def create_organization(
     body: OrgCreateInput,
     request: Request,
@@ -121,17 +124,27 @@ async def create_organization(
             RETURNING *, 0::bigint AS member_count
             """,
             organization_id,
-            body.name.strip(),
+            body.name,
             body.description,
         )
     except asyncpg.UniqueViolationError:
         raise HTTPException(
             status_code=409, detail="An organization with this name already exists"
         )
-    return {"organization": _serialize_org(row)}
+    # The path does not name the new organization; the audit log reads it here.
+    request.state.created_org_id = organization_id
+    result: Dict[str, Any] = {"organization": _serialize_org(row)}
+    if not org_enforcement_enabled():
+        count = await conn.fetchval("SELECT COUNT(*) FROM organizations")
+        warning = multi_org_warning(count)
+        if warning:
+            logger.warning(warning)
+            # A code the screen translates; the English sentence is for the log.
+            result["warning"] = {"code": "org_enforcement_off", "organizationCount": count}
+    return result
 
 
-@router.patch("/{organization_id}")
+@router.patch("/{organization_id}", dependencies=[Depends(require_browser_login)])
 async def update_organization(
     organization_id: str,
     body: OrgUpdateInput,
@@ -141,11 +154,10 @@ async def update_organization(
     """Rename an organization or change its description."""
     await require_super_admin(request)
     existing = await _require_org(conn, organization_id)
-    name = body.name.strip() if body.name is not None else existing["name"]
-    if not name:
-        raise HTTPException(status_code=400, detail="Name cannot be empty")
+    name = body.name if body.name is not None else existing["name"]
+    # A description that is not sent is kept; a null one clears it.
     description = (
-        body.description if body.description is not None else existing["description"]
+        body.description if "description" in body.model_fields_set else existing["description"]
     )
     try:
         row = await conn.fetchrow(
@@ -166,7 +178,7 @@ async def update_organization(
     return {"organization": _serialize_org(row)}
 
 
-@router.delete("/{organization_id}")
+@router.delete("/{organization_id}", dependencies=[Depends(require_browser_login)])
 async def delete_organization(
     organization_id: str,
     request: Request,
@@ -193,7 +205,7 @@ async def delete_organization(
     return {"success": True}
 
 
-@router.get("/{organization_id}/members")
+@router.get("/{organization_id}/members", dependencies=[Depends(reject_limited_token)])
 async def list_members(
     organization_id: str,
     request: Request,
@@ -226,7 +238,7 @@ async def list_members(
     }
 
 
-@router.post("/{organization_id}/members")
+@router.post("/{organization_id}/members", dependencies=[Depends(require_browser_login)])
 async def add_member(
     organization_id: str,
     body: MemberAddInput,
@@ -268,14 +280,19 @@ async def _would_orphan_owner(
     user_id: str,
     removing: bool = False,
 ) -> bool:
-    """True if the operation would leave members with no OWNER.
+    """True if the operation would take the last OWNER from an organization
+    that keeps members.
 
-    Invariant: any remaining member implies at least one owner. Demoting
-    the sole OWNER always violates it (they remain as an owner-less
+    Demoting the sole OWNER always does (they remain as an owner-less
     member — the old member_count > 1 boundary let a solo owner demote
     themselves into exactly that state). Removing the sole OWNER only
-    violates it while other members remain; removing the last member
-    empties the org, which is valid."""
+    does while other members remain; removing the last member empties the
+    org, which is valid.
+
+    Holds the organization's row until the caller's transaction ends, so two
+    requests that each take one of two owners cannot both pass."""
+    await conn.execute(
+        "SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE", organization_id)
     is_owner = await conn.fetchval(
         'SELECT 1 FROM org_memberships WHERE "orgId" = $1 AND "userId" = $2'
         ' AND "orgRole" = \'OWNER\'',
@@ -300,7 +317,7 @@ async def _would_orphan_owner(
     return True
 
 
-@router.patch("/{organization_id}/members/{user_id}")
+@router.patch("/{organization_id}/members/{user_id}", dependencies=[Depends(require_browser_login)])
 async def set_member_role(
     organization_id: str,
     user_id: str,
@@ -334,7 +351,7 @@ async def set_member_role(
     return {"success": True}
 
 
-@router.delete("/{organization_id}/members/{user_id}")
+@router.delete("/{organization_id}/members/{user_id}", dependencies=[Depends(require_browser_login)])
 async def remove_member(
     organization_id: str,
     user_id: str,

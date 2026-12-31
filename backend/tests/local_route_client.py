@@ -8,11 +8,12 @@ from fastapi.testclient import TestClient
 MODULE = "routers.local_route.local_route"
 
 
-def local_route_client(monkeypatch, version, full_config=None, commit=None):
+def local_route_client(monkeypatch, version, full_config=None, commit=None, on_read=None):
     """Return (client, executed); executed holds one [(op, path), ...] per commit.
 
     commit is a dict with the status and error execute_batch returns; a test
-    flips it to a rejected commit with ``commit.update(...)``.
+    flips it to a rejected commit with ``commit.update(...)``. on_read is
+    called with the ``refresh`` of every config read.
     """
     executed = []
     if commit is None:
@@ -26,6 +27,8 @@ def local_route_client(monkeypatch, version, full_config=None, commit=None):
             return version
 
         def get_full_config(self, refresh=False):
+            if on_read is not None:
+                on_read(refresh)
             return full_config or {}
 
         def execute_batch(self, batch):

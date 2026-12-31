@@ -8,46 +8,13 @@ import type {
   RipNgRangeKey,
   RipNgRedistribute,
 } from "./ripng";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { canonicalPrefix } from "../validators/ip-address";
+import { wholeOrNull, type NumberRange } from "../validators/number-range";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import { flag, leaf, multi, text, textOrNull, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = RipNgBatchOperation;
-type Scalar = string | number | null | undefined;
-
-// ============================================================================
-// Normalizers. The save checks and the emit read values through these.
-// ============================================================================
-
-export function ripngText(value: Scalar): string {
-  return value == null ? "" : String(value).trim();
-}
-
-function ripngValue(value: Scalar): string | null {
-  const text = ripngText(value);
-  return text === "" ? null : text;
-}
-
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
-  const b = ripngValue(before);
-  const a = ripngValue(after);
-  if (a === b) return;
-  if (a === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, a) });
-  }
-}
-
-/** Set or delete a valueless leaf when the flag changed. */
-function flag(ops: Op[], setOp: string, deleteOp: string, before: boolean | null | undefined, after: boolean): void {
-  if (!!before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
 
 // ============================================================================
 // Save checks. Bounds come from the builder RANGES served in capabilities.
@@ -55,7 +22,6 @@ function flag(ops: Op[], setOp: string, deleteOp: string, before: boolean | null
 
 export type RipNgProblemKey =
   | "metricRange"
-  | "timerRange"
   | "prefixInvalid"
   | "prefixExists"
   | "selectInterface"
@@ -63,39 +29,21 @@ export type RipNgProblemKey =
   | "selectProtocol"
   | "selectList";
 
-/** A keyed error under ``validation``; min and max fill a range message. */
-export interface RipNgProblem {
-  key: RipNgProblemKey;
-  min?: number;
-  max?: number;
-}
-
-/** Values for a ``validation.*`` message; a range key always has min and max. */
-export function ripngProblemArgs(problem: RipNgProblem): { min: string; max: string } {
-  return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
-}
+/** A keyed error: a range key carries the bounds, any other is a ``validation`` message. */
+export type RipNgProblem = SaveIssue<RipNgProblemKey>;
 
 type Caps = Pick<RipNgCapabilities, "ranges"> | null | undefined;
 
-export function ripngRange(caps: Caps, key: RipNgRangeKey): { min: number; max: number } | null {
+export function ripngRange(caps: Caps, key: RipNgRangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
-/** A blank value passes; otherwise a plain decimal inside the served range (no parseInt). */
-function rangeProblem(caps: Caps, key: RipNgRangeKey, problem: RipNgProblemKey, value: Scalar): RipNgProblem | null {
-  const text = ripngValue(value);
-  if (text === null) return null;
-  const range = ripngRange(caps, key);
-  const n = Number(text);
-  if (!/^\d{1,10}$/.test(text) || (range && (n < range.min || n > range.max))) {
-    return { key: problem, min: range?.min, max: range?.max };
-  }
-  return null;
-}
-
-function first(...problems: (RipNgProblem | null)[]): RipNgProblem | null {
-  return problems.find((p) => p !== null) ?? null;
+/** A blank value passes; otherwise a plain decimal inside the served range. Without capabilities the builder's own check answers. */
+function rangeProblem<P extends string>(
+  caps: Caps, key: RipNgRangeKey, problem: P, value: Scalar,
+): SaveIssue<P> | null {
+  return rangeIssue(problem, wholeOrNull(value), ripngRange(caps, key));
 }
 
 // ============================================================================
@@ -116,35 +64,38 @@ export interface RipNgSettingsDraft {
   timers: RipNgTimersDraft;
 }
 
-export function ripngSettingsProblem(draft: RipNgSettingsDraft, caps: Caps): RipNgProblem | null {
+/** An overview number outside its served range; `problem` is the field it is in. */
+export type RipNgSettingsProblem = SaveIssue<"default_metric" | keyof RipNgTimersDraft>;
+
+export function ripngSettingsProblem(draft: RipNgSettingsDraft, caps: Caps): RipNgSettingsProblem | null {
   return first(
-    rangeProblem(caps, "metric", "metricRange", draft.default_metric),
-    rangeProblem(caps, "timer", "timerRange", draft.timers.update),
-    rangeProblem(caps, "timer", "timerRange", draft.timers.timeout),
-    rangeProblem(caps, "timer", "timerRange", draft.timers.garbage_collection),
+    rangeProblem(caps, "metric", "default_metric", draft.default_metric),
+    rangeProblem(caps, "timer", "update", draft.timers.update),
+    rangeProblem(caps, "timer", "timeout", draft.timers.timeout),
+    rangeProblem(caps, "timer", "garbage_collection", draft.timers.garbage_collection),
   );
 }
 
 export function ripngTimersOps(original: RipNgTimersDraft, updated: RipNgTimersDraft): Op[] {
   const ops: Op[] = [];
-  const before = [original.update, original.timeout, original.garbage_collection].map(ripngValue);
-  const after = [updated.update, updated.timeout, updated.garbage_collection].map(ripngValue);
+  const before = [original.update, original.timeout, original.garbage_collection].map(textOrNull);
+  const after = [updated.update, updated.timeout, updated.garbage_collection].map(textOrNull);
   // Clearing every timer drops the ``timers`` node instead of leaving it bare.
   if (after.every((v) => v === null)) {
     if (before.some((v) => v !== null)) ops.push({ op: "delete_timers" });
     return ops;
   }
-  leaf(ops, "set_timers_update", "delete_timers_update", undefined, original.update, updated.update);
-  leaf(ops, "set_timers_timeout", "delete_timers_timeout", undefined, original.timeout, updated.timeout);
-  leaf(ops, "set_timers_garbage_collection", "delete_timers_garbage_collection", undefined,
+  wholeLeaf(ops, "set_timers_update", "delete_timers_update", original.update, updated.update);
+  wholeLeaf(ops, "set_timers_timeout", "delete_timers_timeout", original.timeout, updated.timeout);
+  wholeLeaf(ops, "set_timers_garbage_collection", "delete_timers_garbage_collection",
     original.garbage_collection, updated.garbage_collection);
   return ops;
 }
 
 export function ripngSettingsOps(original: RipNgConfig, updated: RipNgSettingsDraft): Op[] {
   const ops: Op[] = [];
-  leaf(ops, "set_default_metric", "delete_default_metric", undefined, original.default_metric, updated.default_metric);
-  leaf(ops, "set_route_map", "delete_route_map", undefined, original.route_map, updated.route_map);
+  wholeLeaf(ops, "set_default_metric", "delete_default_metric", original.default_metric, updated.default_metric);
+  leaf(ops, "set_route_map", "delete_route_map", original.route_map, updated.route_map);
   flag(ops, "set_default_information_originate", "delete_default_information_originate",
     original.default_information_originate, updated.default_information_originate);
   ops.push(...ripngTimersOps(original.timers, updated.timers));
@@ -166,14 +117,15 @@ const LIST_OP: Record<RipNgListKind, string> = {
 
 /** `validation.*` key for a value the list would reject, or null. */
 export function ripngListProblem(kind: RipNgListKind, items: string[], value: string): RipNgProblem | null {
-  const text = ripngText(value);
-  const stored = items.map(ripngText);
+  const trimmed = text(value);
+  const stored = items.map(text);
   if (kind === "passiveInterface") {
-    if (!text) return { key: "selectInterface" };
-    return stored.includes(text) ? { key: "interfaceExists" } : null;
+    if (!trimmed) return saveIssue("selectInterface");
+    return stored.includes(trimmed) ? saveIssue("interfaceExists") : null;
   }
-  if (!isIpv6Prefix(text)) return { key: "prefixInvalid" };
-  return stored.includes(text) ? { key: "prefixExists" } : null;
+  if (!isIPv6Prefix(trimmed)) return saveIssue("prefixInvalid");
+  const key = canonicalPrefix(trimmed);
+  return stored.some((item) => canonicalPrefix(item) === key) ? saveIssue("prefixExists") : null;
 }
 
 /**
@@ -185,23 +137,20 @@ export function ripngListWithDraft(
   items: string[],
   draft: string,
 ): { items: string[]; problem: RipNgProblem | null } {
-  const text = ripngText(draft);
-  if (!text) return { items, problem: null };
-  const problem = ripngListProblem(kind, items, text);
-  return problem ? { items, problem } : { items: [...items, text], problem: null };
+  const trimmed = text(draft);
+  if (!trimmed) return { items, problem: null };
+  const problem = ripngListProblem(kind, items, trimmed);
+  return problem ? { items, problem } : { items: [...items, trimmed], problem: null };
 }
 
-/** Delete the values that left the list and set the new ones; kept values send nothing. */
+/**
+ * Delete the values that left the list and set the new ones; kept values send nothing. Prefixes
+ * compare on `canonicalPrefix`, interface names as typed; ops carry the loaded or typed text.
+ */
 export function ripngListOps(kind: RipNgListKind, original: string[], updated: string[]): Op[] {
   const ops: Op[] = [];
-  const before = new Set(original.map(ripngText).filter(Boolean));
-  const after = new Set(updated.map(ripngText).filter(Boolean));
-  for (const value of before) {
-    if (!after.has(value)) ops.push({ op: `delete_${LIST_OP[kind]}`, value });
-  }
-  for (const value of after) {
-    if (!before.has(value)) ops.push({ op: `set_${LIST_OP[kind]}`, value });
-  }
+  multi(ops, `set_${LIST_OP[kind]}`, `delete_${LIST_OP[kind]}`, original, updated,
+    { key: kind === "passiveInterface" ? undefined : canonicalPrefix });
   return ops;
 }
 
@@ -219,20 +168,20 @@ export function ripngInterfaceProblem(
   updated: RipNgInterface,
   configured: string[] = [],
 ): RipNgProblem | null {
-  const name = ripngText(updated.name);
-  if (!name) return { key: "selectInterface" };
-  if (original === null && configured.map(ripngText).includes(name)) return { key: "interfaceExists" };
+  const name = text(updated.name);
+  if (!name) return saveIssue("selectInterface");
+  if (original === null && configured.map(text).includes(name)) return saveIssue("interfaceExists");
   return null;
 }
 
 /** Ops for one interface; ``original`` is null on create. The interface node itself is never re-created. */
 export function ripngInterfaceOps(original: RipNgInterface | null, updated: RipNgInterface): Op[] {
   const ops: Op[] = [];
-  const name = ripngText(original?.name ?? updated.name);
+  const name = text(original?.name ?? updated.name);
   if (original === null) ops.push({ op: "set_interface", value: name });
   // disable and poison-reverse cannot both be set, so a switch deletes the old one in the same commit.
-  const beforeSplit = ripngText(original?.split_horizon);
-  const afterSplit = ripngText(updated.split_horizon);
+  const beforeSplit = text(original?.split_horizon);
+  const afterSplit = text(updated.split_horizon);
   if (beforeSplit !== afterSplit) {
     if (beforeSplit) ops.push({ op: "delete_interface_split_horizon", value: name });
     if (afterSplit && SPLIT_HORIZON_SET[afterSplit]) ops.push({ op: SPLIT_HORIZON_SET[afterSplit], value: name });
@@ -245,17 +194,17 @@ export function ripngInterfaceOps(original: RipNgInterface | null, updated: RipN
 // ============================================================================
 
 export function ripngRedistributeProblem(updated: RipNgRedistribute, caps: Caps): RipNgProblem | null {
-  if (!ripngText(updated.protocol)) return { key: "selectProtocol" };
+  if (!text(updated.protocol)) return saveIssue("selectProtocol");
   return rangeProblem(caps, "metric", "metricRange", updated.metric);
 }
 
 /** Ops for one source; ``original`` is null on create. A cleared leaf is deleted, the source is kept. */
 export function ripngRedistributeOps(original: RipNgRedistribute | null, updated: RipNgRedistribute): Op[] {
   const ops: Op[] = [];
-  const proto = ripngText(original?.protocol ?? updated.protocol);
+  const proto = text(original?.protocol ?? updated.protocol);
   if (original === null) ops.push({ op: "set_redistribute", value: proto });
-  leaf(ops, "set_redistribute_metric", "delete_redistribute_metric", proto, original?.metric, updated.metric);
-  leaf(ops, "set_redistribute_route_map", "delete_redistribute_route_map", proto, original?.route_map, updated.route_map);
+  wholeLeaf(ops, "set_redistribute_metric", "delete_redistribute_metric", original?.metric, updated.metric, proto);
+  leaf(ops, "set_redistribute_route_map", "delete_redistribute_route_map", original?.route_map, updated.route_map, proto);
   return ops;
 }
 
@@ -271,14 +220,14 @@ export function ripngDistributeListGlobalOps(
 ): Op[] {
   const ops: Op[] = [];
   for (const field of LIST_FIELDS) {
-    leaf(ops, `set_distribute_list_${field}`, `delete_distribute_list_${field}`, undefined, original[field], updated[field]);
+    leaf(ops, `set_distribute_list_${field}`, `delete_distribute_list_${field}`, original[field], updated[field]);
   }
   return ops;
 }
 
 /** True when the per-interface filter names no list, so a save would emit nothing. */
 export function ripngDistributeListInterfaceEmpty(entry: RipNgDistributeListInterface): boolean {
-  return LIST_FIELDS.every((field) => ripngValue(entry[field]) === null);
+  return LIST_FIELDS.every((field) => textOrNull(entry[field]) === null);
 }
 
 export function ripngDistributeListInterfaceProblem(
@@ -286,12 +235,12 @@ export function ripngDistributeListInterfaceProblem(
   updated: RipNgDistributeListInterface,
   configured: string[] = [],
 ): RipNgProblem | null {
-  const iface = ripngText(updated.interface);
-  if (!iface) return { key: "selectInterface" };
+  const iface = text(updated.interface);
+  if (!iface) return saveIssue("selectInterface");
   if (original !== null) return null;
-  if (configured.map(ripngText).includes(iface)) return { key: "interfaceExists" };
+  if (configured.map(text).includes(iface)) return saveIssue("interfaceExists");
   // An edit may clear every list (that deletes the entry); a new entry must name one.
-  if (ripngDistributeListInterfaceEmpty(updated)) return { key: "selectList" };
+  if (ripngDistributeListInterfaceEmpty(updated)) return saveIssue("selectList");
   return null;
 }
 
@@ -305,13 +254,13 @@ export function ripngDistributeListInterfaceOps(
   updated: RipNgDistributeListInterface,
 ): Op[] {
   const ops: Op[] = [];
-  const iface = ripngText(original?.interface ?? updated.interface);
+  const iface = text(original?.interface ?? updated.interface);
   if (original !== null && ripngDistributeListInterfaceEmpty(updated)) {
     return ripngDeleteOps.interfaceFilter(iface);
   }
   for (const field of LIST_FIELDS) {
-    leaf(ops, `set_distribute_list_interface_${field}`, `delete_distribute_list_interface_${field}`, iface,
-      original?.[field], updated[field]);
+    leaf(ops, `set_distribute_list_interface_${field}`, `delete_distribute_list_interface_${field}`,
+      original?.[field], updated[field], iface);
   }
   return ops;
 }
@@ -321,9 +270,40 @@ export function ripngDistributeListInterfaceOps(
 // ============================================================================
 
 export const ripngDeleteOps = {
-  listItem: (kind: RipNgListKind, value: string): Op[] => [{ op: `delete_${LIST_OP[kind]}`, value: ripngText(value) }],
+  listItem: (kind: RipNgListKind, value: string): Op[] => [{ op: `delete_${LIST_OP[kind]}`, value: text(value) }],
   interface: (name: string): Op[] => [{ op: "delete_interface", value: name }],
   redistribute: (protocol: string): Op[] => [{ op: "delete_redistribute", value: protocol }],
   interfaceFilter: (iface: string): Op[] => [{ op: "delete_distribute_list_interface", value: iface }],
   all: (): Op[] => [{ op: "delete_ripng" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+export type RipNgDeleteKind = RipNgListKind | "interface" | "redistribution" | "interfaceFilter" | "ripng";
+
+/** What a page delete removes; `name` is empty for the whole-protocol delete. */
+export interface RipNgDeleteSubject {
+  kind: RipNgDeleteKind;
+  name: string;
+}
+
+const LIST_ITEMS: Record<RipNgListKind, (config: RipNgConfig) => string[]> = {
+  network: (config) => config.networks,
+  aggregateAddress: (config) => config.aggregate_addresses,
+  route: (config) => config.routes,
+  passiveInterface: (config) => config.passive_interfaces,
+};
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function ripngDeleteSubjectPresent(config: RipNgConfig, subject: RipNgDeleteSubject): boolean {
+  const { name } = subject;
+  switch (subject.kind) {
+    case "interface": return config.interfaces.some((iface) => iface.name === name);
+    case "redistribution": return config.redistribute.some((entry) => entry.protocol === name);
+    case "interfaceFilter": return config.distribute_list.interface_filters.some((entry) => entry.interface === name);
+    case "ripng": return config.configured;
+    default: return LIST_ITEMS[subject.kind](config).includes(name);
+  }
+}

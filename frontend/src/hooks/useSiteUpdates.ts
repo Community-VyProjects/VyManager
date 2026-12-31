@@ -7,6 +7,27 @@ import {
   SiteUpdatesSummary,
   systemUpdatesService,
 } from "@/lib/api/system-updates";
+import { answeredMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
+
+/** The last answer about one site; a failed re-check keeps the summary of that site. */
+export interface SiteAnswer {
+  siteId: string;
+  summary: SiteUpdatesSummary | null;
+  // Backend message as-is, or `{ key }` for the built-in fallback translated on render.
+  error: string | { key: "checkFailed" } | null;
+}
+
+/**
+ * What is shown for `siteId`: only an answer about it, and "loading" until there is one or while
+ * its re-check (`refreshing`: the site one runs for) is under way. The last answer, a failure too,
+ * stays until the re-check ends.
+ */
+export function siteUpdatesView(answer: SiteAnswer | null, refreshing: string | null, siteId: string | null) {
+  const current = siteId !== null && answer?.siteId === siteId ? answer : null;
+  const loading = siteId !== null && (current === null || refreshing === siteId);
+  return { summary: current?.summary ?? null, loading, error: current?.error ?? null };
+}
 
 /**
  * Single source of truth for a site's update/reachability fan-out.
@@ -17,33 +38,36 @@ import {
  * routers independently.
  */
 export function useSiteUpdates(siteId: string | null) {
-  const [summary, setSummary] = useState<SiteUpdatesSummary | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [answer, setAnswer] = useState<SiteAnswer | null>(null);
+  // The site a re-check runs for.
+  const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [loads] = useState(() => new Loads());
   const t = useTranslations("miscLib");
-  // Backend message as-is, or `{ key }` for the built-in fallback translated on render.
-  const [error, setError] = useState<string | { key: "checkFailed" } | null>(null);
 
-  const load = useCallback(
+  const read = useCallback(
     async (refresh: boolean) => {
+      // Begun without a site too: what is still on its way is about a site no longer shown.
+      const overtaken = loads.begin();
       if (!siteId) return;
-      setLoading(true);
-      setError(null);
       try {
-        setSummary(await systemUpdatesService.getSiteUpdates(siteId, refresh));
+        const summary = await systemUpdatesService.getSiteUpdates(siteId, refresh);
+        if (!overtaken()) setAnswer({ siteId, summary, error: null });
       } catch (e) {
-        setError(e instanceof Error ? e.message : { key: "checkFailed" });
+        if (overtaken()) return;
+        const error = answeredMessage(e, "") || { key: "checkFailed" as const };
+        setAnswer((last) => ({ siteId, summary: last?.siteId === siteId ? last.summary : null, error }));
       } finally {
-        setLoading(false);
+        if (!overtaken()) setRefreshing(null);
       }
     },
-    [siteId]
+    [siteId, loads]
   );
 
   useEffect(() => {
-    setSummary(null);
-    setError(null);
-    load(false);
-  }, [load]);
+    void read(false);
+  }, [read]);
+
+  const { summary, loading, error } = siteUpdatesView(answer, refreshing, siteId);
 
   const statusById = useMemo(() => {
     const map = new Map<string, InstanceUpdateStatus>();
@@ -51,7 +75,10 @@ export function useSiteUpdates(siteId: string | null) {
     return map;
   }, [summary]);
 
-  const refresh = useCallback(() => load(true), [load]);
+  const refresh = useCallback(() => {
+    setRefreshing(siteId);
+    return read(true);
+  }, [read, siteId]);
 
   return {
     summary,

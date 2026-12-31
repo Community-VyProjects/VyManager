@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import { PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
@@ -41,7 +43,6 @@ import {
   Globe,
   Lock,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   ripService,
   RipConfig,
@@ -52,34 +53,41 @@ import {
   RipDistributeListGlobal,
   RipDistributeListInterface,
 } from "@/lib/api/rip";
-import { routeMapService } from "@/lib/api/route-map";
-import { accessListService } from "@/lib/api/access-list";
-import { prefixListService } from "@/lib/api/prefix-list";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { isIPv4Address } from "@/lib/api/bgp-ranges";
 import { RipInterfaceModal } from "./RipInterfaceModal";
 import { RipRedistributeModal } from "./RipRedistributeModal";
 import { RipNetworkDistanceModal } from "./RipNetworkDistanceModal";
 import { RipDistributeListInterfaceModal } from "./RipDistributeListInterfaceModal";
-import { DeleteRipModal, type RipDeleteKind } from "./DeleteRipModal";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import {
-  DISTANCE_RANGE,
-  METRIC_RANGE,
-  TIMER_RANGE,
-  overviewProblem,
-} from "@/lib/api/rip-ranges";
+  ripDeleteSubjectPresent,
+  ripOverviewProblem,
+  type RipDeleteKind,
+  type RipDeleteSubject,
+  type RipOverviewField,
+} from "@/lib/api/rip-save-ops";
+import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { RIP_TABS } from "@/lib/query-tabs";
 
 const VERSIONS = ["1", "2"];
 
-const PROBLEM_RANGE = {
-  distanceRange: DISTANCE_RANGE,
-  metricRange: METRIC_RANGE,
-  timerRange: TIMER_RANGE,
-};
+/** The label of each overview field a range error names. */
+const OVERVIEW_LABELS = {
+  default_distance: "overview.defaultDistance",
+  default_metric: "overview.defaultMetric",
+  update: "overview.updateInterval",
+  timeout: "overview.timeoutInterval",
+  garbage_collection: "overview.garbageCollection",
+} as const satisfies Record<RipOverviewField, string>;
 
 /** The commit each delete dialog runs, by the kind of object it removes. */
 const DELETE_ACTIONS: Record<RipDeleteKind, (name: string) => Promise<unknown>> = {
@@ -94,6 +102,9 @@ const DELETE_ACTIONS: Record<RipDeleteKind, (name: string) => Promise<unknown>> 
   rip: () => ripService.deleteRip(),
 };
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["routeMaps", "accessLists", "prefixLists"] as const;
+
 export function RipContent() {
   const t = useTranslations("rip");
   const tc = useTranslations("common");
@@ -106,11 +117,11 @@ export function RipContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState("overview");
-
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  const [accessListNames, setAccessListNames] = useState<string[]>([]);
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
+  // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
+  const [listErrors, setListErrors] = useState<string[]>([]);
+  const [activeTab, setActiveTab] = useLinkedSection(RIP_TABS, { of: { protocol: "rip" } });
 
   // ============================================================
   // Overview / Timers editing
@@ -130,13 +141,13 @@ export function RipContent() {
   // ============================================================
   // Networks tab: inline add state
   // ============================================================
-  const [newNetwork, setNewNetwork] = useState("");
+  const [networkDraft, setNetworkDraft] = useState("");
   const [networksError, setNetworksError] = useState<string | null>(null);
-  const [newNeighbor, setNewNeighbor] = useState("");
+  const [neighborDraft, setNeighborDraft] = useState("");
   const [neighborsError, setNeighborsError] = useState<string | null>(null);
-  const [newRoute, setNewRoute] = useState("");
+  const [routeDraft, setRouteDraft] = useState("");
   const [routesError, setRoutesError] = useState<string | null>(null);
-  const [newPassiveIface, setNewPassiveIface] = useState("");
+  const [passiveInterfaceDraft, setPassiveInterfaceDraft] = useState("");
   const [passiveIfaceError, setPassiveIfaceError] = useState<string | null>(null);
   // Id of the list section whose add commit is running.
   const [listBusy, setListBusy] = useState<string | null>(null);
@@ -154,8 +165,9 @@ export function RipContent() {
   const [editingNd, setEditingNd] = useState<RipNetworkDistance | null>(null);
   const [dlIfaceModalOpen, setDlIfaceModalOpen] = useState(false);
   const [editingDlIface, setEditingDlIface] = useState<RipDistributeListInterface | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: RipDeleteKind; name: string } | null>(null);
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<RipDeleteSubject | null>(null);
 
   // ============================================================
   // Distribute list global editing
@@ -169,45 +181,43 @@ export function RipContent() {
   // Load
   // ============================================================
 
+  const [loads] = useState(() => new Loads());
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capData, routeMaps, accessLists, prefixLists] =
-      await Promise.all([
+    const overtaken = loads.begin();
+    try {
+      const [configData, capData, picks] = await Promise.all([
         ripService.getConfig(refresh),
         ripService.getCapabilities(),
-        routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)).catch(() => [] as string[]),
-        accessListService.getConfig().then((c) => c.ipv4_lists.map((al) => al.number)).catch(() => [] as string[]),
-        prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)).catch(() => [] as string[]),
+        readPickLists(PICKS, pickListText),
       ]);
-    setConfig(configData);
-    setCapabilities(capData);
-    setRouteMapNames(routeMaps);
-    setAccessListNames(accessLists);
-    setPrefixListNames(prefixLists);
-    setError(null);
-  }, []);
+      if (overtaken()) return;
+      setConfig(configData);
+      setCapabilities(capData);
+      setLists(picks.lists);
+      setListErrors(picks.errors);
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) setError(answeredMessage(err, t("errors.loadFailed")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [pickListText, t, loads]);
 
   useEffect(() => {
-    fetchData(false)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadFailed")))
-      .finally(() => setLoading(false));
-  }, [fetchData, t]);
+    void fetchData(false);
+  }, [fetchData]);
 
   const retry = () => {
     setLoading(true);
-    fetchData(true)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadFailed")))
-      .finally(() => setLoading(false));
+    void fetchData(true);
   };
 
-  const reload = async () => {
+  const reload = () => {
     setRefreshing(true);
-    try {
-      await fetchData(true);
-    } catch (err) {
-      setError((err as ApiError).message || t("errors.loadFailed"));
-    } finally {
-      setRefreshing(false);
-    }
+    return fetchData(true);
   };
 
   // ============================================================
@@ -234,14 +244,14 @@ export function RipContent() {
   };
 
   const saveOverview = async () => {
-    if (!config) return;
-    const problem = overviewProblem(
-      ovDefaultDistance,
-      ovDefaultMetric,
-      [ovTimerUpdate, ovTimerTimeout, ovTimerGc],
+    if (!config || !capabilities) return;
+    const timers = { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc };
+    const problem = ripOverviewProblem(
+      { default_distance: ovDefaultDistance, default_metric: ovDefaultMetric, ...timers },
+      capabilities.ranges,
     );
     if (problem) {
-      setOverviewError(t(`validation.${problem}`, PROBLEM_RANGE[problem]));
+      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[problem.field]), ...problem.params }));
       return;
     }
     try {
@@ -254,12 +264,12 @@ export function RipContent() {
         default_metric: ovDefaultMetric,
         route_map: ovRouteMap,
         default_information_originate: ovOriginate,
-        timers: { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc },
+        timers,
       });
       await reload();
       setOverviewEditing(false);
     } catch (err) {
-      setOverviewError((err as ApiError).message || t("errors.saveSettingsFailed"));
+      setOverviewError(caughtMessage(err, t("errors.saveSettingsFailed")));
     } finally {
       setOverviewSaving(false);
     }
@@ -269,8 +279,16 @@ export function RipContent() {
   // Networks tab handlers
   // ============================================================
 
+  /** Drops a list section's add error when its draft changes or one of its items is deleted. */
+  const clearListError = (kind: RipDeleteKind) => {
+    if (kind === "network") setNetworksError(null);
+    else if (kind === "neighbor") setNeighborsError(null);
+    else if (kind === "route") setRoutesError(null);
+    else if (kind === "passiveInterface") setPassiveIfaceError(null);
+  };
+
   const handleAddNetwork = async () => {
-    const network = newNetwork.trim();
+    const network = networkDraft.trim();
     if (!isIPv4Prefix(network)) {
       setNetworksError(t("validation.prefixInvalid"));
       return;
@@ -278,15 +296,15 @@ export function RipContent() {
     try {
       setNetworksError(null);
       await ripService.addNetwork(network);
-      setNewNetwork("");
+      setNetworkDraft("");
       await reload();
     } catch (err) {
-      setNetworksError((err as ApiError).message || t("errors.addNetworkFailed"));
+      setNetworksError(caughtMessage(err, t("errors.addNetworkFailed")));
     }
   };
 
   const handleAddNeighbor = async () => {
-    const neighbor = newNeighbor.trim();
+    const neighbor = neighborDraft.trim();
     if (!isIPv4Address(neighbor)) {
       setNeighborsError(t("validation.neighborInvalid"));
       return;
@@ -294,15 +312,15 @@ export function RipContent() {
     try {
       setNeighborsError(null);
       await ripService.addNeighbor(neighbor);
-      setNewNeighbor("");
+      setNeighborDraft("");
       await reload();
     } catch (err) {
-      setNeighborsError((err as ApiError).message || t("errors.addNeighborFailed"));
+      setNeighborsError(caughtMessage(err, t("errors.addNeighborFailed")));
     }
   };
 
   const handleAddRoute = async () => {
-    const route = newRoute.trim();
+    const route = routeDraft.trim();
     if (!isIPv4Prefix(route)) {
       setRoutesError(t("validation.prefixInvalid"));
       return;
@@ -310,21 +328,21 @@ export function RipContent() {
     try {
       setRoutesError(null);
       await ripService.addRoute(route);
-      setNewRoute("");
+      setRouteDraft("");
       await reload();
     } catch (err) {
-      setRoutesError((err as ApiError).message || t("errors.addRouteFailed"));
+      setRoutesError(caughtMessage(err, t("errors.addRouteFailed")));
     }
   };
 
   const handleAddPassiveIface = async () => {
     try {
       setPassiveIfaceError(null);
-      await ripService.addPassiveInterface(newPassiveIface.trim());
-      setNewPassiveIface("");
+      await ripService.addPassiveInterface(passiveInterfaceDraft.trim());
+      setPassiveInterfaceDraft("");
       await reload();
     } catch (err) {
-      setPassiveIfaceError((err as ApiError).message || t("errors.addPassiveIfaceFailed"));
+      setPassiveIfaceError(caughtMessage(err, t("errors.addPassiveIfaceFailed")));
     }
   };
 
@@ -381,17 +399,35 @@ export function RipContent() {
   };
 
   const openDelete = (kind: RipDeleteKind, name: string) => {
-    setDeleteTarget({ kind, name });
-    setModalKey((k) => k + 1);
-    setDeleteOpen(true);
+    if (!hasWritePermission) return;
+    setConfirmSubject({ kind, name });
+    setConfirmOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    await DELETE_ACTIONS[deleteTarget.kind](deleteTarget.name);
-    setDeleteOpen(false);
-    void reload();
-  };
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: RipDeleteSubject): PageConfirmAction => ({
+    title: t("deleteModal.title", { type: subject.kind }),
+    description:
+      subject.kind === "rip"
+        ? t("deleteModal.ripDescription")
+        : t.rich("deleteModal.description", {
+            type: subject.kind,
+            name: subject.name,
+            mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+          }),
+    confirmLabel: t("deleteModal.confirm", { type: subject.kind }),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: async () => {
+      await DELETE_ACTIONS[subject.kind](subject.name);
+      clearListError(subject.kind);
+    },
+    onSuccess: () => void reload(),
+  });
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && ripDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ============================================================
   // Distribute List Global handlers
@@ -421,7 +457,7 @@ export function RipContent() {
       await reload();
       setDlGlobalEditing(false);
     } catch (err) {
-      setDlGlobalError((err as ApiError).message || t("errors.saveFiltersFailed"));
+      setDlGlobalError(caughtMessage(err, t("errors.saveFiltersFailed")));
     } finally {
       setDlGlobalSaving(false);
     }
@@ -434,6 +470,9 @@ export function RipContent() {
   const networkCount = config?.networks.length ?? 0;
   const ifaceCount = config?.interfaces.length ?? 0;
   const redistCount = config?.redistribute.length ?? 0;
+
+  // Every write control waits for any running commit (list, overview, global filter) and the re-read after it.
+  const writeBusy = refreshing || listBusy !== null || overviewSaving || dlGlobalSaving;
 
   const versionBadge = config?.version ? t("versionOption", { value: config.version }) : "—";
 
@@ -461,18 +500,22 @@ export function RipContent() {
     inputId: string,
     kind: RipDeleteKind,
     items: string[],
-    inputValue: string,
-    onInputChange: (v: string) => void,
+    draft: string,
+    onDraftChange: (v: string) => void,
     onAdd: () => Promise<void>,
     err: string | null,
     inputPlaceholder: string,
     isDropdown?: boolean,
   ) => {
-    // Every section waits while any list commit or the re-read after it runs; only the running one spins.
-    const busy = listBusy !== null || refreshing;
+    // Every section waits while any commit or the re-read after it runs; only the running one spins.
+    const busy = writeBusy;
     const running = listBusy === inputId;
+    const change = (v: string) => {
+      onDraftChange(v);
+      clearListError(kind);
+    };
     const add = () => {
-      if (inputValue.trim() && !busy) runListAction(inputId, onAdd);
+      if (draft.trim() && !busy) runListAction(inputId, onAdd);
     };
     return (
     <Card>
@@ -489,8 +532,8 @@ export function RipContent() {
             {isDropdown ? (
               <InterfaceSelect
                 id={inputId}
-                value={inputValue}
-                onValueChange={onInputChange}
+                value={draft}
+                onValueChange={change}
                 disabled={busy}
                 placeholder={inputPlaceholder}
                 className="flex-1"
@@ -501,20 +544,22 @@ export function RipContent() {
               <Input
                 id={inputId}
                 placeholder={inputPlaceholder}
-                value={inputValue}
+                value={draft}
                 disabled={busy}
-                onChange={(e) => onInputChange(e.target.value)}
+                onChange={(e) => change(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") add(); }}
                 className="flex-1 font-mono text-sm"
               />
             )}
-            <Button size="sm" onClick={add} disabled={busy || !inputValue.trim()} aria-label={tc("add")}>
+            <Button size="sm" onClick={add} disabled={busy || !draft.trim()} aria-label={tc("add")}>
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             </Button>
           </div>
         )}
         {err && (
-          <p className="text-sm text-destructive mb-2 whitespace-pre-wrap">{err}</p>
+          <div className="mb-2">
+            <FormErrorLine message={err} />
+          </div>
         )}
         {items.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t("networks.noneConfigured")}</p>
@@ -549,20 +594,11 @@ export function RipContent() {
   // ============================================================
 
   if (loading && !config) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PaneLoading />;
   }
 
   if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
-      </div>
-    );
+    return <PaneLoadFailed message={error} onRetry={retry} />;
   }
 
   // ============================================================
@@ -596,13 +632,13 @@ export function RipContent() {
                   size="sm"
                   className="text-destructive hover:text-destructive"
                   onClick={() => openDelete("rip", "")}
-                  disabled={refreshing}
+                  disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
                   {t("header.deleteRip")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
                 <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
@@ -610,8 +646,14 @@ export function RipContent() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
+            </div>
+          )}
+
+          {listErrors.length > 0 && (
+            <div className="mb-4">
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -702,14 +744,14 @@ export function RipContent() {
                 <p className="text-sm text-muted-foreground">{t("overview.description")}</p>
                 {hasWritePermission && (
                   !overviewEditing ? (
-                    <Button size="sm" variant="outline" onClick={startEditOverview} disabled={refreshing}>
+                    <Button size="sm" variant="outline" onClick={startEditOverview} disabled={writeBusy}>
                       <Pencil className="h-4 w-4 mr-2" />
                       {tc("edit")}
                     </Button>
                   ) : (
                     <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={cancelEditOverview} disabled={overviewSaving}>{tc("cancel")}</Button>
-                      <Button size="sm" onClick={saveOverview} disabled={overviewSaving}>
+                      <Button size="sm" onClick={saveOverview} disabled={writeBusy}>
                         {overviewSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
                         {tc("save")}
                       </Button>
@@ -719,8 +761,8 @@ export function RipContent() {
               </div>
 
               {overviewError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                  <pre className="whitespace-pre-wrap">{overviewError}</pre>
+                <div className="mb-4">
+                  <FormErrorLine message={overviewError} />
                 </div>
               )}
 
@@ -735,7 +777,7 @@ export function RipContent() {
                         <Select
                           value={(overviewEditing ? ovVersion : config?.version) || NONE_SENTINEL}
                           onValueChange={(v) => setOvVersion(v === NONE_SENTINEL ? "" : v)}
-                          disabled={!overviewEditing}
+                          disabled={!overviewEditing || overviewSaving}
                         >
                           <SelectTrigger id="rip-version">
                             <SelectValue placeholder={tc("default")} />
@@ -750,34 +792,26 @@ export function RipContent() {
                       </div>
 
                       {/* Default Distance */}
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-default-distance">{t("overview.defaultDistance")}</Label>
-                        <Input
-                          id="rip-default-distance"
-                          type="number"
-                          min={DISTANCE_RANGE.min}
-                          max={DISTANCE_RANGE.max}
-                          placeholder="120"
-                          value={overviewEditing ? ovDefaultDistance : (config?.default_distance ?? "")}
-                          disabled={!overviewEditing}
-                          onChange={(e) => setOvDefaultDistance(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="rip-default-distance"
+                        label={t("overview.defaultDistance")}
+                        value={overviewEditing ? ovDefaultDistance : String(config?.default_distance ?? "")}
+                        onChange={setOvDefaultDistance}
+                        range={capabilities?.ranges.distance}
+                        placeholder="120"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
 
                       {/* Default Metric */}
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-default-metric">{t("overview.defaultMetric")}</Label>
-                        <Input
-                          id="rip-default-metric"
-                          type="number"
-                          min={METRIC_RANGE.min}
-                          max={METRIC_RANGE.max}
-                          placeholder="1"
-                          value={overviewEditing ? ovDefaultMetric : (config?.default_metric ?? "")}
-                          disabled={!overviewEditing}
-                          onChange={(e) => setOvDefaultMetric(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="rip-default-metric"
+                        label={t("overview.defaultMetric")}
+                        value={overviewEditing ? ovDefaultMetric : String(config?.default_metric ?? "")}
+                        onChange={setOvDefaultMetric}
+                        range={capabilities?.ranges.metric}
+                        placeholder="1"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
 
                       {/* Route Map */}
                       <div className="space-y-2">
@@ -785,8 +819,8 @@ export function RipContent() {
                         <NamedListSelect
                           id="rip-route-map"
                           value={overviewEditing ? ovRouteMap : (config?.route_map ?? "")}
-                          names={routeMapNames}
-                          disabled={!overviewEditing}
+                          names={lists.routeMaps}
+                          disabled={!overviewEditing || overviewSaving}
                           onValueChange={setOvRouteMap}
                         />
                       </div>
@@ -796,7 +830,7 @@ export function RipContent() {
                         <Checkbox
                           id="rip-originate"
                           checked={overviewEditing ? ovOriginate : config?.default_information_originate}
-                          disabled={!overviewEditing}
+                          disabled={!overviewEditing || overviewSaving}
                           onCheckedChange={(checked) => setOvOriginate(!!checked)}
                         />
                         <Label htmlFor="rip-originate" className="cursor-pointer">
@@ -811,45 +845,33 @@ export function RipContent() {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("overview.timers")}</h3>
                     <div className="space-y-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-update-interval">{t("overview.updateInterval")}</Label>
-                        <Input
-                          id="rip-update-interval"
-                          type="number"
-                          min={TIMER_RANGE.min}
-                          max={TIMER_RANGE.max}
-                          placeholder="30"
-                          value={overviewEditing ? ovTimerUpdate : (config?.timers.update ?? "")}
-                          disabled={!overviewEditing}
-                          onChange={(e) => setOvTimerUpdate(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-timeout-interval">{t("overview.timeoutInterval")}</Label>
-                        <Input
-                          id="rip-timeout-interval"
-                          type="number"
-                          min={TIMER_RANGE.min}
-                          max={TIMER_RANGE.max}
-                          placeholder="180"
-                          value={overviewEditing ? ovTimerTimeout : (config?.timers.timeout ?? "")}
-                          disabled={!overviewEditing}
-                          onChange={(e) => setOvTimerTimeout(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-gc-interval">{t("overview.garbageCollection")}</Label>
-                        <Input
-                          id="rip-gc-interval"
-                          type="number"
-                          min={TIMER_RANGE.min}
-                          max={TIMER_RANGE.max}
-                          placeholder="120"
-                          value={overviewEditing ? ovTimerGc : (config?.timers.garbage_collection ?? "")}
-                          disabled={!overviewEditing}
-                          onChange={(e) => setOvTimerGc(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="rip-update-interval"
+                        label={t("overview.updateInterval")}
+                        value={overviewEditing ? ovTimerUpdate : String(config?.timers.update ?? "")}
+                        onChange={setOvTimerUpdate}
+                        range={capabilities?.ranges.timer}
+                        placeholder="30"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="rip-timeout-interval"
+                        label={t("overview.timeoutInterval")}
+                        value={overviewEditing ? ovTimerTimeout : String(config?.timers.timeout ?? "")}
+                        onChange={setOvTimerTimeout}
+                        range={capabilities?.ranges.timer}
+                        placeholder="180"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="rip-gc-interval"
+                        label={t("overview.garbageCollection")}
+                        value={overviewEditing ? ovTimerGc : String(config?.timers.garbage_collection ?? "")}
+                        onChange={setOvTimerGc}
+                        range={capabilities?.ranges.timer}
+                        placeholder="120"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -869,8 +891,8 @@ export function RipContent() {
                   "rip-list-ripNetworks",
                   "network",
                   config?.networks ?? [],
-                  newNetwork,
-                  setNewNetwork,
+                  networkDraft,
+                  setNetworkDraft,
                   handleAddNetwork,
                   networksError,
                   t("example", { value: "10.0.0.0/8" })
@@ -880,8 +902,8 @@ export function RipContent() {
                   "rip-list-neighbors",
                   "neighbor",
                   config?.neighbors ?? [],
-                  newNeighbor,
-                  setNewNeighbor,
+                  neighborDraft,
+                  setNeighborDraft,
                   handleAddNeighbor,
                   neighborsError,
                   t("example", { value: "192.168.1.1" })
@@ -891,8 +913,8 @@ export function RipContent() {
                   "rip-list-staticRoutes",
                   "route",
                   config?.routes ?? [],
-                  newRoute,
-                  setNewRoute,
+                  routeDraft,
+                  setRouteDraft,
                   handleAddRoute,
                   routesError,
                   t("example", { value: "10.0.0.0/8" })
@@ -902,8 +924,8 @@ export function RipContent() {
                   "rip-list-passiveInterfaces",
                   "passiveInterface",
                   config?.passive_interfaces ?? [],
-                  newPassiveIface,
-                  setNewPassiveIface,
+                  passiveInterfaceDraft,
+                  setPassiveInterfaceDraft,
                   handleAddPassiveIface,
                   passiveIfaceError,
                   tc("selectInterface"),
@@ -921,7 +943,7 @@ export function RipContent() {
                   {t("interfaces.description")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => openIfaceModal(null)} disabled={refreshing}>
+                  <Button size="sm" onClick={() => openIfaceModal(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {tc("addInterface")}
                   </Button>
@@ -937,7 +959,7 @@ export function RipContent() {
                       {t("interfaces.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => openIfaceModal(null)} disabled={refreshing}>
+                      <Button size="sm" onClick={() => openIfaceModal(null)} disabled={writeBusy}>
                         <Plus className="h-4 w-4 mr-2" />
                         {tc("addInterface")}
                       </Button>
@@ -973,21 +995,21 @@ export function RipContent() {
                               {iface.send_version ? (
                                 <Badge variant="secondary">{t("versionOption", { value: iface.send_version })}</Badge>
                               ) : (
-                                <span className="text-muted-foreground">{t("interfaces.default")}</span>
+                                <span className="text-muted-foreground">{tc("shown.default")}</span>
                               )}
                             </TableCell>
                             <TableCell>
                               {iface.receive_version ? (
                                 <Badge variant="secondary">{t("versionOption", { value: iface.receive_version })}</Badge>
                               ) : (
-                                <span className="text-muted-foreground">{t("interfaces.default")}</span>
+                                <span className="text-muted-foreground">{tc("shown.default")}</span>
                               )}
                             </TableCell>
                             <TableCell>
                               {iface.split_horizon ? (
                                 <Badge variant="outline">{splitHorizonLabel(iface.split_horizon)}</Badge>
                               ) : (
-                                <span className="text-muted-foreground">{t("interfaces.default")}</span>
+                                <span className="text-muted-foreground">{tc("shown.default")}</span>
                               )}
                             </TableCell>
                             <TableCell className="text-right">
@@ -995,14 +1017,14 @@ export function RipContent() {
                                 <div className="flex items-center justify-end gap-1">
                                   <Button
                                     variant="ghost" size="icon" className="h-8 w-8" aria-label={tc("edit")}
-                                    disabled={refreshing}
+                                    disabled={writeBusy}
                                     onClick={() => openIfaceModal(iface)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
                                   <Button
                                     variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={tc("delete")}
-                                    disabled={refreshing}
+                                    disabled={writeBusy}
                                     onClick={() => openDelete("interface", iface.name)}
                                   >
                                     <Trash2 className="h-4 w-4" />
@@ -1028,7 +1050,7 @@ export function RipContent() {
                   {t("redistribute.description")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => openRedistModal(null)} disabled={refreshing}>
+                  <Button size="sm" onClick={() => openRedistModal(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {tc("add")}
                   </Button>
@@ -1041,7 +1063,7 @@ export function RipContent() {
                     <ArrowLeftRight className="h-12 w-12 text-muted-foreground/30 mb-4" />
                     <p className="text-sm text-muted-foreground mb-2">{t("redistribute.empty")}</p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => openRedistModal(null)} disabled={refreshing}>
+                      <Button size="sm" onClick={() => openRedistModal(null)} disabled={writeBusy}>
                         <Plus className="h-4 w-4 mr-2" />
                         {tc("add")}
                       </Button>
@@ -1079,14 +1101,14 @@ export function RipContent() {
                                 <div className="flex items-center justify-end gap-1">
                                   <Button
                                     variant="ghost" size="icon" className="h-8 w-8" aria-label={tc("edit")}
-                                    disabled={refreshing}
+                                    disabled={writeBusy}
                                     onClick={() => openRedistModal(r)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
                                   <Button
                                     variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={tc("delete")}
-                                    disabled={refreshing}
+                                    disabled={writeBusy}
                                     onClick={() => openDelete("redistribution", r.protocol)}
                                   >
                                     <Trash2 className="h-4 w-4" />
@@ -1118,14 +1140,14 @@ export function RipContent() {
                       <h3 className="text-sm font-medium text-muted-foreground">{t("filters.globalFilters")}</h3>
                       {hasWritePermission && (
                         !dlGlobalEditing ? (
-                          <Button size="sm" variant="outline" onClick={startEditDlGlobal} disabled={refreshing}>
+                          <Button size="sm" variant="outline" onClick={startEditDlGlobal} disabled={writeBusy}>
                             <Pencil className="h-4 w-4 mr-2" />
                             {tc("edit")}
                           </Button>
                         ) : (
                           <div className="flex gap-2">
                             <Button size="sm" variant="outline" onClick={cancelEditDlGlobal} disabled={dlGlobalSaving}>{tc("cancel")}</Button>
-                            <Button size="sm" onClick={saveDlGlobal} disabled={dlGlobalSaving}>
+                            <Button size="sm" onClick={saveDlGlobal} disabled={writeBusy}>
                               {dlGlobalSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
                               {tc("save")}
                             </Button>
@@ -1135,8 +1157,8 @@ export function RipContent() {
                     </div>
 
                     {dlGlobalError && (
-                      <div className="mb-3 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                        <pre className="whitespace-pre-wrap">{dlGlobalError}</pre>
+                      <div className="mb-3">
+                        <FormErrorLine message={dlGlobalError} />
                       </div>
                     )}
 
@@ -1149,7 +1171,7 @@ export function RipContent() {
                               : field === "prefix_list_in" ? t("filters.prefixListIn")
                               : t("filters.prefixListOut");
                             const isAcl = field.startsWith("access");
-                            const names = isAcl ? accessListNames : prefixListNames;
+                            const names = isAcl ? lists.accessLists.ipv4 : lists.prefixLists.ipv4;
                             const currentVal = dlGlobalEditing
                               ? (dlGlobalDraft[field] ?? "")
                               : (config?.distribute_list.global_filters[field] ?? "");
@@ -1161,7 +1183,7 @@ export function RipContent() {
                                   id={`rip-dl-${field}`}
                                   value={currentVal}
                                   names={names}
-                                  disabled={!dlGlobalEditing}
+                                  disabled={!dlGlobalEditing || dlGlobalSaving}
                                   onValueChange={(v) => setDlGlobalDraft({ ...dlGlobalDraft, [field]: v || null })}
                                 />
                               </div>
@@ -1177,7 +1199,7 @@ export function RipContent() {
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-sm font-medium text-muted-foreground">{t("filters.perInterfaceFilters")}</h3>
                       {hasWritePermission && (
-                        <Button size="sm" onClick={() => openDlIfaceModal(null)} disabled={refreshing}>
+                        <Button size="sm" onClick={() => openDlIfaceModal(null)} disabled={writeBusy}>
                           <Plus className="h-4 w-4 mr-2" />
                           {tc("add")}
                         </Button>
@@ -1217,14 +1239,14 @@ export function RipContent() {
                                       <div className="flex items-center justify-end gap-1">
                                         <Button
                                           variant="ghost" size="icon" className="h-8 w-8" aria-label={tc("edit")}
-                                          disabled={refreshing}
+                                          disabled={writeBusy}
                                           onClick={() => openDlIfaceModal(f)}
                                         >
                                           <Pencil className="h-4 w-4" />
                                         </Button>
                                         <Button
                                           variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={tc("delete")}
-                                          disabled={refreshing}
+                                          disabled={writeBusy}
                                           onClick={() => openDelete("interfaceFilter", f.interface)}
                                         >
                                           <Trash2 className="h-4 w-4" />
@@ -1247,7 +1269,7 @@ export function RipContent() {
                   <div className="flex items-center justify-between mb-3">
                     <h2 className="text-base font-semibold">{t("filters.networkDistance")}</h2>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => openNdModal(null)} disabled={refreshing}>
+                      <Button size="sm" onClick={() => openNdModal(null)} disabled={writeBusy}>
                         <Plus className="h-4 w-4 mr-2" />
                         {tc("add")}
                       </Button>
@@ -1259,7 +1281,7 @@ export function RipContent() {
                       <CardContent className="flex flex-col items-center justify-center py-8">
                         <p className="text-sm text-muted-foreground">{t("filters.networkDistanceEmpty")}</p>
                         {hasWritePermission && (
-                          <Button size="sm" className="mt-3" onClick={() => openNdModal(null)} disabled={refreshing}>
+                          <Button size="sm" className="mt-3" onClick={() => openNdModal(null)} disabled={writeBusy}>
                             <Plus className="h-4 w-4 mr-2" />
                             {tc("add")}
                           </Button>
@@ -1295,14 +1317,14 @@ export function RipContent() {
                                     <div className="flex items-center justify-end gap-1">
                                       <Button
                                         variant="ghost" size="icon" className="h-8 w-8" aria-label={tc("edit")}
-                                        disabled={refreshing}
+                                        disabled={writeBusy}
                                         onClick={() => openNdModal(nd)}
                                       >
                                         <Pencil className="h-4 w-4" />
                                       </Button>
                                       <Button
                                         variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={tc("delete")}
-                                        disabled={refreshing}
+                                        disabled={writeBusy}
                                         onClick={() => openDelete("networkDistance", nd.prefix)}
                                       >
                                         <Trash2 className="h-4 w-4" />
@@ -1325,35 +1347,44 @@ export function RipContent() {
       </div>
 
       {/* Modals */}
-      <RipInterfaceModal
-        key={`iface-${modalKey}`}
-        open={ifaceModalOpen}
-        onOpenChange={setIfaceModalOpen}
-        existingInterface={editingIface}
-        configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
-        onSubmit={submitIface}
-      />
+      {capabilities && (
+        <RipInterfaceModal
+          key={`iface-${modalKey}`}
+          open={ifaceModalOpen}
+          onOpenChange={setIfaceModalOpen}
+          existingInterface={editingIface}
+          ranges={capabilities.ranges}
+          configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
+          onSubmit={submitIface}
+        />
+      )}
 
-      <RipRedistributeModal
-        key={`redist-${modalKey}`}
-        open={redistModalOpen}
-        onOpenChange={setRedistModalOpen}
-        existingEntry={editingRedist}
-        existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
-        routeMapNames={routeMapNames}
-        protocols={capabilities?.features.redistribute.protocols || []}
-        onSubmit={submitRedist}
-      />
+      {capabilities && (
+        <RipRedistributeModal
+          key={`redist-${modalKey}`}
+          open={redistModalOpen}
+          onOpenChange={setRedistModalOpen}
+          existingEntry={editingRedist}
+          existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
+          routeMapNames={lists.routeMaps}
+          protocols={capabilities.features.redistribute.protocols}
+          ranges={capabilities.ranges}
+          onSubmit={submitRedist}
+        />
+      )}
 
-      <RipNetworkDistanceModal
-        key={`nd-${modalKey}`}
-        open={ndModalOpen}
-        onOpenChange={setNdModalOpen}
-        existingEntry={editingNd}
-        existingPrefixes={config?.network_distances.map((nd) => nd.prefix) ?? []}
-        accessListNames={accessListNames}
-        onSubmit={submitNd}
-      />
+      {capabilities && (
+        <RipNetworkDistanceModal
+          key={`nd-${modalKey}`}
+          open={ndModalOpen}
+          onOpenChange={setNdModalOpen}
+          existingEntry={editingNd}
+          ranges={capabilities.ranges}
+          existingPrefixes={config?.network_distances.map((nd) => nd.prefix) ?? []}
+          accessListNames={lists.accessLists.ipv4}
+          onSubmit={submitNd}
+        />
+      )}
 
       <RipDistributeListInterfaceModal
         key={`dl-${modalKey}`}
@@ -1361,18 +1392,15 @@ export function RipContent() {
         onOpenChange={setDlIfaceModalOpen}
         existingEntry={editingDlIface}
         existingInterfaces={config?.distribute_list.interface_filters.map((f) => f.interface) ?? []}
-        accessListNames={accessListNames}
-        prefixListNames={prefixListNames}
+        accessListNames={lists.accessLists.ipv4}
+        prefixListNames={lists.prefixLists.ipv4}
         onSubmit={submitDlIface}
       />
 
-      <DeleteRipModal
-        key={`delete-${modalKey}`}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        itemType={deleteTarget?.kind ?? "interface"}
-        itemName={deleteTarget?.name ?? ""}
-        onConfirm={confirmDelete}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

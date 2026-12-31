@@ -13,11 +13,22 @@ op-mode show paths and the GraphQL mutation documents the router sends are
 here too.
 """
 
-from typing import Any, Dict, FrozenSet, List, NamedTuple
+from typing import Any, Dict, List, NamedTuple, Tuple
 
-from ..base import BaseFeatureMapper
+from gql_show import KEY_VARIABLE, Variable, op_field
+
+from ..base import VersionedNodeMapper
 
 BASE = ["container"]
+
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # MB, as shared memory; 0 is no limit.
+    "memory": {"min": 0, "max": 16384},
+    "shared_memory": {"min": 0, "max": 8192},
+    "uid": {"min": 0, "max": 65535},
+    "gid": {"min": 0, "max": 65535},
+}
 
 
 class GraphQLMutation(NamedTuple):
@@ -25,26 +36,28 @@ class GraphQLMutation(NamedTuple):
 
     The document takes ``$key`` and ``$name`` as variables, so neither the API
     key nor the client value is ever written into the query text.
+
+    ``null_result_failed``: the op answers a failure with ``success: true`` and
+    a null result, and a success with its output (an empty string).
     """
 
     field: str
     document: str
+    null_result_failed: bool = False
 
 
-def _mutation(field: str) -> GraphQLMutation:
+def _mutation(field: str, *, null_result_failed: bool = False) -> GraphQLMutation:
+    op = op_field(field, field, KEY_VARIABLE, {"name": Variable("name")}, op_error=True)
     return GraphQLMutation(
-        field,
-        "mutation ($key: String!, $name: String!) { "
-        f"{field}(data: {{key: $key, name: $name}}) "
-        "{ success errors data { result } } }",
+        field, "mutation ($key: String, $name: String!) { " + op + " }", null_result_failed
     )
 
 
-class ContainerMapper(BaseFeatureMapper):
+class ContainerMapper(VersionedNodeMapper):
     """Shared container commands."""
 
     # node -> path methods that only the version subclass defines
-    _VERSIONED_NODES = {
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "allow_host_cgroups": ("get_name_allow_host_cgroups",),
         "health_check": (
             "get_name_health_check",
@@ -91,31 +104,14 @@ class ContainerMapper(BaseFeatureMapper):
             "get_registry_mirror_port_delete",
         ),
     }
+    _NODE_LABEL = "container {node}"
 
     # ========================================================================
-    # Version allowlist
+    # Allowed values (lab ``allowed:`` lists) and numeric bounds
     # ========================================================================
 
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"container {node} is not supported on this device")
-
-    # ========================================================================
-    # Allowed values (lab ``allowed:`` lists)
-    # ========================================================================
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def capability_values(self) -> List[str]:
         return [
@@ -199,14 +195,14 @@ class ContainerMapper(BaseFeatureMapper):
         return _mutation("DeleteImageContainer")
 
     def restart_mutation(self) -> GraphQLMutation:
-        return _mutation("RestartContainer")
+        return _mutation("RestartContainer", null_result_failed=True)
 
     # ========================================================================
     # Top-level delete
     # ========================================================================
 
     def get_container_root(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Container name paths

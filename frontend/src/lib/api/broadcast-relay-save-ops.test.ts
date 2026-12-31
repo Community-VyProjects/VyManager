@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  BROADCAST_RELAY_DESCRIPTION_MAX,
   broadcastRelayCanDisable,
   broadcastRelayCreateOps,
   broadcastRelayDeleteInstanceOps,
   broadcastRelayInstanceActive,
   broadcastRelayProblem,
-  broadcastRelayRanges,
   broadcastRelayUpdateOps,
   draftFromInstance,
   normalizeBroadcastRelayDraft,
@@ -21,7 +19,7 @@ import {
 } from "./broadcast-relay";
 import { apiClient } from "./client";
 
-const RANGES = { id: { min: 1, max: 99 }, port: { min: 1, max: 65535 } };
+const RANGES = { instance_id: { min: 1, max: 99 }, port: { min: 1, max: 65535 } };
 
 const STORED: BroadcastRelayInstance = {
   id: "5",
@@ -67,26 +65,6 @@ describe("service state", () => {
     assert.equal(broadcastRelayInstanceActive(CONFIG, STORED), true);
     assert.equal(broadcastRelayInstanceActive(CONFIG, { disabled: true }), false);
     assert.equal(broadcastRelayInstanceActive({ globally_disabled: true }, STORED), false);
-  });
-});
-
-describe("ranges", () => {
-  it("reads the id and port bounds from capabilities", () => {
-    const caps = {
-      features: {
-        instance_id_range: { supported: true, description: "", min: 1, max: 99 },
-        port: { supported: true, description: "", min: 1, max: 65535 },
-      },
-    } as unknown as Parameters<typeof broadcastRelayRanges>[0];
-    assert.deepEqual(broadcastRelayRanges(caps), RANGES);
-  });
-
-  it("is null when capabilities lack a bound", () => {
-    assert.equal(broadcastRelayRanges(null), null);
-    const caps = {
-      features: { instance_id_range: { min: 1, max: 99 }, port: { supported: true } },
-    } as unknown as Parameters<typeof broadcastRelayRanges>[0];
-    assert.equal(broadcastRelayRanges(caps), null);
   });
 });
 
@@ -177,7 +155,7 @@ describe("update", () => {
 
 describe("problem", () => {
   const key = (patch: Partial<BroadcastRelayDraft>, existing: string[] = []) =>
-    broadcastRelayProblem(draft(patch), RANGES, existing)?.key ?? null;
+    broadcastRelayProblem(draft(patch), RANGES, existing)?.problem ?? null;
 
   it("accepts a valid instance", () => {
     assert.equal(key({}), null);
@@ -189,12 +167,24 @@ describe("problem", () => {
     assert.equal(key({ id: "99" }), null);
     assert.equal(key({ id: "5" }, ["5"]), "idExists");
     assert.equal(key({ id: " 05" }, ["5"]), "idExists");
-    assert.deepEqual(broadcastRelayProblem(draft({ id: "0" }), RANGES)?.values, { min: 1, max: 99 });
+    assert.deepEqual(broadcastRelayProblem(draft({ id: "0" }), RANGES)?.params, { min: 1, max: 99 });
+    for (const id of ["   ", "12abc", "+5", "0x5", "10000000000"]) assert.equal(key({ id }), "idRange", id);
+    // The check reads the id the emit sends: spaces and leading zeros are not part of it.
+    assert.equal(key({ id: " 007 " }), null);
+    assert.equal(key({ id: "00000000005" }), null);
+    assert.equal(normalizeBroadcastRelayDraft(draft({ id: " 007 " })).id, "7");
+    assert.equal(normalizeBroadcastRelayDraft(draft({ id: " 7a " })).id, "7a");
   });
 
   it("requires a port in range", () => {
     for (const port of ["", "0", "65536", "1e2", "8.5"]) assert.equal(key({ port }), "portRange", port);
     assert.equal(key({ port: "65535" }), null);
+    for (const port of ["   ", "12abc", "-1", "+5", "0x50", "99999999999", "1".repeat(30)]) assert.equal(key({ port }), "portRange", port);
+    assert.deepEqual(broadcastRelayProblem(draft({ port: "0" }), RANGES)?.params, { min: 1, max: 65535 });
+    // The check reads the port the emit sends: a whole number, and nothing for any other text.
+    assert.equal(key({ port: " 0067 " }), null);
+    assert.equal(normalizeBroadcastRelayDraft(draft({ port: " 0067 " })).port, 67);
+    for (const port of ["", "  ", "12abc", "8.5", "1e2"]) assert.equal(normalizeBroadcastRelayDraft(draft({ port })).port, null, port);
   });
 
   it("requires two interfaces even when the instance is disabled", () => {
@@ -211,8 +201,15 @@ describe("problem", () => {
   });
 
   it("bounds the description length", () => {
-    assert.equal(key({ description: "x".repeat(BROADCAST_RELAY_DESCRIPTION_MAX) }), null);
-    assert.equal(key({ description: "x".repeat(BROADCAST_RELAY_DESCRIPTION_MAX + 1) }), "descriptionTooLong");
+    assert.equal(key({ description: "x".repeat(255) }), null);
+    assert.equal(key({ description: "x".repeat(256) }), "descriptionTooLong");
+  });
+
+  it("checks the description as the lab does: UTF-8 bytes, one line, no quote", () => {
+    assert.equal(key({ description: "测".repeat(85) }), null);
+    assert.deepEqual(broadcastRelayProblem(draft({ description: "测".repeat(86) }), RANGES), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(broadcastRelayProblem(draft({ description: "it's" }), RANGES), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(broadcastRelayProblem(draft({ description: "a\nb" }), RANGES), { problem: "descriptionMultiline", params: {} });
   });
 });
 
@@ -271,7 +268,7 @@ describe("client", () => {
     try {
       await assert.rejects(broadcastRelayService.deleteService(), (err: unknown) => {
         assert.ok(!(err instanceof Error));
-        assert.deepEqual(err, { message: "Commit failed" });
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
         return true;
       });
     } finally {
@@ -280,7 +277,7 @@ describe("client", () => {
     const empty = stubPost({ success: false, error: null });
     try {
       await assert.rejects(broadcastRelayService.deleteInstance(CONFIG, "5"), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

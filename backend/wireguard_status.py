@@ -1,14 +1,17 @@
 """WireGuard op-mode text parsers.
 
-VyOS returns WireGuard config, ``show interfaces wireguard <name> summary``,
+VyOS returns ``show interfaces wireguard <name> summary``,
 ``show interfaces wireguard <name> public-key`` and ``generate pki wireguard ...``
 as text. Typed GraphQL ops do not cover the peer
 table. The live broadcaster folds the parsed peers into the SSE payload, and the
 WireGuard router reads the same summary and key output; neither owns this syntax.
+The configured interfaces come from ``WireGuardMapper.parse_config``.
 """
 
 import re
-from typing import Any, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
+
+from gql_show import gql_text
 
 # Shape check for a base64 WireGuard key (a real key is 43 characters and ``=``).
 _WG_KEY = re.compile(r"[A-Za-z0-9+/=]{43,44}", re.ASCII)
@@ -20,128 +23,40 @@ def _wg_alias(iface_name: str) -> str:
     return f"WGStatus_{safe}"
 
 
-def _gql_result(gql: dict, key: str):
-    """Safely extract ``data.result`` from a named GraphQL alias."""
-    entry = gql.get(key) or {}
-    data = entry.get("data") or {}
-    return data.get("result")
-
-
-def _parse_vyos_text_config(text: str) -> dict:
+def _collect_wg_from_gql(gql: dict, config: Dict[str, Any]) -> dict:
     """
-    Parse VyOS ``show configuration`` text format into a nested dict.
-
-    Handles the following line patterns:
-      ``key value {``   → {key: {value: <nested block>}}  (named block)
-      ``key {``         → {key: <nested block>}            (unnamed block)
-      ``key value``     → {key: "value"}
-      ``key``           → {key: True}   (boolean flag, e.g. ``disable``)
-
-    Repeated simple keys become a list so multiple ``allowed-ips`` lines
-    are collected as ``["10.0.0.0/8", "192.168.1.0/24"]``.
-    Repeated named blocks (e.g. two ``wireguard wgN {`` entries) are merged
-    into the same parent dict under key ``wireguard``.
-    """
-    lines = [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
-
-    def _set(d: dict, key: str, value: Any) -> None:
-        """Append value to list if key already exists, otherwise set it."""
-        if key in d:
-            existing = d[key]
-            if isinstance(existing, list):
-                existing.append(value)
-            else:
-                d[key] = [existing, value]
-        else:
-            d[key] = value
-
-    def _parse_block(pos: int) -> tuple:
-        block: dict = {}
-        while pos < len(lines):
-            line = lines[pos]
-            if line == "}":
-                return block, pos + 1
-            if line.endswith("{"):
-                header = line[:-1].strip()
-                parts = header.split(None, 1)
-                if len(parts) == 0:
-                    pos += 1
-                    continue
-                if len(parts) == 1:
-                    # ``key {``
-                    key = parts[0]
-                    nested, pos = _parse_block(pos + 1)
-                    _set(block, key, nested)
-                else:
-                    # ``key value {``
-                    key, subkey = parts[0], parts[1].strip("\"'")
-                    nested, pos = _parse_block(pos + 1)
-                    if key not in block or not isinstance(block[key], dict):
-                        block[key] = {}
-                    block[key][subkey] = nested
-            else:
-                parts = line.split(None, 1)
-                if len(parts) == 1:
-                    block[parts[0]] = True
-                else:
-                    _set(block, parts[0], parts[1].strip("\"'"))
-                pos += 1
-        return block, pos
-
-    result, _ = _parse_block(0)
-    return result
-
-
-def _collect_wg_from_gql(gql: dict, parsed_config: Optional[dict] = None) -> dict:
-    """
-    Build the wireguard-peers SSE payload entirely from GraphQL data.
+    Build the wireguard-peers SSE payload.
 
     Uses:
-      * ``WireGuardConfig`` alias — static peer definitions (from ShowConfig)
-      * ``WGStatus_<name>`` aliases — per-interface live handshake / transfer data
-        (from ``Show(data: {path: ["interfaces","wireguard","<name>","summary"]})``)
+      * ``config`` — ``WireGuardMapper.parse_config`` of the router config
+        (interfaces and their configured peers)
+      * ``WGStatus_<name>`` aliases in ``gql`` — per-interface live handshake /
+        transfer data (``Show`` on ``WireGuardMapper.get_interface_summary_show_path``)
 
-    ``parsed_config`` may be supplied by the caller to avoid re-parsing the config
-    text when it has already been parsed in the same cycle.
+    A summary whose ``Show`` failed adds no live data for that interface.
 
     No pyvyos ``show`` calls are made.
     """
-    if parsed_config is None:
-        config_text = _gql_result(gql, "WireGuardConfig") or ""
-        parsed_config = _parse_vyos_text_config(config_text)
-
-    wg_ifaces: dict = parsed_config.get("wireguard") or {}
-    if not isinstance(wg_ifaces, dict):
-        wg_ifaces = {}
+    wg_ifaces: list = config.get("interfaces") or []
 
     # Collect live peer status from per-interface aliases.
     # Each alias is keyed by public key; merging across all interfaces is safe
     # because WireGuard public keys are globally unique.
     all_peer_status: dict = {}
-    for iface_name in wg_ifaces:
-        status_text = _gql_result(gql, _wg_alias(iface_name)) or ""
+    for iface in wg_ifaces:
+        status_text = gql_text(gql, _wg_alias(iface["name"]))
         if status_text:
             all_peer_status.update(parse_wg_summary(status_text))
 
     interfaces = []
-    for iface_name, iface_cfg in wg_ifaces.items():
-        if not isinstance(iface_cfg, dict):
-            continue
-
+    for iface in wg_ifaces:
         config_peers: dict = {}
-        for peer_name, peer_cfg in (iface_cfg.get("peer") or {}).items():
-            if not isinstance(peer_cfg, dict):
-                continue
-            pub_key = peer_cfg.get("public-key", "") or ""
-            allowed = peer_cfg.get("allowed-ips", [])
-            if isinstance(allowed, str):
-                allowed = [allowed]
-            elif not isinstance(allowed, list):
-                allowed = []
+        for peer in iface.get("peers") or []:
+            pub_key = peer.get("public_key") or ""
             config_peers[pub_key] = {
-                "name": peer_name,
+                "name": peer["name"],
                 "public_key": pub_key or None,
-                "allowed_ips": allowed,
+                "allowed_ips": peer.get("allowed_ips") or [],
                 "endpoint": None,
                 "latest_handshake": None,
                 "latest_handshake_seconds": None,
@@ -167,16 +82,12 @@ def _collect_wg_from_gql(gql: dict, parsed_config: Optional[dict] = None) -> dic
                     ),
                 })
 
-        addresses = iface_cfg.get("address", [])
-        if isinstance(addresses, str):
-            addresses = [addresses]
-
         interfaces.append({
-            "name": iface_name,
-            "description": iface_cfg.get("description"),
-            "addresses": addresses,
-            "port": iface_cfg.get("port"),
-            "disabled": iface_cfg.get("disable") is True,
+            "name": iface["name"],
+            "description": iface.get("description"),
+            "addresses": iface.get("addresses") or [],
+            "port": iface.get("port"),
+            "disabled": bool(iface.get("disabled")),
             "peers": list(config_peers.values()),
         })
 
@@ -193,25 +104,40 @@ def _parse_wg_handshake(s: str) -> int | None:
 
     Handles two formats:
       Stream release:  "1 minute, 30 seconds ago"  → 90
+                       "Now"                       → 0
       Rolling release: "0:01:30"                   → 90
+                       "1 day, 0:01:30"            → 86490
       No handshake:    "(none)"                    → None
     """
     if not s or s.strip().lower() in ("(none)", "none", "-", ""):
         return None
     s = s.strip()
+    if s.lower() == "now":
+        return 0
+    if s.startswith("-"):
+        # "-1 day, 23:59:58": the router's clock stepped back past the handshake.
+        return None
 
-    # H:MM:SS or M:SS
-    m = re.match(r"^(\d+):(\d{2}):(\d{2})$", s)
+    # [N days, ]H:MM:SS or M:SS
+    m = re.match(r"^(?:(\d+) days?, )?(\d+):(\d{2}):(\d{2})$", s)
     if m:
-        return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        days, hours, minutes, seconds = (int(g or 0) for g in m.groups())
+        return days * 86400 + hours * 3600 + minutes * 60 + seconds
     m = re.match(r"^(\d+):(\d{2})$", s)
     if m:
         return int(m.group(1)) * 60 + int(m.group(2))
 
-    # "X minutes, Y seconds ago"
+    # "X days, Y minutes, Z seconds ago"
     total = 0
     text = s.lower().replace(" ago", "")
-    for pattern, factor in [(r"(\d+)\s*hour", 3600), (r"(\d+)\s*minute", 60), (r"(\d+)\s*second", 1)]:
+    units = [
+        (r"(\d+)\s*year", 365 * 86400),
+        (r"(\d+)\s*day", 86400),
+        (r"(\d+)\s*hour", 3600),
+        (r"(\d+)\s*minute", 60),
+        (r"(\d+)\s*second", 1),
+    ]
+    for pattern, factor in units:
         hit = re.search(pattern, text)
         if hit:
             total += int(hit.group(1)) * factor

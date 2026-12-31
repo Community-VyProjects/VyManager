@@ -6,6 +6,8 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { InProgress } from "@/components/layout/InProgress";
 import { BfdContent } from "@/components/bfd/BfdContent";
 import { MplsContent } from "@/components/mpls/MplsContent";
@@ -15,75 +17,79 @@ import { TrafficEngineeringContent } from "@/components/traffic-engineering/Traf
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Settings, ChevronRight, Activity, Box, Waypoints, Globe, Shield, GitBranch } from "lucide-react";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
+import { useNavTitle } from "@/i18n/nav-title";
+import { INFRASTRUCTURE_FEATURES, PAGE_FEATURES, readableTabs } from "@/lib/page-features";
+import { shownSection } from "@/lib/query-tabs";
+import { useSectionPick } from "@/hooks/useSectionPick";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { trafficEngineeringService } from "@/lib/api/traffic-engineering";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
-type InfraType = "bfd" | "mpls" | "segment-routing" | "nhrp" | "rpki" | "traffic-engineering";
+type InfraType = keyof typeof INFRASTRUCTURE_FEATURES;
 
-const allInfrastructure: {
-  id: InfraType;
-  icon: React.ComponentType<{ className?: string }>;
-  permission: FeatureGroup;
-  requiresCapability?: boolean;
-}[] = [
-  { id: "bfd", icon: Activity, permission: FeatureGroup.BFD },
-  { id: "mpls", icon: Box, permission: FeatureGroup.MPLS },
-  { id: "segment-routing", icon: Waypoints, permission: FeatureGroup.SEGMENT_ROUTING },
-  { id: "nhrp", icon: Globe, permission: FeatureGroup.NHRP },
-  { id: "rpki", icon: Shield, permission: FeatureGroup.RPKI },
-  { id: "traffic-engineering", icon: GitBranch, permission: FeatureGroup.TRAFFIC_ENGINEERING, requiresCapability: true },
-];
+const ICONS: Record<InfraType, React.ComponentType<{ className?: string }>> = {
+  bfd: Activity,
+  mpls: Box,
+  "segment-routing": Waypoints,
+  nhrp: Globe,
+  rpki: Shield,
+  "traffic-engineering": GitBranch,
+};
 
-function InfrastructurePageInner() {
+function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
   const searchParams = useSearchParams();
-  const { canRead, isLoading } = usePermissions();
+  const asked = searchParams.get("section");
+  // The whole link: a click holds until any of it changes, not only the section it names.
+  const link = searchParams.toString();
+  const readsTe = canRead(FeatureGroup.TRAFFIC_ENGINEERING);
+  // Whether this router has traffic engineering: asked only for a user who may read it; null until answered.
   const [teSupported, setTeSupported] = useState<boolean | null>(null);
 
   useEffect(() => {
+    if (!readsTe) return;
+    let stale = false;
     trafficEngineeringService
       .getCapabilities()
-      .then((caps) => setTeSupported(caps.features.traffic_engineering.supported))
-      .catch(() => setTeSupported(false));
-  }, []);
+      .then((caps) => {
+        if (!stale) setTeSupported(caps.features.traffic_engineering.supported);
+      })
+      .catch(() => {
+        if (!stale) setTeSupported(false);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [readsTe]);
 
-  // Filter infrastructure based on user permissions and capabilities
-  const infrastructure = useMemo(() => {
-    if (isLoading) return [];
-    return allInfrastructure.filter((infra) => {
-      if (!canRead(infra.permission)) return false;
-      if (infra.requiresCapability && teSupported !== true) return false;
-      return true;
-    });
-  }, [canRead, isLoading, teSupported]);
+  // A component the user may not read, or this router does not have, stays hidden. The gate opened the page for
+  // one the user may read, so none is left only for a reader of traffic engineering alone on a router without it.
+  const infrastructure = readableTabs(INFRASTRUCTURE_FEATURES, canRead).filter(
+    (infra) => infra !== "traffic-engineering" || teSupported === true,
+  );
+  // A click picks a component until the link changes.
+  const [pick, setPick] = useSectionPick<InfraType>(link);
+  // Until the router has answered, a page that would open on traffic engineering waits instead of opening elsewhere first.
+  const teUnanswered = readsTe && teSupported === null;
+  const waiting = teUnanswered && (infrastructure.length === 0 || (asked === "traffic-engineering" && pick?.link !== link));
+  const selectedInfra = shownSection(infrastructure, asked, link, pick);
 
-  const [selectedInfra, setSelectedInfra] = useState<InfraType | null>(null);
-
-  // Auto-select first available infrastructure component or use the requested section
-  useEffect(() => {
-    if (infrastructure.length === 0) return;
-
-    const section = searchParams.get("section") as InfraType | null;
-
-    if (section && infrastructure.some((infra) => infra.id === section)) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize selection from URL/data on load
-      setSelectedInfra(section);
-      return;
-    }
-
-    if (!selectedInfra) {
-      setSelectedInfra(infrastructure[0].id);
-    }
-  }, [infrastructure, selectedInfra, searchParams]);
+  // Nothing to show until the router has said whether it has traffic engineering: the gate's spinner goes on.
+  if (waiting) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Infrastructure Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <Settings className="h-6 w-6 text-primary" />
@@ -99,26 +105,22 @@ function InfrastructurePageInner() {
           <Separator />
 
           {/* Infrastructure List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
-              {isLoading ? (
+              {infrastructure.length === 0 ? (
                 <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("infrastructure.loading")}</p>
-                </div>
-              ) : infrastructure.length === 0 ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("infrastructure.empty")}</p>
+                  <p className="text-sm text-muted-foreground">{t("infrastructure.unsupported")}</p>
                 </div>
               ) : (
                 infrastructure.map((infra) => {
-                const Icon = infra.icon;
+                const Icon = ICONS[infra];
                 return (
                   <button
-                    key={infra.id}
-                    onClick={() => setSelectedInfra(infra.id)}
+                    key={infra}
+                    onClick={() => setPick({ link, id: infra })}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
-                      selectedInfra === infra.id
+                      selectedInfra === infra
                         ? "bg-accent text-accent-foreground shadow-sm"
                         : "hover:bg-accent/50"
                     )}
@@ -126,27 +128,27 @@ function InfrastructurePageInner() {
                     <div className="flex items-start gap-3">
                       <div className={cn(
                         "mt-0.5 rounded-md p-1.5",
-                        selectedInfra === infra.id ? "bg-primary/10" : "bg-muted"
+                        selectedInfra === infra ? "bg-primary/10" : "bg-muted"
                       )}>
                         <Icon className={cn(
                           "h-4 w-4",
-                          selectedInfra === infra.id ? "text-primary" : "text-muted-foreground"
+                          selectedInfra === infra ? "text-primary" : "text-muted-foreground"
                         )} />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2 mb-1">
                           <span className={cn(
                             "font-medium text-sm",
-                            selectedInfra === infra.id ? "text-foreground" : "text-foreground"
+                            selectedInfra === infra ? "text-foreground" : "text-foreground"
                           )}>
-                            {t(`infrastructure.items.${infra.id}.name`)}
+                            {t(`infrastructure.items.${infra}.name`)}
                           </span>
-                          {selectedInfra === infra.id && (
+                          {selectedInfra === infra && (
                             <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
                           )}
                         </div>
                         <span className="text-xs text-muted-foreground">
-                          {t(`infrastructure.items.${infra.id}.description`)}
+                          {t(`infrastructure.items.${infra}.description`)}
                         </span>
                       </div>
                     </div>
@@ -156,10 +158,10 @@ function InfrastructurePageInner() {
               )}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1">
+        <SplitPageContent>
           {selectedInfra === "bfd" ? (
             <BfdContent />
           ) : selectedInfra === "mpls" ? (
@@ -170,16 +172,25 @@ function InfrastructurePageInner() {
             <RpkiContent />
           ) : selectedInfra === "traffic-engineering" ? (
             <TrafficEngineeringContent />
-          ) : selectedInfra === null ? (
-            <div className="flex items-center justify-center h-full">
-              <p className="text-sm text-muted-foreground">{t("infrastructure.loading")}</p>
-            </div>
-          ) : (
+          ) : selectedInfra === "segment-routing" ? (
             <InProgress />
+          ) : (
+            <div className="flex items-center justify-center h-full">
+              <p className="text-sm text-muted-foreground">{t("infrastructure.unsupported")}</p>
+            </div>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
     </AppLayout>
+  );
+}
+
+function InfrastructurePageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={PAGE_FEATURES[FeatureGroup.ROUTING_INFRASTRUCTURE]} page={navTitle("Routing Infrastructure")}>
+      {({ canRead }) => <InfrastructureScreen canRead={canRead} />}
+    </ReadGate>
   );
 }
 

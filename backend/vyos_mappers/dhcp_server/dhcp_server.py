@@ -4,10 +4,18 @@ Commands both lab template trees have live on this class. A command only one
 version has lives on that version's subclass in ``dhcp_server_versions``.
 """
 from abc import abstractmethod
-from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
-from ..base import BaseFeatureMapper
+from typing import Any, Dict, List, Sequence, Tuple
+from gql_show import KEY_VARIABLE, EnumValue, op_field
+from ..base import VersionedNodeMapper
 from .config_parse import parse_config as parse_dhcp_server_config
-from .dhcp_server_catalog import catalog_payload, delete_path, set_path
+from .dhcp_server_catalog import LEAF_RANGES, catalog_payload, delete_path, option_ranges, set_path
+
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # Seconds.
+    "lease": {"min": 0, "max": 4294967295},
+    "client_prefix_length": LEAF_RANGES["client-prefix-length"],
+}
 
 # Container-level behavior leaves of the Kea dynamic-dns-update node.
 DDNS_SCALAR_FIELDS: Tuple[str, ...] = (
@@ -24,7 +32,23 @@ DDNS_SCALAR_FIELDS: Tuple[str, ...] = (
 )
 
 
-class DHCPServerMapper(BaseFeatureMapper):
+# The dynamic DNS domain lists. ``tsig-key`` beside them has none of their children.
+DDNS_DOMAIN_KINDS: Tuple[str, ...] = ("forward-domain", "reverse-domain")
+
+# Path methods under each of them.
+_DDNS_DOMAIN_METHODS: Tuple[str, ...] = (
+    "get_ddns_domain",
+    "get_ddns_domain_path",
+    "get_ddns_domain_key_name",
+    "get_ddns_domain_key_name_path",
+    "get_ddns_domain_dns_server_path",
+    "get_ddns_domain_dns_server_address",
+    "get_ddns_domain_dns_server_port",
+    "get_ddns_domain_dns_server_port_path",
+)
+
+
+class DHCPServerMapper(VersionedNodeMapper):
     """Shared mapper for ``service dhcp-server``."""
 
     # Set by each version subclass from its lab template tree.
@@ -32,6 +56,8 @@ class DHCPServerMapper(BaseFeatureMapper):
     OPTION_PREFIX: Tuple[str, ...]
     # Static-mapping hardware address leaf name.
     MAC_LEAF: str
+    # Lab regex of the static-mapping tag (a full match).
+    MAPPING_PATTERN: str
     # Key into the dhcp_server_catalog path tables.
     CATALOG_KEY: str
     # Whether the operational lease clear also clears non-active leases.
@@ -40,43 +66,47 @@ class DHCPServerMapper(BaseFeatureMapper):
     LEASE_CLEAR_MUTATION: str
 
     # Leaves only one version has, keyed by CLI path below service dhcp-server,
-    # mapped to the path method the version subclass defines for that leaf.
-    _VERSIONED_NODES: Dict[str, str] = {
-        "host-decl-name": "get_host_decl_name",
-        "listen-interface": "get_listen_interface",
-        "subnet-id": "get_subnet_subnet_id",
-        "subnet disable": "get_subnet_disable",
-        "subnet enable-failover": "get_subnet_enable_failover",
-        "static-mapping duid": "get_static_mapping_duid",
-        "static-mapping description": "get_static_mapping_description",
-        "high-availability certificate": "get_failover_certificate",
-        "high-availability ca-certificate": "get_failover_ca_certificate",
-        "dynamic-dns-update": "get_dynamic_dns_update",
-        "dynamic-dns-update send-updates": "get_ddns_send_updates",
-        "dynamic-dns-update tsig-key": "get_ddns_tsig_key",
-        "dynamic-dns-update forward-domain": "get_ddns_domain",
-        "dynamic-dns-update reverse-domain": "get_ddns_domain",
-        **{f"dynamic-dns-update {field}": "get_ddns_scalar" for field in DDNS_SCALAR_FIELDS},
-        "client-class": "get_client_class",
+    # and every path method under each (on the version subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "host-decl-name": ("get_host_decl_name", "get_host_decl_name_path"),
+        "listen-interface": ("get_listen_interface", "get_listen_interface_path"),
+        "subnet-id": ("get_subnet_subnet_id",),
+        "subnet disable": ("get_subnet_disable", "get_subnet_disable_path"),
+        "subnet enable-failover": ("get_subnet_enable_failover", "get_subnet_enable_failover_path"),
+        "static-mapping duid": ("get_static_mapping_duid", "get_static_mapping_duid_path"),
+        "static-mapping description": ("get_static_mapping_description", "get_static_mapping_description_path"),
+        "high-availability certificate": ("get_failover_certificate", "get_failover_certificate_path"),
+        "high-availability ca-certificate": ("get_failover_ca_certificate", "get_failover_ca_certificate_path"),
+        "dynamic-dns-update": ("get_dynamic_dns_update",),
+        "dynamic-dns-update send-updates": ("get_ddns_send_updates", "get_ddns_send_updates_path"),
+        "dynamic-dns-update tsig-key": (
+            "get_ddns_tsig_key",
+            "get_ddns_tsig_key_algorithm",
+            "get_ddns_tsig_key_path",
+            "get_ddns_tsig_key_secret",
+        ),
+        "dynamic-dns-update forward-domain": _DDNS_DOMAIN_METHODS,
+        "dynamic-dns-update reverse-domain": _DDNS_DOMAIN_METHODS,
+        **{
+            f"dynamic-dns-update {field}": ("get_ddns_scalar", "get_ddns_scalar_path")
+            for field in DDNS_SCALAR_FIELDS
+        },
+        "client-class": (
+            "get_client_class",
+            "get_client_class_circuit_id",
+            "get_client_class_circuit_id_path",
+            "get_client_class_disable",
+            "get_client_class_disable_path",
+            "get_client_class_path",
+            "get_client_class_remote_id",
+            "get_client_class_remote_id_path",
+        ),
     }
 
     # ==================== Core ====================
 
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         return parse_dhcp_server_config(self, full_config)
@@ -89,25 +119,37 @@ class DHCPServerMapper(BaseFeatureMapper):
         1.4 filters on ``origin``; 1.5 ignores it and returns every lease, so
         the router dedupes across the aliases.
         """
-        fields = "{ success data { result } }"
-        parts = [
-            f"  {alias}: ShowServerLeasesDhcp(data: {{key: $key, family: inet, state: all, origin: {alias}}}) {fields}"
+        fields = [
+            op_field(
+                alias,
+                "ShowServerLeasesDhcp",
+                KEY_VARIABLE,
+                {"family": EnumValue("inet"), "state": EnumValue("all"), "origin": EnumValue(alias)},
+                op_error=True,
+            )
             for alias in self.LEASE_LIST_ALIASES
         ]
-        return "query ($key: String) {" + "".join(parts) + "}"
+        return "query ($key: String) { " + " ".join(fields) + " }"
+
+    # REST ``show dhcp server leases`` text on a device with no DHCP server.
+    LEASE_SHOW_UNCONFIGURED_TEXT = "DHCP server is not configured"
+    # First column header of the REST lease table.
+    LEASE_SHOW_HEADER = "IP Address"
 
     def lease_show_path(self) -> List[str]:
         """Op-mode path of ``show dhcp server leases``."""
         return ["dhcp", "server", "leases"]
 
     @abstractmethod
-    def lease_clear_request(
-        self, address: str, family: str, vrf: Optional[str]
-    ) -> Tuple[str, Dict[str, Any]]:
-        """GraphQL query and variables (without ``key``) that clear one lease."""
+    def lease_clear_request(self, address: str) -> Tuple[str, Dict[str, Any]]:
+        """GraphQL query and variables (without ``key``) that clear one IPv4 lease."""
 
     def failover_modes(self) -> List[str]:
         return ["active-active", "active-passive"]
+
+    def failover_address_families(self) -> List[str]:
+        """What the high-availability ``remote`` and ``source-address`` leaves take."""
+        return ["ipv4"]
 
     def failover_statuses(self) -> List[str]:
         return ["primary", "secondary"]
@@ -123,6 +165,10 @@ class DHCPServerMapper(BaseFeatureMapper):
 
     def catalog(self) -> Dict[str, Any]:
         return catalog_payload(self.CATALOG_KEY)
+
+    def option_ranges(self) -> Dict[str, Dict[str, int]]:
+        """Catalog bounds by leaf, for a screen that has no catalog (the VRF one)."""
+        return option_ranges(self.CATALOG_KEY)
 
     def catalog_set(
         self,

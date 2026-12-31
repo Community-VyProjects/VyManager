@@ -5,23 +5,19 @@ Provides all PPPoE interface batch operations.
 PPPoE dials up to an upstream access concentrator over a source Ethernet
 interface and obtains an IPv4 and/or IPv6 address.
 
-Version-aware where the underlying command tree differs (1.5 adds
-`address dhcpv6`, `dhcpv6-options no-request-dns/no-request-domain-name`,
-and `ipv6 address interface-identifier`).
+The 1.5-only leaves (`address dhcpv6`, `dhcpv6-options no-request-dns` /
+`no-request-domain-name`, `ipv6 address interface-identifier`) are gated on the
+mapper's `versioned_nodes()`.
 """
 
-from typing import List, Dict, Any
+from typing import List, Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
+from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
 
 
 class PppoeInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for PPPoE interface operations."""
-
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
 
     def __init__(self, version: str):
         super().__init__(version)
@@ -43,21 +39,24 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
     def operation_count(self) -> int:
         return len(self._operations)
 
-    def _mapper(self):
-        return self.mappers[self.interface_mapper_key]
+    def _mapper(self) -> PppoeInterfaceMapper:
+        return cast(PppoeInterfaceMapper, self.mappers[self.interface_mapper_key])
+
+    def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
+        """Path of a 1.5-only leaf; ValueError when this device lacks it."""
+        mapper = self._mapper()
+        mapper.require_node(node)
+        return getattr(mapper, method)(*args)
 
     # ========================================================================
     # Capabilities
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_v15 = "1.5" in self.version or "latest" in self.version
+        mapper = self._mapper()
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
-            "version_info": {
-                "is_1_4": not is_v15,
-                "is_1_5": is_v15,
-            },
             "features": {
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
@@ -67,39 +66,47 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
                 "vrf": {"supported": True, "description": "VRF instance assignment"},
                 "redirect": {"supported": True, "description": "Redirect incoming packets to destination interface"},
                 "connect_on_demand": {"supported": True, "description": "Bring up session only when traffic is sent"},
-                "default_route_distance": {"supported": True, "description": "Admin distance for default route (1-255)"},
+                "default_route_distance": {"supported": True, "description": "Admin distance for default route"},
                 "no_default_route": {"supported": True, "description": "Do not install default route"},
                 "no_peer_dns": {"supported": True, "description": "Do not use peer-provided DNS servers"},
                 "holdoff": {"supported": True, "description": "Re-dial delay after peer disconnect (seconds)"},
                 "idle_timeout": {"supported": True, "description": "Disconnect after idle period (seconds)"},
                 "host_uniq": {"supported": True, "description": "PPPoE RFC2516 host-uniq tag (hex)"},
-                "mtu": {"supported": True, "description": "Maximum Transmission Unit (68-1500)"},
-                "mru": {"supported": True, "description": "Maximum Receive Unit (128-16384)"},
+                "mtu": {"supported": True, "description": "Maximum Transmission Unit"},
+                "mru": {"supported": True, "description": "Maximum Receive Unit (at most the MTU)"},
                 "local_address": {"supported": True, "description": "IPv4 address of local end of the PPPoE link"},
                 "remote_address": {"supported": True, "description": "IPv4 address of remote end of the PPPoE link"},
                 "authentication": {"supported": True, "description": "Username / password for PAP/CHAP auth"},
                 "address_dhcpv6": {
-                    "supported": is_v15,
-                    "description": "Request a stateful DHCPv6 address (VyOS 1.5+)",
+                    "supported": "address" in nodes,
+                    "description": "Request a stateful DHCPv6 address",
                 },
                 "dhcpv6_options": {"supported": True, "description": "DHCPv6 client settings (DUID, rapid-commit, temporary, ...)"},
                 "dhcpv6_no_request_dns": {
-                    "supported": is_v15,
-                    "description": "Do not request DNS servers via DHCPv6 (VyOS 1.5+)",
+                    "supported": "dhcpv6_no_request_dns" in nodes,
+                    "description": "Do not request DNS servers via DHCPv6",
                 },
                 "dhcpv6_no_request_domain_name": {
-                    "supported": is_v15,
-                    "description": "Do not request domain name via DHCPv6 (VyOS 1.5+)",
+                    "supported": "dhcpv6_no_request_domain_name" in nodes,
+                    "description": "Do not request domain name via DHCPv6",
                 },
                 "dhcpv6_pd": {"supported": True, "description": "DHCPv6 Prefix Delegation"},
                 "ip_settings": {"supported": True, "description": "IPv4 settings (adjust-mss, disable-forwarding, source-validation)"},
                 "ipv6_settings": {"supported": True, "description": "IPv6 settings (adjust-mss, disable-forwarding, address autoconf)"},
                 "ipv6_address_interface_identifier": {
-                    "supported": is_v15,
-                    "description": "Manual SLAAC interface identifier (VyOS 1.5+)",
+                    "supported": "ipv6_address_interface_identifier" in nodes,
+                    "description": "Manual SLAAC interface identifier",
                 },
                 "mirror": {"supported": True, "description": "Mirror ingress/egress traffic"},
             },
+            "values": {
+                "address": mapper.address_values(),
+                "source_validation": mapper.source_validation_values(),
+                "adjust_mss_keywords": mapper.adjust_mss_keywords(),
+            },
+            "ranges": mapper.ranges(),
+            "defaults": mapper.default_values(),
+            "limits": mapper.limits(),
         }
 
     # ========================================================================
@@ -241,20 +248,17 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
         return self.add_delete(self._mapper().get_authentication_path(interface))
 
     # ========================================================================
-    # Address (1.5+ only)
+    # Address (1.5 only; the one allowed value is `dhcpv6`)
     # ========================================================================
 
     def set_address(self, interface: str, address: str) -> "PppoeInterfaceBuilderMixin":
-        """Add address marker (1.5 only — allowed value: 'dhcpv6')."""
-        return self.add_set(self._mapper().get_address(interface, address))
+        return self.add_set(self._versioned_path("address", "get_address", interface, address))
 
     def delete_address(self, interface: str, address: str) -> "PppoeInterfaceBuilderMixin":
-        """Remove a specific address marker (1.5 only)."""
-        return self.add_delete(self._mapper().get_address(interface, address))
+        return self.add_delete(self._versioned_path("address", "get_address", interface, address))
 
     def delete_addresses(self, interface: str) -> "PppoeInterfaceBuilderMixin":
-        """Remove all address markers (1.5 only)."""
-        return self.add_delete(self._mapper().get_address_path(interface))
+        return self.add_delete(self._versioned_path("address", "get_address_path", interface))
 
     # ========================================================================
     # DHCPv6 options
@@ -276,20 +280,20 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
         return self.add_delete(self._mapper().get_dhcpv6_no_release(interface))
 
     def set_dhcpv6_no_request_dns(self, interface: str) -> "PppoeInterfaceBuilderMixin":
-        """1.5+ only."""
-        return self.add_set(self._mapper().get_dhcpv6_no_request_dns(interface))
+        return self.add_set(self._versioned_path("dhcpv6_no_request_dns", "get_dhcpv6_no_request_dns", interface))
 
     def delete_dhcpv6_no_request_dns(self, interface: str) -> "PppoeInterfaceBuilderMixin":
-        """1.5+ only."""
-        return self.add_delete(self._mapper().get_dhcpv6_no_request_dns(interface))
+        return self.add_delete(self._versioned_path("dhcpv6_no_request_dns", "get_dhcpv6_no_request_dns", interface))
 
     def set_dhcpv6_no_request_domain_name(self, interface: str) -> "PppoeInterfaceBuilderMixin":
-        """1.5+ only."""
-        return self.add_set(self._mapper().get_dhcpv6_no_request_domain_name(interface))
+        return self.add_set(self._versioned_path(
+            "dhcpv6_no_request_domain_name", "get_dhcpv6_no_request_domain_name", interface,
+        ))
 
     def delete_dhcpv6_no_request_domain_name(self, interface: str) -> "PppoeInterfaceBuilderMixin":
-        """1.5+ only."""
-        return self.add_delete(self._mapper().get_dhcpv6_no_request_domain_name(interface))
+        return self.add_delete(self._versioned_path(
+            "dhcpv6_no_request_domain_name", "get_dhcpv6_no_request_domain_name", interface,
+        ))
 
     def set_dhcpv6_parameters_only(self, interface: str) -> "PppoeInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_dhcpv6_parameters_only(interface))
@@ -351,9 +355,6 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
     def set_ip_adjust_mss(self, interface: str, mss: str) -> "PppoeInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_ip_adjust_mss(interface, mss))
 
-    def set_ip_adjust_mss_clamp_to_pmtu(self, interface: str) -> "PppoeInterfaceBuilderMixin":
-        return self.add_set(self._mapper().get_ip_adjust_mss_clamp_mss_to_pmtu(interface))
-
     def delete_ip_adjust_mss(self, interface: str) -> "PppoeInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_ip_adjust_mss_path(interface))
 
@@ -379,9 +380,6 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
     def set_ipv6_adjust_mss(self, interface: str, mss: str) -> "PppoeInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_ipv6_adjust_mss(interface, mss))
 
-    def set_ipv6_adjust_mss_clamp_to_pmtu(self, interface: str) -> "PppoeInterfaceBuilderMixin":
-        return self.add_set(self._mapper().get_ipv6_adjust_mss_clamp_mss_to_pmtu(interface))
-
     def delete_ipv6_adjust_mss(self, interface: str) -> "PppoeInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_ipv6_adjust_mss_path(interface))
 
@@ -398,12 +396,18 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
         return self.add_delete(self._mapper().get_ipv6_address_autoconf(interface))
 
     def set_ipv6_address_interface_identifier(self, interface: str, identifier: str) -> "PppoeInterfaceBuilderMixin":
-        """1.5+ only."""
-        return self.add_set(self._mapper().get_ipv6_address_interface_identifier(interface, identifier))
+        return self.add_set(self._versioned_path(
+            "ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier", interface, identifier,
+        ))
 
     def delete_ipv6_address_interface_identifier(self, interface: str) -> "PppoeInterfaceBuilderMixin":
-        """1.5+ only."""
-        return self.add_delete(self._mapper().get_ipv6_address_interface_identifier_path(interface))
+        return self.add_delete(self._versioned_path(
+            "ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier_path", interface,
+        ))
+
+    def delete_ipv6_address(self, interface: str) -> "PppoeInterfaceBuilderMixin":
+        """Delete the whole ``ipv6 address`` node; deleting its last leaf leaves it bare."""
+        return self.add_delete(self._mapper().get_ipv6_address_path(interface))
 
     def delete_ipv6_settings(self, interface: str) -> "PppoeInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_ipv6_path(interface))
@@ -411,6 +415,10 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
     # Mirror
     # ========================================================================
+
+    def delete_mirror(self, interface: str) -> "PppoeInterfaceBuilderMixin":
+        """Delete the whole ``mirror`` node; deleting both leaves would leave a bare ``mirror {}``."""
+        return self.add_delete(self._mapper().get_mirror_path(interface))
 
     def set_mirror_ingress(self, interface: str, destination: str) -> "PppoeInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_mirror_ingress(interface, destination))

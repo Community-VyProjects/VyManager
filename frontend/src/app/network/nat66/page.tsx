@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { Card, CardContent } from "@/components/ui/card";
+import { PageLoadFailed, PageLoading, PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import {
   Table,
   TableBody,
@@ -25,6 +27,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { FIRST_RULE, firstFreeRuleNumber } from "@/lib/rule-list";
 import {
   nat66Service,
   type NAT66ConfigResponse,
@@ -33,7 +36,6 @@ import {
   type NAT66DestinationRule,
   type NAT66RuleMatch,
 } from "@/lib/api/nat66";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
 import {
@@ -42,77 +44,135 @@ import {
   TooltipContent,
   TooltipProvider,
 } from "@/components/ui/tooltip";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { NAT66RuleDialog } from "@/components/network/NAT66RuleDialog";
-import { NAT66DeleteDialog } from "@/components/network/NAT66DeleteDialog";
-import { usePermissions } from "@/hooks/usePermissions";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
+import type { NAT66RuleType } from "@/lib/api/nat66-save-ops";
+import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { NAT66_TYPES } from "@/lib/query-tabs";
+import { useSectionFilter } from "@/hooks/useSectionFilter";
 
-type RuleType = "source" | "destination";
+/** The rule the dialog edits (null for a new one), and the list it belongs to: a link can switch the list under it. */
+interface RuleSubject {
+  type: NAT66RuleType;
+  rule: NAT66SourceRule | NAT66DestinationRule | null;
+}
 
-export default function NAT66Page() {
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
+/** The rule a page confirm deletes. */
+interface ConfirmSubject {
+  type: NAT66RuleType;
+  number: string;
+}
+
+function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGroups: boolean }) {
   const t = useTranslations("nat66");
   const tc = useTranslations("common");
-  const [selectedType, setSelectedType] = useState<RuleType>("source");
+  const [selectedType, setSelectedType] = useLinkedSection(NAT66_TYPES, { param: "type" });
   const [config, setConfig] = useState<NAT66ConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NAT66Capabilities | null>(null);
   const [groupsConfig, setGroupsConfig] = useState<GroupsConfigResponse | null>(null);
-  const [groupsFailed, setGroupsFailed] = useState(false);
+  const [groupsError, setGroupsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useSectionFilter(selectedType);
 
-  // Dialog states
+  // Rule dialog: the subject stays after close, the key remounts the dialog on every open.
   const [ruleDialogOpen, setRuleDialogOpen] = useState(false);
-  const [editingRule, setEditingRule] = useState<NAT66SourceRule | NAT66DestinationRule | null>(null);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [deletingRule, setDeletingRule] = useState<NAT66SourceRule | NAT66DestinationRule | null>(null);
+  const [ruleSubject, setRuleSubject] = useState<RuleSubject>({ type: "source", rule: null });
+  const [dialogKey, setDialogKey] = useState(0);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const pickListText = usePickListText();
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const fetchConfig = useCallback(async (refresh = false) => {
+  const [loads] = useState(() => new Loads());
+  const fetchConfig = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
-      setLoading(true);
-      setError(null);
       // Capabilities come with every (re)load so a failed first read is retried too.
       const [data, caps] = await Promise.all([
         nat66Service.getConfig(refresh),
         nat66Service.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(data);
       setCapabilities(caps);
+      setError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      if (!overtaken()) setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-    try {
-      setGroupsConfig(await firewallGroupsService.getConfig());
-      setGroupsFailed(false);
-    } catch {
-      setGroupsFailed(true);
-    }
-  }, [t]);
+    // Without firewall-group read access the group pickers list no names (stored values still show).
+    if (!canReadGroups) return;
+    const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
+    if (overtaken()) return;
+    // A failed re-read keeps the groups on screen.
+    if (lists.firewallGroups) setGroupsConfig(lists.firewallGroups);
+    setGroupsError(errors.join("\n") || null);
+  }, [t, canReadGroups, pickListText, loads]);
+
+  /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
+  const reload = () => {
+    setLoading(true);
+    return fetchConfig(true);
+  };
 
   useEffect(() => {
-    fetchConfig();
+    void fetchConfig(false);
   }, [fetchConfig]);
 
   const sourceRules = config?.source_rules ?? [];
   const destinationRules = config?.destination_rules ?? [];
-  const hasWriteAccess = canWrite(FeatureGroup.NAT66);
   const groupsSupported = capabilities?.features?.groups?.supported ?? false;
+  const rulesOf = (type: NAT66RuleType): (NAT66SourceRule | NAT66DestinationRule)[] =>
+    type === "source" ? sourceRules : destinationRules;
 
-  const currentRules: (NAT66SourceRule | NAT66DestinationRule)[] =
-    selectedType === "source" ? sourceRules : destinationRules;
+  const currentRules = rulesOf(selectedType);
 
-  const getNextRuleNumber = () =>
-    Math.max(...currentRules.map((r) => r.rule_number), 99) + 1;
+  const ruleRange = capabilities?.ranges.rule_number;
+  const nextNumber = (type: NAT66RuleType) => (ruleRange ? firstFreeRuleNumber(rulesOf(type), ruleRange) : null);
+  const numbersTaken = nextNumber(selectedType) === null;
 
-  // Clear search on tab switch
-  useEffect(() => {
-    setSearchQuery("");
-  }, [selectedType]);
+  const openRuleDialog = (rule: NAT66SourceRule | NAT66DestinationRule | null) => {
+    if (!hasWrite) return;
+    setRuleSubject({ type: selectedType, rule });
+    setDialogKey((key) => key + 1);
+    setRuleDialogOpen(true);
+  };
+
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  /** The delete the confirm runs, built each render from the rules on screen. */
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    const rule = rulesOf(subject.type).find((r) => r.rule_number === subject.number);
+    const { number } = subject;
+    return {
+      title: t("deleteDialog.title", { type: subject.type, number }),
+      description: rule?.description
+        ? t("deleteDialog.messageWithDescription", { number, description: rule.description })
+        : t("deleteDialog.message", { number }),
+      confirmLabel: tc("delete"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      // Delete and renumber the rest from 100 in one commit.
+      run: () => nat66Service.deleteAndCompactRules(subject.type, subject.number),
+      onSuccess: () => void reload(),
+    };
+  };
+
+  // The page stays mounted across a reload: one that drops the subject closes the confirm.
+  const subjectPresent =
+    confirmSubject !== null && rulesOf(confirmSubject.type).some((r) => r.rule_number === confirmSubject.number);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // Filter rules
   const filteredRules = currentRules.filter((rule) => {
@@ -122,7 +182,7 @@ export default function NAT66Page() {
     if (selectedType === "source") {
       const r = rule as NAT66SourceRule;
       return (
-        r.rule_number.toString().includes(query) ||
+        r.rule_number.includes(query) ||
         r.description?.toLowerCase().includes(query) ||
         r.protocol?.toLowerCase().includes(query) ||
         r.outbound_interface?.toLowerCase().includes(query) ||
@@ -133,7 +193,7 @@ export default function NAT66Page() {
     } else {
       const r = rule as NAT66DestinationRule;
       return (
-        r.rule_number.toString().includes(query) ||
+        r.rule_number.includes(query) ||
         r.description?.toLowerCase().includes(query) ||
         r.protocol?.toLowerCase().includes(query) ||
         r.inbound_interface?.toLowerCase().includes(query) ||
@@ -169,7 +229,7 @@ export default function NAT66Page() {
       <Tooltip>
         <TooltipTrigger asChild>
           <Badge variant="outline" className="text-xs h-5 cursor-help">
-            {label}: {groupName}
+            {tc("inlineLabel", { label })} {groupName}
           </Badge>
         </TooltipTrigger>
         <TooltipContent side="top" className="max-w-xs">
@@ -182,8 +242,8 @@ export default function NAT66Page() {
                 ))}
               </ul>
             ) : (
-              <p className="text-muted-foreground">
-                {groupsFailed ? t("ruleDialog.groupsLoadFailed") : t("page.noMembers")}
+              <p className="text-muted-foreground whitespace-pre-wrap">
+                {groupsError ?? t("page.noMembers")}
               </p>
             )}
           </div>
@@ -229,35 +289,24 @@ export default function NAT66Page() {
           </code>
         )}
         {portGroup && (
-          <GroupBadgeWithTooltip label={t("page.groupLabels.port")} groupName={portGroup} groupType="port" />
+          <GroupBadgeWithTooltip label={tc("shown.port")} groupName={portGroup} groupType="port" />
         )}
       </div>
     );
   };
 
-  // Permission checks
-  if (permissionsLoading) {
+  if (loading && !config) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
 
-  if (!canRead(FeatureGroup.NAT66)) {
+  if (error && !config) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.accessDenied")}</h2>
-            <p className="text-muted-foreground">
-              {t("page.accessDeniedMessage")}
-            </p>
-          </div>
-        </div>
+        <PageLoadFailed message={error} onRetry={() => void reload()} />
       </AppLayout>
     );
   }
@@ -278,21 +327,19 @@ export default function NAT66Page() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => fetchConfig(true)}
+                onClick={() => void reload()}
                 disabled={loading}
                 className="gap-2"
               >
                 <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
                 {tc("refresh")}
               </Button>
-              {hasWriteAccess && (
+              {hasWrite && (
                 <Button
                   size="sm"
                   className="gap-2"
-                  onClick={() => {
-                    setEditingRule(null);
-                    setRuleDialogOpen(true);
-                  }}
+                  disabled={loading || numbersTaken}
+                  onClick={() => openRuleDialog(null)}
                 >
                   <Plus className="h-4 w-4" />
                   {t("page.addRule")}
@@ -351,11 +398,23 @@ export default function NAT66Page() {
             </button>
           </div>
 
+          {groupsSupported && groupsError && (
+            <div className="mb-4">
+              <FormErrorLine message={groupsError} />
+            </div>
+          )}
+          {hasWrite && ruleRange && numbersTaken && (
+            <div className="mb-4">
+              <FormErrorLine message={t("page.ruleNumbersExhausted", { min: FIRST_RULE, max: ruleRange.max })} />
+            </div>
+          )}
+
           {/* Search */}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder={t("page.searchPlaceholder")}
+              aria-label={t("page.searchPlaceholder")}
               className="pl-9"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -366,22 +425,9 @@ export default function NAT66Page() {
         {/* Table */}
         <div className="flex-1 overflow-auto">
           {loading ? (
-            <LoadingSpinner message={t("page.loadingRules")} />
+            <PaneLoading />
           ) : error ? (
-            <div className="flex items-center justify-center h-full">
-              <Card className="border-destructive max-w-md">
-                <CardContent className="flex items-center gap-4 py-8">
-                  <AlertCircle className="h-8 w-8 text-destructive" />
-                  <div className="flex-1">
-                    <h3 className="font-semibold text-destructive">{t("page.errorLoading")}</h3>
-                    <p className="text-sm text-muted-foreground mt-1">{error}</p>
-                  </div>
-                  <Button onClick={() => fetchConfig(true)} variant="outline">
-                    {t("page.tryAgain")}
-                  </Button>
-                </CardContent>
-              </Card>
-            </div>
+            <PaneLoadFailed message={error} onRetry={() => void reload()} />
           ) : (
             <div className="p-6 pt-4">
               <TooltipProvider delayDuration={200}>
@@ -392,7 +438,7 @@ export default function NAT66Page() {
                       <TableHead className="w-[80px]">{t("page.ruleNumber")}</TableHead>
                       <TableHead className="w-[200px]">{tc("description")}</TableHead>
                       <TableHead>
-                        {selectedType === "source" ? t("page.sourcePrefix") : t("page.sourceAddress")}
+                        {selectedType === "source" ? t("page.sourcePrefix") : tc("sourceAddress")}
                       </TableHead>
                       <TableHead className="w-[90px]">{t("page.srcPort")}</TableHead>
                       <TableHead>
@@ -439,13 +485,13 @@ export default function NAT66Page() {
 
                         if (selectedType === "source") {
                           const r = rule as NAT66SourceRule;
-                          sourceDisplay = r.source?.prefix || t("page.any");
-                          destDisplay = r.destination?.prefix || t("page.any");
+                          sourceDisplay = r.source?.prefix || tc("shown.any");
+                          destDisplay = r.destination?.prefix || tc("shown.any");
                           ifaceDisplay = r.outbound_interface || "-";
                         } else {
                           const r = rule as NAT66DestinationRule;
-                          sourceDisplay = r.source?.address || t("page.any");
-                          destDisplay = r.destination?.address || t("page.any");
+                          sourceDisplay = r.source?.address || tc("shown.any");
+                          destDisplay = r.destination?.address || tc("shown.any");
                           ifaceDisplay = r.inbound_interface || "-";
                         }
 
@@ -499,7 +545,7 @@ export default function NAT66Page() {
                             </TableCell>
                             <TableCell>
                               <span className="text-sm font-medium uppercase">
-                                {rule.protocol || t("page.protocolAll")}
+                                {rule.protocol || tc("shown.all")}
                               </span>
                             </TableCell>
                             <TableCell>
@@ -538,16 +584,15 @@ export default function NAT66Page() {
                               </div>
                             </TableCell>
                             <TableCell>
-                              {hasWriteAccess && (
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                              {hasWrite && (
+                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                   <Button
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
-                                    onClick={() => {
-                                      setEditingRule(rule);
-                                      setRuleDialogOpen(true);
-                                    }}
+                                    aria-label={t("page.editRule", { number: rule.rule_number })}
+                                    disabled={loading}
+                                    onClick={() => openRuleDialog(rule)}
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
                                   </Button>
@@ -555,10 +600,9 @@ export default function NAT66Page() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => {
-                                      setDeletingRule(rule);
-                                      setDeleteDialogOpen(true);
-                                    }}
+                                    aria-label={t("page.deleteRule", { number: rule.rule_number })}
+                                    disabled={loading}
+                                    onClick={() => openConfirm({ type: selectedType, number: rule.rule_number })}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
@@ -578,31 +622,43 @@ export default function NAT66Page() {
         </div>
       </div>
 
-      {/* Rule Dialog */}
-      <NAT66RuleDialog
-        open={ruleDialogOpen}
-        onOpenChange={(open) => {
-          setRuleDialogOpen(open);
-          if (!open) setEditingRule(null);
-        }}
-        ruleType={selectedType}
-        editingRule={editingRule}
-        capabilities={capabilities}
-        nextRuleNumber={getNextRuleNumber()}
-        onSuccess={() => fetchConfig(true)}
-      />
+      {/* Rule Dialog: mounted for writers only, remounted on every open */}
+      {hasWrite && capabilities && (
+        <NAT66RuleDialog
+          key={dialogKey}
+          open={ruleDialogOpen}
+          onOpenChange={setRuleDialogOpen}
+          ruleType={ruleSubject.type}
+          editingRule={ruleSubject.rule}
+          capabilities={capabilities}
+          groupsConfig={groupsConfig}
+          nextRuleNumber={nextNumber(ruleSubject.type)}
+          onSuccess={() => void reload()}
+        />
+      )}
 
-      {/* Delete Dialog */}
-      <NAT66DeleteDialog
-        open={deleteDialogOpen}
-        onOpenChange={(open) => {
-          setDeleteDialogOpen(open);
-          if (!open) setDeletingRule(null);
-        }}
-        rule={deletingRule}
-        ruleType={selectedType}
-        onSuccess={() => fetchConfig(true)}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
+  );
+}
+
+function NAT66PageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.NAT66} page={navTitle("NAT66")}>
+      {({ hasWrite, canRead }) => <NAT66Screen hasWrite={hasWrite} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
+    </ReadGate>
+  );
+}
+
+export default function NAT66Page() {
+  return (
+    <Suspense>
+      <NAT66PageInner />
+    </Suspense>
   );
 }

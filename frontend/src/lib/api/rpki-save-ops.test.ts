@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  isRpkiCacheAddress,
   rpkiCacheFields,
   rpkiCacheOps,
   rpkiCacheProblem,
   rpkiDeleteOps,
+  rpkiDeleteSubjectPresent,
   rpkiTimerFields,
   rpkiTimerOps,
   rpkiTimerProblem,
@@ -172,64 +172,52 @@ describe("rpkiCacheProblem", () => {
   });
 
   it("requires an address the lab takes", () => {
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, address: " " }), null, servers, V15), { key: "addressRequired" });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, address: " " }), null, servers, V15), { problem: "addressRequired", params: {} });
     for (const address of ["a,b", "rpki_cache", "-rpki", "fe80::1%eth0", "::ffff:192.0.2.1", "192.0.2.0/24"]) {
-      assert.deepEqual(rpkiCacheProblem(fields({ ...ok, address }), null, servers, V15), { key: "addressInvalid" }, address);
+      assert.deepEqual(rpkiCacheProblem(fields({ ...ok, address }), null, servers, V15), { problem: "addressInvalid", params: {} }, address);
     }
     for (const address of ["2001:db8::1", "rpki.example.com", "192.0.2.77"]) {
-      assert.equal(isRpkiCacheAddress(address), true, address);
+      assert.equal(rpkiCacheProblem(fields({ ...ok, address }), null, servers, V15), null, address);
     }
   });
 
   it("rejects a create for a configured address", () => {
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, address: " 192.0.2.1 " }), null, servers, V15), {
-      key: "addressExists",
-      name: "192.0.2.1",
-    });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, address: " 192.0.2.1 " }), null, servers, V15), { problem: "addressExists", params: { name: "192.0.2.1" } });
+  });
+
+  it("compares IPv6 addresses however they are written", () => {
+    const v6 = [...servers, { ...PLAIN, address: "2001:db8::7", preference: 9 }];
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, address: "2001:DB8:0::0007" }), null, v6, V15), { problem: "addressExists", params: { name: "2001:db8::7" } });
+    assert.equal(rpkiCacheProblem(fields({ ...ok, address: "2001:db8::8" }), null, v6, V15), null);
   });
 
   it("requires port and preference, inside the served ranges", () => {
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, port: "" }), null, servers, V15), { key: "portRequired" });
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, preference: "" }), null, servers, V15), { key: "preferenceRequired" });
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, port: "65536" }), null, servers, V15), {
-      key: "range", field: "port", min: 1, max: 65535,
-    });
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, preference: "0" }), null, servers, V15), {
-      key: "range", field: "preference", min: 1, max: 255,
-    });
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, port: "1.5" }), null, servers, V15), {
-      key: "numberInvalid", field: "port",
-    });
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, preference: "-1" }), null, servers, null), {
-      key: "numberInvalid", field: "preference",
-    });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, port: "" }), null, servers, V15), { problem: "portRequired", params: {} });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, preference: "" }), null, servers, V15), { problem: "preferenceRequired", params: {} });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, port: "65536" }), null, servers, V15), { problem: "range", params: { min: 1, max: 65535 }, field: "port" });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, preference: "0" }), null, servers, V15), { problem: "range", params: { min: 1, max: 255 }, field: "preference" });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, port: "1.5" }), null, servers, V15), { problem: "numberInvalid", params: {}, field: "port" });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, preference: "-1" }), null, servers, null), { problem: "numberInvalid", params: {}, field: "preference" });
   });
 
   it("rejects a preference another cache already uses", () => {
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, preference: "20" }), null, servers, V15), {
-      key: "preferenceTaken",
-      name: "192.0.2.2",
-    });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, preference: "20" }), null, servers, V15), { problem: "preferenceTaken", params: { name: "192.0.2.2" } });
     // Keeping its own preference on edit is fine.
     assert.equal(rpkiCacheProblem(fields({ preference: " 10" }, PLAIN), PLAIN, servers, V15), null);
   });
 
   it("checks source-address only where the leaf exists", () => {
     const bad = fields({ ...ok, sourceAddress: "192.0.2.010" });
-    assert.deepEqual(rpkiCacheProblem(bad, null, servers, V15), { key: "sourceAddressInvalid" });
+    assert.deepEqual(rpkiCacheProblem(bad, null, servers, V15), { problem: "sourceAddressInvalid", params: {} });
     assert.equal(rpkiCacheProblem(bad, null, servers, V14), null);
   });
 
   it("needs both an SSH key and a username", () => {
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, sshEnabled: true, sshKey: "k" }), null, servers, V15), {
-      key: "sshIncomplete",
-    });
-    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, sshEnabled: true, sshUsername: "u" }), null, servers, V15), {
-      key: "sshIncomplete",
-    });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, sshEnabled: true, sshKey: "k" }), null, servers, V15), { problem: "sshIncomplete", params: {} });
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, sshEnabled: true, sshUsername: "u" }), null, servers, V15), { problem: "sshIncomplete", params: {} });
     assert.deepEqual(
       rpkiCacheProblem(fields({ ...ok, sshEnabled: true, sshKey: "k", sshUsername: "é" }), null, servers, V15),
-      { key: "usernameInvalid" },
+      { problem: "usernameInvalid", params: {} },
     );
     assert.equal(rpkiCacheProblem(fields({ ...ok, sshEnabled: true, sshKey: "k", sshUsername: "u" }), null, servers, V15), null);
   });
@@ -251,15 +239,9 @@ describe("timers", () => {
 
   it("checks each timer against its served range", () => {
     assert.equal(rpkiTimerProblem({ expire_interval: "600", polling_period: "", retry_interval: "7200" }, V15), null);
-    assert.deepEqual(rpkiTimerProblem({ expire_interval: "599", polling_period: "", retry_interval: "" }, V15), {
-      key: "range", field: "expire_interval", min: 600, max: 172800,
-    });
-    assert.deepEqual(rpkiTimerProblem({ expire_interval: "", polling_period: "", retry_interval: "x" }, V15), {
-      key: "numberInvalid", field: "retry_interval",
-    });
-    assert.deepEqual(rpkiTimerProblem({ expire_interval: "", polling_period: "99999", retry_interval: "" }, V15), {
-      key: "range", field: "polling_period", min: 1, max: 86400,
-    });
+    assert.deepEqual(rpkiTimerProblem({ expire_interval: "599", polling_period: "", retry_interval: "" }, V15), { problem: "range", params: { min: 600, max: 172800 }, field: "expire_interval" });
+    assert.deepEqual(rpkiTimerProblem({ expire_interval: "", polling_period: "", retry_interval: "x" }, V15), { problem: "numberInvalid", params: {}, field: "retry_interval" });
+    assert.deepEqual(rpkiTimerProblem({ expire_interval: "", polling_period: "99999", retry_interval: "" }, V15), { problem: "range", params: { min: 1, max: 86400 }, field: "polling_period" });
   });
 });
 
@@ -280,6 +262,14 @@ describe("service", () => {
     };
     return { service, sent };
   }
+
+  it("a number typed with leading zeros is the number without them", () => {
+    assert.deepEqual(rpkiCacheOps(PLAIN, fields({ port: "03323", preference: " 010" }, PLAIN), V15), []);
+    assert.deepEqual(rpkiCacheOps(PLAIN, fields({ port: "0323" }, PLAIN), V15), [{ op: "set_cache_port", value: "192.0.2.1,323" }]);
+    const stored = { ...config(), expire_interval: 7200 };
+    assert.deepEqual(rpkiTimerOps(stored, { ...rpkiTimerFields(stored), expire_interval: "007200" }), []);
+    assert.equal(rpkiTimerProblem({ ...rpkiTimerFields(stored), expire_interval: "00000007200" }, V15), null);
+  });
 
   it("an unchanged form sends nothing", async () => {
     const { service, sent } = stub();
@@ -331,5 +321,14 @@ describe("batchConfigure", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("rpki page deletes", () => {
+  it("keep the confirm only while the loaded config holds the subject", () => {
+    assert.equal(rpkiDeleteSubjectPresent(config(), { kind: "cache", name: PLAIN.address }), true);
+    assert.equal(rpkiDeleteSubjectPresent(config(), { kind: "cache", name: "gone" }), false);
+    assert.equal(rpkiDeleteSubjectPresent(config(), { kind: "all", name: "" }), true);
+    assert.equal(rpkiDeleteSubjectPresent(config({ configured: false, cache_servers: [] }), { kind: "all", name: "" }), false);
   });
 });

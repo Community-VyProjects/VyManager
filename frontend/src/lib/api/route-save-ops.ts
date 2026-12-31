@@ -4,14 +4,19 @@ import type {
   RouteBatchOperation,
   RouteCapabilitiesResponse,
   RoutePolicyType,
-  RouteRange,
   RouteRangeKey,
 } from "./route";
+import { withDraftValue } from "../multi-value-drafts";
+import { quoteIn } from "../validators/config-value";
+import { isRuleNumberTaken } from "../rule-list";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { isPortProtocol } from "../validators/port-protocol";
+import { isRulesetName } from "../validators/tag-name";
+import { flag, leaf, multi, rawList, rawText, text, textList, texts } from "../save-ops";
 
-/** Lab `description` bound, used when capabilities have not loaded. */
-export const DESCRIPTION_MAX_LENGTH = 255;
-/** Lab tag syntax of a policy route / route6 name. */
-export const POLICY_NAME_PATTERN = /^[a-zA-Z0-9][-_a-zA-Z0-9.]*$/;
+type Caps = RouteCapabilitiesResponse;
 
 // ============================================================================
 // Forms
@@ -112,33 +117,31 @@ export function emptyRuleForm(ruleNumber: string = ""): RouteRuleForm {
   return form;
 }
 
-const str = (value: string | null | undefined): string => value ?? "";
-const list = (value: string[] | null | undefined): string[] => [...(value ?? [])];
 
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
   const m = rule.match;
   const s = rule.set;
-  const form = emptyRuleForm(String(rule.rule_number));
-  form.description = str(rule.description);
+  const form = emptyRuleForm(rule.rule_number);
+  form.description = rawText(rule.description);
   form.disable = rule.disable === true;
   form.log = rule.log === true;
-  form.action = str(rule.action);
+  form.action = rawText(rule.action);
   for (const key of SINGLE_KEYS) {
     if (key.startsWith("set_")) continue;
-    form[key] = str((m as unknown as Record<string, string | null>)[key]);
+    form[key] = rawText((m as unknown as Record<string, string | null>)[key]);
   }
-  form.set_connection_mark = str(s.connection_mark);
-  form.set_dscp = str(s.dscp);
-  form.set_mark = str(s.mark);
-  form.set_table = str(s.table);
-  form.set_tcp_mss = str(s.tcp_mss);
-  form.set_vrf = str(s.vrf);
-  form.source_geoip_country_code = list(m.source_geoip?.country_code);
-  form.source_geoip_asn = list(m.source_geoip?.asn);
+  form.set_connection_mark = rawText(s.connection_mark);
+  form.set_dscp = rawText(s.dscp);
+  form.set_mark = rawText(s.mark);
+  form.set_table = rawText(s.table);
+  form.set_tcp_mss = rawText(s.tcp_mss);
+  form.set_vrf = rawText(s.vrf);
+  form.source_geoip_country_code = rawList(m.source_geoip?.country_code);
+  form.source_geoip_asn = rawList(m.source_geoip?.asn);
   form.source_geoip_inverse = m.source_geoip?.inverse_match === true;
-  form.destination_geoip_country_code = list(m.destination_geoip?.country_code);
-  form.destination_geoip_asn = list(m.destination_geoip?.asn);
+  form.destination_geoip_country_code = rawList(m.destination_geoip?.country_code);
+  form.destination_geoip_asn = rawList(m.destination_geoip?.asn);
   form.destination_geoip_inverse = m.destination_geoip?.inverse_match === true;
   for (const key of [
     "tcp_flags",
@@ -152,12 +155,9 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
     "state",
     "connection_mark",
   ] as const) {
-    form[key] = list(m[key]);
+    form[key] = rawList(m[key]);
   }
-  form.time_weekdays = str(m.time_weekdays)
-    .split(",")
-    .map((day) => day.trim())
-    .filter(Boolean);
+  form.time_weekdays = texts(rawText(m.time_weekdays).split(","));
   form.time_utc = m.time_utc === true;
   return form;
 }
@@ -165,35 +165,66 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
 export function policyFormFrom(policy: PolicyRoute): PolicyForm {
   return {
     name: policy.name,
-    description: str(policy.description),
+    description: rawText(policy.description),
     default_log: policy.default_log === true,
-    interfaces: list(policy.interfaces),
+    interfaces: rawList(policy.interfaces),
   };
+}
+
+/** The rule lists edited as chips: text typed into an add box but never added is merged on save. */
+export const CHIP_KEYS = [
+  "source_geoip_asn",
+  "destination_geoip_asn",
+  "packet_length",
+  "packet_length_exclude",
+  "dscp",
+  "dscp_exclude",
+  "connection_mark",
+] as const satisfies readonly ListKey[];
+export type ChipKey = (typeof CHIP_KEYS)[number];
+export type RouteRuleDrafts = Record<ChipKey, string>;
+
+export const NO_DRAFTS: RouteRuleDrafts = {
+  source_geoip_asn: "",
+  destination_geoip_asn: "",
+  packet_length: "",
+  packet_length_exclude: "",
+  dscp: "",
+  dscp_exclude: "",
+  connection_mark: "",
+};
+
+/** The form with each add-box text appended to its list, once. */
+export function withDrafts(form: RouteRuleForm, drafts: RouteRuleDrafts): RouteRuleForm {
+  const saved = { ...form };
+  for (const key of CHIP_KEYS) saved[key] = withDraftValue(form[key], drafts[key]);
+  return saved;
+}
+
+/** The policy form with the interface pattern typed but not added. */
+export function policyWithDraft(form: PolicyForm, patternDraft: string): PolicyForm {
+  return { ...form, interfaces: withDraftValue(form.interfaces, patternDraft) };
 }
 
 // ============================================================================
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function uniqueTrimmed(values: string[]): string[] {
-  return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
-}
-
 /** Weekdays in capability order; a name the list lacks keeps its place at the end. */
-function orderedWeekdays(days: string[], caps: RouteCapabilitiesResponse | null): string[] {
-  const order = caps?.values?.weekdays || [];
+function orderedWeekdays(days: string[], caps: Caps): string[] {
+  const order = caps.values.weekdays;
   const known = order.filter((day) => days.includes(day));
   return [...known, ...days.filter((day) => !order.includes(day))];
 }
 
 /** Trim every field and dedupe every list, so the check and the emit see the same value. */
-export function normalizeRuleForm(form: RouteRuleForm, caps: RouteCapabilitiesResponse | null): RouteRuleForm {
+export function normalizeRuleForm(form: RouteRuleForm, caps: Caps): RouteRuleForm {
   const out = { ...form } as RouteRuleForm;
-  out.rule_number = form.rule_number.trim();
-  out.description = form.description.trim();
-  out.action = form.action.trim();
-  for (const key of SINGLE_KEYS) out[key] = (form[key] ?? "").trim();
-  for (const key of LIST_KEYS) out[key] = uniqueTrimmed(form[key] ?? []);
+  out.rule_number = wholeText(form.rule_number);
+  out.description = text(form.description);
+  out.action = text(form.action);
+  for (const key of SINGLE_KEYS) out[key] = text(form[key]);
+  for (const key of LIST_KEYS) out[key] = textList(form[key]);
   for (const key of FLAG_KEYS) out[key] = form[key] === true;
   out.source_geoip_country_code = out.source_geoip_country_code.map((c) => c.toLowerCase());
   out.destination_geoip_country_code = out.destination_geoip_country_code.map((c) => c.toLowerCase());
@@ -206,9 +237,9 @@ export function normalizeRuleForm(form: RouteRuleForm, caps: RouteCapabilitiesRe
 export function normalizePolicyForm(form: PolicyForm): PolicyForm {
   return {
     name: form.name.trim(),
-    description: form.description.trim(),
+    description: text(form.description),
     default_log: form.default_log === true,
-    interfaces: uniqueTrimmed(form.interfaces),
+    interfaces: textList(form.interfaces),
   };
 }
 
@@ -217,28 +248,6 @@ export function normalizePolicyForm(form: PolicyForm): PolicyForm {
 // ============================================================================
 
 type Op = RouteBatchOperation;
-
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(setOp: string, deleteOp: string, before: string, after: string): Op[] {
-  if (after && after !== before) return [{ op: setOp, value: after }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** `multi:` leaf: delete only removed values, set only added values. */
-function multi(setOp: string, deleteOp: string, before: string[], after: string[]): Op[] {
-  return [
-    ...before.filter((v) => !after.includes(v)).map((value) => ({ op: deleteOp, value })),
-    ...after.filter((v) => !before.includes(v)).map((value) => ({ op: setOp, value })),
-  ];
-}
-
-/** Valueless flag. */
-function flag(setOp: string, deleteOp: string, before: boolean, after: boolean): Op[] {
-  if (after && !before) return [{ op: setOp }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
 
 /** One field of a rule, as an emit node. */
 type Node =
@@ -271,24 +280,24 @@ function nodeHasValue(node: Node, form: RouteRuleForm): boolean {
 }
 
 function emitNode(node: Node, before: RouteRuleForm, after: RouteRuleForm): Op[] {
+  const ops: Op[] = [];
   switch (node.kind) {
     case "single": {
-      const ops = leaf(`set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      leaf(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
       return node.noSet ? ops.filter((o) => o.op.startsWith("delete_")) : ops;
     }
-    case "compare": {
-      const b = before[node.key];
-      const a = after[node.key];
-      if (a && a !== b) return [{ op: `set_${node.op}`, value: `${node.cmp}|${a}` }];
-      if (!a && b) return [{ op: `delete_${node.op}`, value: node.cmp }];
-      return [];
-    }
+    case "compare":
+      leaf(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key], node.cmp, "|");
+      return ops;
     case "list":
-      return multi(`set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      multi(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      return ops;
     case "joined":
-      return leaf(`set_${node.op}`, `delete_${node.op}`, before[node.key].join(","), after[node.key].join(","));
+      leaf(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key].join(","), after[node.key].join(","));
+      return ops;
     case "flag":
-      return flag(`set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      flag(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      return ops;
     case "readonly":
     case "gated":
       return [];
@@ -308,8 +317,8 @@ function gate(on: boolean, node: Node): Node {
   return on ? node : { kind: "gated", child: node };
 }
 
-function sideTree(side: "source" | "destination", caps: RouteCapabilitiesResponse | null): Node {
-  const geoip = gate(caps?.features?.geoip_matching?.supported === true, {
+function sideTree(side: "source" | "destination", caps: Caps): Node {
+  const geoip = gate(caps.features.geoip_matching.supported === true, {
     kind: "section",
     del: `delete_match_${side}_geoip`,
     children: [
@@ -338,13 +347,11 @@ function sideTree(side: "source" | "destination", caps: RouteCapabilitiesRespons
 }
 
 const COMPARE = ["eq", "gt", "lt"] as const;
-/** Lab: "Protocol must be tcp, udp, or tcp_udp when specifying a port or port-group". */
-export const PORT_PROTOCOLS = ["tcp", "udp", "tcp_udp"];
 
 /** Every rule leaf of this family, grouped by its CLI parent node; leaves this version lacks are gated. */
-function ruleTree(policyType: RoutePolicyType, caps: RouteCapabilitiesResponse | null): Node[] {
-  const tcpMss = gate(caps?.features?.tcp_mss_matching?.supported === true, single("tcp_mss"));
-  const rateUnits = caps?.features?.limit_rate?.units || [];
+function ruleTree(policyType: RoutePolicyType, caps: Caps): Node[] {
+  const tcpMss = gate(caps.features.tcp_mss_matching.supported === true, single("tcp_mss"));
+  const rateUnits = caps.features.limit_rate.units;
   const family: Node[] =
     policyType === "route"
       ? [
@@ -370,7 +377,7 @@ function ruleTree(policyType: RoutePolicyType, caps: RouteCapabilitiesResponse |
             ),
           },
         ];
-  const vrf = gate(caps?.features?.vrf_routing?.supported === true, single("set_vrf", "vrf"));
+  const vrf = gate(caps.features.vrf_routing.supported === true, single("set_vrf", "vrf"));
   return [
     sideTree("source", caps),
     sideTree("destination", caps),
@@ -450,22 +457,21 @@ function ruleTree(policyType: RoutePolicyType, caps: RouteCapabilitiesResponse |
 
 export function policyCreateOps(form: PolicyForm): Op[] {
   const f = normalizePolicyForm(form);
-  return [
-    { op: "create_policy" },
-    ...leaf("set_policy_description", "delete_policy_description", "", f.description),
-    ...flag("set_policy_default_log", "delete_policy_default_log", false, f.default_log),
-    ...multi("set_interface_policy", "delete_interface_policy", [], f.interfaces),
-  ];
+  const ops: Op[] = [{ op: "create_policy" }];
+  leaf(ops, "set_policy_description", "delete_policy_description", "", f.description);
+  flag(ops, "set_policy_default_log", "delete_policy_default_log", false, f.default_log);
+  multi(ops, "set_interface_policy", "delete_interface_policy", [], f.interfaces);
+  return ops;
 }
 
 export function policyUpdateOps(original: PolicyRoute, updated: PolicyForm): Op[] {
   const b = normalizePolicyForm(policyFormFrom(original));
   const a = normalizePolicyForm(updated);
-  return [
-    ...leaf("set_policy_description", "delete_policy_description", b.description, a.description),
-    ...flag("set_policy_default_log", "delete_policy_default_log", b.default_log, a.default_log),
-    ...multi("set_interface_policy", "delete_interface_policy", b.interfaces, a.interfaces),
-  ];
+  const ops: Op[] = [];
+  leaf(ops, "set_policy_description", "delete_policy_description", b.description, a.description);
+  flag(ops, "set_policy_default_log", "delete_policy_default_log", b.default_log, a.default_log);
+  multi(ops, "set_interface_policy", "delete_interface_policy", b.interfaces, a.interfaces);
+  return ops;
 }
 
 export function policyDeleteOps(): Op[] {
@@ -481,29 +487,29 @@ export function ruleSaveOps(
   policyType: RoutePolicyType,
   original: PolicyRouteRule | null,
   updated: RouteRuleForm,
-  caps: RouteCapabilitiesResponse | null,
+  caps: Caps,
 ): Op[] {
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm(), caps);
   const after = normalizeRuleForm(updated, caps);
-  return [
-    ...(original ? [] : [{ op: "create_rule" }]),
-    ...leaf("set_rule_description", "delete_rule_description", before.description, after.description),
-    ...flag("set_rule_disable", "delete_rule_disable", before.disable, after.disable),
-    ...flag("set_rule_log", "delete_rule_log", before.log, after.log),
-    ...leaf("set_rule_action", "delete_rule_action", before.action, after.action),
-    ...ruleTree(policyType, caps).flatMap((node) => emitNode(node, before, after)),
-  ];
+  const ops: Op[] = original ? [] : [{ op: "create_rule" }];
+  leaf(ops, "set_rule_description", "delete_rule_description", before.description, after.description);
+  flag(ops, "set_rule_disable", "delete_rule_disable", before.disable, after.disable);
+  flag(ops, "set_rule_log", "delete_rule_log", before.log, after.log);
+  leaf(ops, "set_rule_action", "delete_rule_action", before.action, after.action);
+  ops.push(...ruleTree(policyType, caps).flatMap((node) => emitNode(node, before, after)));
+  return ops;
 }
 
 // ============================================================================
 // Save checks
 // ============================================================================
 
-export type RouteRuleProblemKey =
+type RouteRuleProblemKey =
   | "ruleNumberRequired"
   | "ruleNumberRange"
   | "ruleNumberTaken"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
+  | "valueQuote"
   | "sourceGroupConflict"
   | "destinationGroupConflict"
   | "portNeedsProtocol"
@@ -541,55 +547,28 @@ export type RouteRuleProblemKey =
   | "setTableRange"
   | "setTcpMssRange";
 
-export interface RouteRuleProblem {
-  key: RouteRuleProblemKey;
-  min?: number;
-  max?: number;
-  value?: string;
-}
-
-export type PolicyProblemKey =
+type PolicyProblemKey =
   | "nameRequired"
   | "nameInvalid"
   | "nameTaken"
-  | "descriptionTooLong";
+  | DescriptionProblemKey
+  | "interfacePatternInvalid"
+  | "valueQuote";
 
-export interface PolicyProblem {
-  key: PolicyProblemKey;
-  max?: number;
-}
-
-export function routeRange(caps: RouteCapabilitiesResponse | null, key: RouteRangeKey): RouteRange | null {
-  const range = caps?.ranges?.[key];
-  return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
-}
-
-export function descriptionMaxLength(caps: RouteCapabilitiesResponse | null): number {
-  return caps?.description_max_length || DESCRIPTION_MAX_LENGTH;
-}
-
-function inRange(value: string, range: RouteRange | null): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  if (!range) return true;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
+/** A typed number of a rule leaf: present (blank is a required part missing) and inside its served range. */
+const numberInRange = (value: string, range: NumberRange): boolean => value !== "" && inRange(value, range);
 
 /**
  * A match value: a number or `<start>-<end>`. Lab: only `mark` also takes a
  * leading `!`; dscp, packet-length and tcp mss reject it (callers check `!`
  * first with its own key).
  */
-function matchNumberInRange(value: string, range: RouteRange | null, negatable = false): boolean {
+function matchNumberInRange(value: string, range: NumberRange, negatable = false): boolean {
   const body = negatable && value.startsWith("!") ? value.slice(1) : value;
   const parts = body.split("-");
   if (parts.length > 2) return false;
-  if (!parts.every((p) => inRange(p, range))) return false;
+  if (!parts.every((p) => numberInRange(p, range))) return false;
   return parts.length === 1 || Number(parts[0]) <= Number(parts[1]);
-}
-
-function rangeProblem(key: RouteRuleProblemKey, range: RouteRange | null, value?: string): RouteRuleProblem {
-  return { key, min: range?.min, max: range?.max, value };
 }
 
 /** A rule batch the lab would reject, or null. */
@@ -597,24 +576,29 @@ export function routeRuleProblem(
   policyType: RoutePolicyType,
   original: PolicyRouteRule | null,
   updated: RouteRuleForm,
-  caps: RouteCapabilitiesResponse | null,
-  existingRuleNumbers: number[],
-): RouteRuleProblem | null {
+  caps: Caps,
+  existingRuleNumbers: string[],
+): SaveIssue<RouteRuleProblemKey> | null {
   const f = normalizeRuleForm(updated, caps);
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm(), caps);
 
   if (!original) {
-    if (!f.rule_number) return { key: "ruleNumberRequired" };
-    const ruleRange = routeRange(caps, "rule");
-    if (!inRange(f.rule_number, ruleRange)) return rangeProblem("ruleNumberRange", ruleRange);
-    if (existingRuleNumbers.includes(Number(f.rule_number))) return { key: "ruleNumberTaken" };
+    if (!f.rule_number) return saveIssue("ruleNumberRequired");
+    const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
+    if (outside) return outside;
+    if (isRuleNumberTaken(f.rule_number, existingRuleNumbers)) return saveIssue("ruleNumberTaken", { rule: f.rule_number });
   }
-  const maxLength = descriptionMaxLength(caps);
-  if (f.description.length > maxLength) return { key: "descriptionTooLong", max: maxLength };
+  const described = descriptionIssue(f.description, caps.description_max_length);
+  if (described) return described;
+  // Both labs refuse a quote in any config value.
+  for (const value of [f.action, ...SINGLE_KEYS.map((key) => f[key]), ...LIST_KEYS.flatMap((key) => f[key])]) {
+    const quote = quoteIn(value);
+    if (quote) return saveIssue("valueQuote", { value, character: quote });
+  }
 
   for (const side of ["source", "destination"] as const) {
     const picked = (["address", "domain", "network"] as const).filter((g) => f[`${side}_group_${g}`]);
-    if (picked.length > 1) return { key: side === "source" ? "sourceGroupConflict" : "destinationGroupConflict" };
+    if (picked.length > 1) return saveIssue(side === "source" ? "sourceGroupConflict" : "destinationGroupConflict");
   }
 
   // A name from the list (optionally negated with `!`) or a digits-only number in range
@@ -623,51 +607,50 @@ export function routeRuleProblem(
   if (f.protocol) {
     const negated = f.protocol.startsWith("!");
     const protocol = negated ? f.protocol.slice(1) : f.protocol;
-    const protocolRange = routeRange(caps, "protocol");
-    if (negated && /^\d+$/.test(protocol)) return { key: "protocolNumberNegated" };
-    if (!(caps?.values?.protocols || []).includes(protocol) && (negated || !inRange(protocol, protocolRange))) {
-      return rangeProblem("protocolInvalid", protocolRange);
+    const protocolRange = caps.ranges.protocol;
+    if (negated && /^\d+$/.test(protocol)) return saveIssue("protocolNumberNegated");
+    if (!caps.values.protocols.includes(protocol) && (negated || !numberInRange(protocol, protocolRange))) {
+      return saveIssue("protocolInvalid", protocolRange);
     }
   }
 
   const hasPort = f.source_port || f.destination_port || f.source_group_port || f.destination_group_port;
-  if (hasPort && !PORT_PROTOCOLS.includes(f.protocol)) return { key: "portNeedsProtocol" };
+  if (hasPort && !isPortProtocol(f.protocol)) return saveIssue("portNeedsProtocol");
 
-  const tcpMssOn = caps?.features?.tcp_mss_matching?.supported === true && f.tcp_mss !== "";
+  const tcpMssOn = caps.features.tcp_mss_matching.supported === true && f.tcp_mss !== "";
   if ((f.tcp_flags.length > 0 || f.tcp_flags_not.length > 0 || tcpMssOn) && f.protocol !== "tcp") {
-    return { key: "tcpNeedsProtocolTcp" };
+    return saveIssue("tcpNeedsProtocolTcp");
   }
   const both = f.tcp_flags.find((flagName) => f.tcp_flags_not.includes(flagName));
-  if (both) return { key: "tcpFlagConflict", value: both };
-  if (f.set_tcp_mss && !f.tcp_flags.includes("syn")) return { key: "setTcpMssNeedsSyn" };
+  if (both) return saveIssue("tcpFlagConflict", { value: both });
+  if (f.set_tcp_mss && !f.tcp_flags.includes("syn")) return saveIssue("setTcpMssNeedsSyn");
 
   if (policyType === "route") {
     if ((f.icmp_code || f.icmp_type || f.icmp_type_name) && f.protocol !== "icmp") {
-      return { key: "icmpNeedsProtocolIcmp" };
+      return saveIssue("icmpNeedsProtocolIcmp");
     }
     // Lab: "Cannot use ICMP type/code with ICMP type-name".
-    if (f.icmp_type_name && (f.icmp_type || f.icmp_code)) return { key: "icmpTypeNameConflict" };
+    if (f.icmp_type_name && (f.icmp_type || f.icmp_code)) return saveIssue("icmpTypeNameConflict");
     // Lab: "ICMP code can only be defined if ICMP type is defined".
-    if (f.icmp_code && !f.icmp_type) return { key: "icmpCodeNeedsType" };
-    const icmpCode = routeRange(caps, "icmp_code");
-    if (f.icmp_code && !inRange(f.icmp_code, icmpCode)) return rangeProblem("icmpCodeRange", icmpCode);
-    const icmpType = routeRange(caps, "icmp_type");
-    if (f.icmp_type && !inRange(f.icmp_type, icmpType)) return rangeProblem("icmpTypeRange", icmpType);
-    const ttl = routeRange(caps, "ttl");
+    if (f.icmp_code && !f.icmp_type) return saveIssue("icmpCodeNeedsType");
+    const outside =
+      rangeIssue("icmpCodeRange", f.icmp_code, caps.ranges.icmp_code) ??
+      rangeIssue("icmpTypeRange", f.icmp_type, caps.ranges.icmp_type);
+    if (outside) return outside;
     for (const cmp of COMPARE) {
-      if (f[`ttl_${cmp}`] && !inRange(f[`ttl_${cmp}`], ttl)) return rangeProblem("ttlRange", ttl);
+      const ttl = rangeIssue("ttlRange", f[`ttl_${cmp}`], caps.ranges.ttl);
+      if (ttl) return ttl;
     }
   } else {
-    if (f.icmpv6_type && f.protocol !== "icmpv6") return { key: "icmpv6NeedsProtocolIcmpv6" };
+    if (f.icmpv6_type && f.protocol !== "icmpv6") return saveIssue("icmpv6NeedsProtocolIcmpv6");
     // A name from the list or a digits-only number in range (lab: `icmpv6 type 135` commits).
-    const icmpv6Range = routeRange(caps, "icmpv6_type");
-    const icmpv6Names = caps?.values?.icmpv6_types || [];
-    if (f.icmpv6_type && !icmpv6Names.includes(f.icmpv6_type) && !inRange(f.icmpv6_type, icmpv6Range)) {
-      return rangeProblem("icmpv6TypeInvalid", icmpv6Range);
-    }
-    const hop = routeRange(caps, "ttl");
+    const icmpv6Type = caps.values.icmpv6_types.includes(f.icmpv6_type)
+      ? null
+      : rangeIssue("icmpv6TypeInvalid", f.icmpv6_type, caps.ranges.icmpv6_type);
+    if (icmpv6Type) return icmpv6Type;
     for (const cmp of COMPARE) {
-      if (f[`hop_limit_${cmp}`] && !inRange(f[`hop_limit_${cmp}`], hop)) return rangeProblem("hopLimitRange", hop);
+      const hop = rangeIssue("hopLimitRange", f[`hop_limit_${cmp}`], caps.ranges.ttl);
+      if (hop) return hop;
     }
   }
 
@@ -680,54 +663,54 @@ export function routeRuleProblem(
     ...f.dscp_exclude,
   ];
   const negated = unnegatable.find((value) => value.startsWith("!"));
-  if (negated) return { key: "negationNotAllowed", value: negated };
-  const tcpMss = routeRange(caps, "tcp_mss");
-  if (tcpMssOn && !matchNumberInRange(f.tcp_mss, tcpMss)) return rangeProblem("tcpMssRange", tcpMss);
-  const packetLength = routeRange(caps, "packet_length");
+  if (negated) return saveIssue("negationNotAllowed", { value: negated });
+  const tcpMss = caps.ranges.tcp_mss;
+  if (tcpMssOn && tcpMss && !matchNumberInRange(f.tcp_mss, tcpMss)) return saveIssue("tcpMssRange", { ...tcpMss });
+  const packetLength = caps.ranges.packet_length;
   for (const value of [...f.packet_length, ...f.packet_length_exclude]) {
-    if (!matchNumberInRange(value, packetLength)) return rangeProblem("packetLengthRange", packetLength, value);
+    if (!matchNumberInRange(value, packetLength)) return saveIssue("packetLengthRange", { ...packetLength, value });
   }
-  const dscp = routeRange(caps, "dscp");
+  const dscp = caps.ranges.dscp;
   for (const value of [...f.dscp, ...f.dscp_exclude]) {
-    if (!matchNumberInRange(value, dscp)) return rangeProblem("dscpRange", dscp, value);
+    if (!matchNumberInRange(value, dscp)) return saveIssue("dscpRange", { ...dscp, value });
   }
-  const mark = routeRange(caps, "mark");
-  if (f.mark && !matchNumberInRange(f.mark, mark, true)) return rangeProblem("markRange", mark);
+  const mark = caps.ranges.mark;
+  if (f.mark && !matchNumberInRange(f.mark, mark, true)) return saveIssue("markRange", mark);
   // Lab: a plain number only ("Value must be a number, not a range").
-  const connectionMark = routeRange(caps, "connection_mark");
+  const connectionMark = caps.ranges.connection_mark;
   for (const value of f.connection_mark) {
-    if (!inRange(value, connectionMark)) return rangeProblem("connectionMarkRange", connectionMark, value);
+    if (!numberInRange(value, connectionMark)) return saveIssue("connectionMarkRange", { ...connectionMark, value });
   }
 
-  const weekdays = caps?.values?.weekdays || [];
+  const weekdays = caps.values.weekdays;
   const badDay = f.time_weekdays.find((day) => !weekdays.includes(day));
   if (badDay && f.time_weekdays.join(",") !== before.time_weekdays.join(",")) {
-    return { key: "weekdayInvalid", value: badDay };
+    return saveIssue("weekdayInvalid", { value: badDay });
   }
 
-  const burst = routeRange(caps, "limit_burst");
-  if (f.limit_burst && !inRange(f.limit_burst, burst)) return rangeProblem("limitBurstRange", burst);
+  const burst = rangeIssue("limitBurstRange", f.limit_burst, caps.ranges.limit_burst);
+  if (burst) return burst;
   if (f.limit_rate && f.limit_rate !== before.limit_rate) {
-    const units = caps?.features?.limit_rate?.units || [];
-    if (units.length === 0) return { key: "limitRateUnsupported" };
-    const rate = routeRange(caps, "limit_rate");
+    const units = caps.features.limit_rate.units;
+    if (units.length === 0) return saveIssue("limitRateUnsupported");
+    const rate = caps.ranges.limit_rate;
     const [count, unit, ...rest] = f.limit_rate.split("/");
-    if (rest.length > 0 || !units.includes(unit ?? "") || !inRange(count, rate)) {
-      return rangeProblem("limitRateInvalid", rate);
+    if (rest.length > 0 || !units.includes(unit ?? "") || !numberInRange(count ?? "", rate)) {
+      return saveIssue("limitRateInvalid", rate);
     }
   }
 
-  if (caps?.features?.geoip_matching?.supported === true) {
-    const codes = caps.features.geoip_matching.country_codes || [];
-    const asn = routeRange(caps, "geoip_asn");
+  if (caps.features.geoip_matching.supported === true) {
+    const codes = caps.features.geoip_matching.country_codes;
+    const asn = caps.ranges.geoip_asn;
     for (const side of ["source", "destination"] as const) {
       const unknown = f[`${side}_geoip_country_code`].find((code) => !codes.includes(code));
-      if (unknown) return { key: "geoipCountryUnknown", value: unknown };
-      const badAsn = f[`${side}_geoip_asn`].find((value) => !inRange(value, asn));
-      if (badAsn) return rangeProblem("geoipAsnRange", asn, badAsn);
+      if (unknown) return saveIssue("geoipCountryUnknown", { value: unknown });
+      const badAsn = asn && f[`${side}_geoip_asn`].find((value) => !numberInRange(value, asn));
+      if (badAsn) return saveIssue("geoipAsnRange", { ...asn, value: badAsn });
       // Lab: "Only one of asn or country-code can be specified".
       if (f[`${side}_geoip_asn`].length > 0 && f[`${side}_geoip_country_code`].length > 0) {
-        return { key: "geoipAsnCountryConflict" };
+        return saveIssue("geoipAsnCountryConflict");
       }
     }
   }
@@ -739,16 +722,14 @@ export function routeRuleProblem(
     ["set_tcp_mss", "set_tcp_mss", "setTcpMssRange"],
   ];
   for (const [key, rangeKey, problem] of setChecks) {
-    const range = routeRange(caps, rangeKey);
-    if (f[key] && !inRange(f[key], range)) return rangeProblem(problem, range);
+    const outside = rangeIssue(problem, f[key], caps.ranges[rangeKey]);
+    if (outside) return outside;
   }
-  const table = routeRange(caps, "set_table");
-  if (f.set_table && f.set_table !== "main" && !inRange(f.set_table, table)) {
-    return rangeProblem("setTableRange", table);
-  }
+  const table = f.set_table === "main" ? null : rangeIssue("setTableRange", f.set_table, caps.ranges.set_table);
+  if (table) return table;
   // Lab (1.5): "Cannot set both forwarding route table and VRF".
-  if (caps?.features?.vrf_routing?.supported === true && f.set_vrf && f.set_table) {
-    return { key: "setVrfTableConflict" };
+  if (caps.features.vrf_routing.supported === true && f.set_vrf && f.set_table) {
+    return saveIssue("setVrfTableConflict");
   }
   return null;
 }
@@ -760,29 +741,27 @@ export function interfacePatternValid(pattern: string): boolean {
 }
 
 /**
- * The interfaces a policy save writes: the picked ones plus a pattern typed but
- * not yet added (so it is not lost on submit). Null when that pattern is invalid.
+ * A policy create or edit the lab would reject, or null. `existingNames` is null on edit;
+ * `storedInterfaces` are the interfaces the policy holds (not rechecked: only an added one is).
  */
-export function interfacesWithPending(interfaces: string[], pending: string): string[] | null {
-  const trimmed = pending.trim();
-  if (!trimmed) return interfaces;
-  if (!interfacePatternValid(trimmed)) return null;
-  return interfaces.includes(trimmed) ? interfaces : [...interfaces, trimmed];
-}
-
-/** A policy create or edit the lab would reject, or null. `existingNames` is null on edit. */
 export function policyProblem(
   form: PolicyForm,
   existingNames: string[] | null,
-  caps: RouteCapabilitiesResponse | null,
-): PolicyProblem | null {
+  caps: Caps,
+  storedInterfaces: string[] = [],
+): SaveIssue<PolicyProblemKey> | null {
   const f = normalizePolicyForm(form);
   if (existingNames) {
-    if (!f.name) return { key: "nameRequired" };
-    if (!POLICY_NAME_PATTERN.test(f.name)) return { key: "nameInvalid" };
-    if (existingNames.includes(f.name)) return { key: "nameTaken" };
+    if (!f.name) return saveIssue("nameRequired");
+    if (!isRulesetName(f.name)) return saveIssue("nameInvalid", { value: f.name });
+    if (existingNames.includes(f.name)) return saveIssue("nameTaken", { value: f.name });
   }
-  const maxLength = descriptionMaxLength(caps);
-  if (f.description.length > maxLength) return { key: "descriptionTooLong", max: maxLength };
+  const described = descriptionIssue(f.description, caps.description_max_length);
+  if (described) return described;
+  for (const value of f.interfaces.filter((name) => !storedInterfaces.includes(name))) {
+    if (!interfacePatternValid(value)) return saveIssue("interfacePatternInvalid", { value });
+    const quote = quoteIn(value);
+    if (quote) return saveIssue("valueQuote", { value, character: quote });
+  }
   return null;
 }

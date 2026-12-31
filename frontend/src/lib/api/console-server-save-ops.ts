@@ -1,0 +1,139 @@
+import type { BatchOperation, ConsoleDevice } from "./console-server";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { wholeOrNull, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { leaf, text, textOrNull } from "../save-ops";
+
+/** The `device` tag regex of service console-server (both labs). */
+const DEVICE_NAME = /^(ttyS\d+|usb\d+b.*p.*)$/;
+/** The `alias` validator (both labs). */
+const ALIAS = /^[-_a-zA-Z0-9.]+$/;
+const ALIAS_MAX = 128;
+
+/** The device modal's raw field values ("" = unset). */
+export interface ConsoleDeviceDraft {
+  name: string;
+  alias: string;
+  description: string;
+  speed: string;
+  dataBits: string;
+  parity: string;
+  stopBits: string;
+  sshPort: string;
+}
+
+/** A device as the save check and the emit read it: trimmed text, null for an unset leaf. */
+export interface ConsoleDeviceValues {
+  name: string;
+  alias: string | null;
+  description: string | null;
+  speed: string | null;
+  dataBits: string | null;
+  parity: string | null;
+  stopBits: string | null;
+  sshPort: string | null;
+}
+
+export function deviceDraftFrom(device: ConsoleDevice | null): ConsoleDeviceDraft {
+  return {
+    name: device?.name ?? "",
+    alias: device?.alias ?? "",
+    description: device?.description ?? "",
+    speed: device?.speed ?? "",
+    dataBits: device?.data_bits ?? "",
+    parity: device?.parity ?? "",
+    stopBits: device?.stop_bits ?? "",
+    sshPort: text(device?.ssh?.port),
+  };
+}
+
+/** The one normalizer the save check and the emit both read. A port in digits loses its leading zeros. */
+export function normalizeDeviceDraft(draft: ConsoleDeviceDraft): ConsoleDeviceValues {
+  return {
+    name: draft.name.trim(),
+    alias: textOrNull(draft.alias),
+    description: textOrNull(draft.description),
+    speed: textOrNull(draft.speed),
+    dataBits: textOrNull(draft.dataBits),
+    parity: textOrNull(draft.parity),
+    stopBits: textOrNull(draft.stopBits),
+    sshPort: wholeOrNull(draft.sshPort),
+  };
+}
+
+/** A configured device in the form the emit diffs against. */
+export function deviceValuesFrom(device: ConsoleDevice): ConsoleDeviceValues {
+  return normalizeDeviceDraft(deviceDraftFrom(device));
+}
+
+export type ConsoleDeviceProblem = SaveIssue<
+  | "nameRequired"
+  | "deviceNameInvalid"
+  | "deviceExists"
+  | "aliasInvalid"
+  | "aliasInUse"
+  | "speedRequired"
+  | "sshPortInUse"
+  | "aliasTooLong"
+  | DescriptionProblemKey
+  | "sshPortRange"
+>;
+
+/**
+ * Checks a device before its save. `others` are the configured devices other than the one edited;
+ * `creating` adds the name checks, since an edit keeps the stored name. Verify on both labs
+ * rejects a device without `speed` and two devices with one alias.
+ */
+export function deviceProblem(
+  draft: ConsoleDeviceDraft,
+  others: readonly ConsoleDevice[],
+  creating: boolean,
+  portRange: NumberRange,
+): ConsoleDeviceProblem | null {
+  const device = normalizeDeviceDraft(draft);
+  if (creating) {
+    if (!device.name) return saveIssue("nameRequired");
+    if (!DEVICE_NAME.test(device.name)) return saveIssue("deviceNameInvalid");
+    if (others.some((item) => item.name === device.name)) return saveIssue("deviceExists");
+  }
+  if (device.alias !== null) {
+    if (device.alias.length > ALIAS_MAX) return saveIssue("aliasTooLong", { max: ALIAS_MAX });
+    if (!ALIAS.test(device.alias)) return saveIssue("aliasInvalid");
+    if (others.some((item) => deviceValuesFrom(item).alias === device.alias)) {
+      return saveIssue("aliasInUse");
+    }
+  }
+  const described = device.description === null ? null : descriptionIssue(device.description);
+  if (described) return described;
+  if (device.speed === null) return saveIssue("speedRequired");
+  if (device.sshPort !== null) {
+    const sshPort = rangeIssue("sshPortRange", device.sshPort, portRange);
+    if (sshPort) return sshPort;
+    if (others.some((item) => deviceValuesFrom(item).sshPort === device.sshPort)) {
+      return saveIssue("sshPortInUse");
+    }
+  }
+  return null;
+}
+
+/**
+ * The ops that add a device (`original` null) or move a stored one to `updated`. A set replaces a
+ * single-value leaf, so a changed leaf is only set; a cleared one is deleted. Clearing the SSH port
+ * deletes the `ssh` node, which verify rejects without its port.
+ */
+export function deviceOps(original: ConsoleDeviceValues | null, updated: ConsoleDeviceValues): BatchOperation[] {
+  const device = updated.name;
+  const ops: BatchOperation[] = [];
+  if (!original) ops.push({ op: "set_device", device });
+
+  const changes: Omit<BatchOperation, "device">[] = [];
+  leaf(changes, "set_device_alias", "delete_device_alias", original?.alias, updated.alias);
+  leaf(changes, "set_device_description", "delete_device_description", original?.description, updated.description);
+  leaf(changes, "set_device_speed", "delete_device_speed", original?.speed, updated.speed);
+  leaf(changes, "set_device_data_bits", "delete_device_data_bits", original?.dataBits, updated.dataBits);
+  leaf(changes, "set_device_parity", "delete_device_parity", original?.parity, updated.parity);
+  leaf(changes, "set_device_stop_bits", "delete_device_stop_bits", original?.stopBits, updated.stopBits);
+  leaf(changes, "set_device_ssh_port", "delete_device_ssh", original?.sshPort, updated.sshPort);
+  // The router takes the device beside the value, not packed into it.
+  return [...ops, ...changes.map((change) => ({ ...change, device }))];
+}

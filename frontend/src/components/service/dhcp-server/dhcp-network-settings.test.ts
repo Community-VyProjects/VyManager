@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { DHCPSharedNetwork } from "@/lib/api/dhcp-server";
-import { networkSettingsDraft, networkSettingsOps } from "./dhcp-network-settings";
+import { networkSettingsDraft, networkSettingsOps, networkSettingsProblem } from "./dhcp-network-settings";
 
 const stored: DHCPSharedNetwork = {
   name: "LAN",
@@ -44,5 +44,17 @@ describe("networkSettingsOps", () => {
     assert.deepEqual(networkSettingsOps(stored, draft), [
       { op: "delete_shared_network_domain_name" },
     ]);
+  });
+});
+
+describe("networkSettingsProblem", () => {
+  it("names the first name server or domain the lab leaves refuse", () => {
+    const draft = networkSettingsDraft(stored);
+    assert.equal(networkSettingsProblem(draft), null);
+    assert.equal(networkSettingsProblem({ ...draft, nameServers: [""], domainName: " ", domainSearch: [] }), null);
+    const refused = (token: string, value: string) => ({ problem: "catalog.valueInvalid", params: { value }, token });
+    assert.deepEqual(networkSettingsProblem({ ...draft, nameServers: ["192.0.2.53", "dns.lan"] }), refused("name-server", "dns.lan"));
+    assert.deepEqual(networkSettingsProblem({ ...draft, domainName: "a b" }), refused("domain-name", "a b"));
+    assert.deepEqual(networkSettingsProblem({ ...draft, domainSearch: ["-x"] }), refused("domain-search", "-x"));
   });
 });

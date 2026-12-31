@@ -16,6 +16,8 @@ export interface VrfMultiSelectProps {
    * `VrfSelect` fetches the full list itself.
    */
   vrfs?: VrfInstance[];
+  /** Optional predicate applied on top of hiding the selected values. */
+  filter?: (vrf: VrfInstance) => boolean;
   /**
    * Extra non-VRF options selectable from the dropdown (e.g. `default`).
    * Already-selected values are hidden automatically.
@@ -37,6 +39,7 @@ export function VrfMultiSelect({
   values,
   onChange,
   vrfs,
+  filter,
   extraOptions,
   placeholder,
   disabled,
@@ -53,7 +56,7 @@ export function VrfMultiSelect({
           if (v && !values.includes(v)) onChange([...values, v]);
         }}
         vrfs={vrfs}
-        filter={(vrf) => !values.includes(vrf.name)}
+        filter={(vrf) => !values.includes(vrf.name) && (!filter || filter(vrf))}
         extraOptions={extraOptions?.filter((o) => !values.includes(o.value))}
         includeNone={false}
         placeholder={placeholder ?? t("vrfMultiSelect.placeholder")}
