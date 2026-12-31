@@ -22,12 +22,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { FIRST_RULE } from "@/lib/rule-list";
 import type { DestinationNATRule, NATCapabilities, SourceNATRule } from "@/lib/api/nat";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { NumberField } from "@/components/ui/number-field";
 import { natGroupLabel, natGroupNames } from "./nat-groups";
 import {
-  NAT_FIRST_RULE,
   PORT_GROUP,
   inverted,
   matchGroupTypes,
@@ -326,7 +326,7 @@ export function NATRuleDialog({
     const submitted = { ...fields, backends: backendsWithDraft(fields.backends, backendNameDraft, backendWeightDraft) };
     const target = existing ? existing.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ranges.rule_number.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
     const issue = natRuleProblem(kind, existing, submitted, { fqdnSupported }, ranges);

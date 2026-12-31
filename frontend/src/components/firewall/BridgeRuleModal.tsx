@@ -559,7 +559,7 @@ export function BridgeRuleModal({
                         <span className="sr-only">{t("ruleModal.ruleNumberFixed")}</span>
                       </>
                     ) : (
-                      t.rich("ruleModal.willBeCreatedAs", { number: String(nextRuleNumber), num: ruleNumberChunk })
+                      t.rich("ruleModal.willBeCreatedAs", { number: nextRuleNumber, num: ruleNumberChunk })
                     )}
                   </p>
                 </div>

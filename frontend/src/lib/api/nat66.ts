@@ -1,10 +1,10 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { FIRST_RULE } from "@/lib/rule-list";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildRuleCreateOps,
   buildRuleUpdateOps,
-  NAT66_FIRST_RULE,
   type NAT66RuleFields,
   type NAT66RuleType,
 } from "./nat66-save-ops";
@@ -198,7 +198,7 @@ class NAT66Service {
       { old_number: ruleNumber, new_number: null, rule_data: null },
       ...remaining.map((rule, i) => ({
         old_number: rule.rule_number,
-        new_number: String(NAT66_FIRST_RULE + i),
+        new_number: String(FIRST_RULE + i),
         rule_data: ruleData(ruleType, rule),
       })),
     ];

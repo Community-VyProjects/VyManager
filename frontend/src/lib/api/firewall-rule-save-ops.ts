@@ -8,7 +8,7 @@ import type {
   RuleNodes,
 } from "./firewall-family";
 import type { FirewallGroup, GroupType } from "./types/firewall-groups";
-import { isRuleNumberTaken } from "../rule-list";
+import { isRuleNumberTaken, nextRuleNumber } from "../rule-list";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import {
@@ -24,7 +24,7 @@ import { isFqdn } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isMacAddress } from "../validators/mac-address";
-import { idPastHighest, type NumberRange } from "../validators/number-range";
+import type { NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
 import { flag, leaf, textList } from "../save-ops";
 
@@ -461,8 +461,8 @@ export function ruleNumberProblem(
 }
 
 /** The number a new rule gets; blank when the chain is full. */
-export function nextRuleNumber(rules: readonly FirewallRule[], range: NumberRange): string {
-  return idPastHighest(rules.map((rule) => rule.rule_number), FIRST_RULE, range);
+export function nextChainRuleNumber(rules: readonly FirewallRule[], range: NumberRange): string {
+  return nextRuleNumber(rules.map((rule) => rule.rule_number), range, FIRST_RULE);
 }
 
 // ============================================================================

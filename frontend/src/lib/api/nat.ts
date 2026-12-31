@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { FIRST_RULE } from "@/lib/rule-list";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildNatReorderItems,
@@ -9,7 +10,6 @@ import {
   type ReorderNATType,
 } from "./nat-reorder";
 import {
-  NAT_FIRST_RULE,
   destinationRuleOps,
   sourceRuleOps,
   staticRuleOps,
@@ -18,7 +18,6 @@ import {
   type StaticRuleFields,
 } from "./nat-save-ops";
 import {
-  CGNAT_FIRST_RULE,
   externalPoolOps,
   internalPoolOps,
   logAllocationOps,
@@ -268,7 +267,7 @@ class NATService {
     return this.batchConfigure({ rule_number: ruleNumber, nat_type: natType, operations });
   }
 
-  /** Create (`original` null, number from `nextNATRuleNumber`) or edit a source rule in one batch. */
+  /** Create (`original` null, number from `firstFreeRuleNumber`) or edit a source rule in one batch. */
   async saveSourceRule(
     original: SourceNATRule | null,
     ruleNumber: string,
@@ -323,7 +322,7 @@ class NATService {
     const remaining = rules.filter((r) => r.rule_number !== ruleNumber);
     const reorderItems: NATReorderItem[] = [
       { old_number: ruleNumber, new_number: null, rule_data: null },
-      ...buildNatReorderItems(remaining, remaining.map((_, idx) => String(NAT_FIRST_RULE + idx))),
+      ...buildNatReorderItems(remaining, remaining.map((_, idx) => String(FIRST_RULE + idx))),
     ];
     return this.reorderRules(natType, reorderItems);
   }
@@ -340,7 +339,7 @@ class NATService {
     const remaining = (config.cgnat?.rules ?? []).filter((r) => r.rule_number !== ruleNumber);
     return this.reorderRules("cgnat", [
       { old_number: ruleNumber, new_number: null, rule_data: null },
-      ...buildNatReorderItems(remaining, remaining.map((_, idx) => String(CGNAT_FIRST_RULE + idx))),
+      ...buildNatReorderItems(remaining, remaining.map((_, idx) => String(FIRST_RULE + idx))),
     ]);
   }
 
@@ -391,7 +390,7 @@ class NATService {
     return this.cgnatBatch({ item_name: name }, poolDeleteOps(kind));
   }
 
-  /** Create (`original` null, number from `nextCGNATRuleNumber`) or re-point a CGNAT rule. */
+  /** Create (`original` null, number from `firstFreeRuleNumber`) or re-point a CGNAT rule. */
   async saveCGNATRule(
     original: CGNATRule | null,
     ruleNumber: string,

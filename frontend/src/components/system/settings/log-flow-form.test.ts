@@ -5,7 +5,7 @@ import {
   collectorProblem,
   conntrackIgnoreProblem,
   faSflowProblem,
-  nextRuleNumber,
+  nextConntrackRuleNumber,
   sflowProblem,
   validEngineId,
   validPortList,
@@ -87,14 +87,14 @@ describe("log and flow form checks", () => {
   it("next conntrack rule number stays inside the rule range", () => {
     const range = { min: 1, max: 5 };
     const rule = (ip_version: string, rule_id: string) => ({ ip_version, rule_id });
-    assert.equal(nextRuleNumber([], "ipv4", range), "1");
-    assert.equal(nextRuleNumber([rule("ipv4", "2"), rule("ipv6", "4")], "ipv4", range), "3");
+    assert.equal(nextConntrackRuleNumber([], "ipv4", range), "1");
+    assert.equal(nextConntrackRuleNumber([rule("ipv4", "2"), rule("ipv6", "4")], "ipv4", range), "3");
     // Past the max, the lowest free number; with no gap left, one past the max (the save check refuses it).
-    assert.equal(nextRuleNumber([rule("ipv4", "1"), rule("ipv4", "5")], "ipv4", range), "2");
+    assert.equal(nextConntrackRuleNumber([rule("ipv4", "1"), rule("ipv4", "5")], "ipv4", range), "2");
     const full = ["1", "2", "3", "4", "5"].map((id) => rule("ipv4", id));
-    assert.equal(nextRuleNumber(full, "ipv4", range), "6");
+    assert.equal(nextConntrackRuleNumber(full, "ipv4", range), "6");
     // A stored number below the range: the range starts.
-    assert.equal(nextRuleNumber([rule("ipv4", "0")], "ipv4", range), "1");
-    assert.equal(nextRuleNumber([rule("ipv4", "0"), rule("ipv4", "5")], "ipv4", range), "1");
+    assert.equal(nextConntrackRuleNumber([rule("ipv4", "0")], "ipv4", range), "1");
+    assert.equal(nextConntrackRuleNumber([rule("ipv4", "0"), rule("ipv4", "5")], "ipv4", range), "1");
   });
 });

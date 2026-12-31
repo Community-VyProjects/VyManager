@@ -8,7 +8,7 @@ import type {
   NATCapabilities,
 } from "./nat";
 import { isIPv4Range } from "../validators/ipv4-address";
-import { firstFreeId } from "../validators/number-range";
+import { FIRST_RULE } from "../rule-list";
 import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isTagName } from "../validators/tag-name";
@@ -16,8 +16,6 @@ import { withDraftValue } from "../multi-value-drafts";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, requiredLeaf, text, texts } from "../save-ops";
 
-/** First number a new rule gets, as the other NAT rule lists start. */
-export const CGNAT_FIRST_RULE = 100;
 
 /** The served `nat cgnat` bounds; null while they are not loaded or on a version without the node. */
 export function cgnatRanges(caps: Pick<NATCapabilities, "ranges"> | null): CGNATRanges | null {
@@ -212,11 +210,11 @@ export function poolDeleteOps(kind: CGNATPoolKind): NATBatchOperation[] {
 
 /**
  * Both pools are required on a rule, so an edit only re-points them (a set replaces). `ruleNumber`
- * is the edited rule's number, or `nextCGNATRuleNumber` on create (null when none is free).
+ * is the edited rule's number, or `firstFreeRuleNumber` on create (null when none is free).
  */
 export function ruleProblem(fields: CGNATRuleFields, ranges: CGNATRanges, ruleNumber: string | null): CGNATProblem | null {
   if (ruleNumber === null) {
-    return saveIssue("ruleNumbersExhausted", { min: CGNAT_FIRST_RULE, max: ranges.cgnat_rule_number.max });
+    return saveIssue("ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.cgnat_rule_number.max });
   }
   if (!text(fields.sourcePool)) return saveIssue("sourcePoolRequired");
   if (!text(fields.translationPool)) return saveIssue("translationPoolRequired");
@@ -228,11 +226,6 @@ export function ruleOps(original: CGNATRule | null, fields: CGNATRuleFields): NA
   requiredLeaf(ops, "set_cgnat_rule_source_pool", original?.source_pool, fields.sourcePool);
   requiredLeaf(ops, "set_cgnat_rule_translation_pool", original?.translation_pool, fields.translationPool);
   return ops;
-}
-
-/** First free rule number from 100 upward, or null when every number up to the served maximum is used. */
-export function nextCGNATRuleNumber(rules: readonly CGNATRule[], ranges: CGNATRanges): string | null {
-  return firstFreeId(rules.map((rule) => rule.rule_number), CGNAT_FIRST_RULE, ranges.cgnat_rule_number) || null;
 }
 
 /** Pools another rule already uses: the lab lets one rule use a pool. */

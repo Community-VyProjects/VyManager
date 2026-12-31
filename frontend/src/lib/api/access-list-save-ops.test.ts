@@ -335,6 +335,8 @@ describe("rule save checks", () => {
       assert.deepEqual(check(form({ rule_number: n })), { problem: "ruleNumberRange", params: { value: n, min: 1, max: 65535 } }, n);
     }
     assert.deepEqual(check(form({ rule_number: "10" })), { problem: "ruleNumberTaken", params: { rule: "10" } });
+    const padded = [{ ...V4, rule_number: "010" }];
+    assert.equal(accessListRuleProblem("ipv4", false, null, form({ rule_number: "10" }), CAPS, padded)?.problem, "ruleNumberTaken");
     assert.equal(check(form({ rule_number: "65535" })), null);
   });
 

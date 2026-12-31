@@ -30,21 +30,22 @@ describe("separators between rules", () => {
   });
 
   it("follow their rule through a renumber, or trail the last kept rule", async () => {
-    const renumbered = async (moves: [number, number | null][]) => {
+    const renumbered = async (moves: [string, string | null][], more: FirewallSeparator[] = []) => {
       const service: typeof firewallSeparatorsService = Object.create(firewallSeparatorsService);
       let sent: SeparatorBatchRequest = {};
-      service.list = async () => [bar("mid", 15), bar("last", 25), bar("other", 15, "WAN")];
+      service.list = async () => [bar("mid", 15), bar("last", 25), bar("other", 15, "WAN"), ...more];
       service.batch = async (request) => {
         sent = request;
         return [];
       };
-      await service.applyRenumber("ipv4", "LAN", moves.map(([old_number, new_number]) => ({
-        old_number: String(old_number), new_number: new_number === null ? null : String(new_number),
-      })));
+      await service.applyRenumber("ipv4", "LAN", moves.map(([old_number, new_number]) => ({ old_number, new_number })));
       return sent.upserts?.map(({ id, position }) => [id, position]);
     };
-    assert.deepEqual(await renumbered([[10, 1], [20, 2], [30, 3]]), [["mid", 2], ["last", 3]]);
-    assert.deepEqual(await renumbered([[10, 2], [20, 1], [30, null]]), [["mid", 1], ["last", 3]]);
-    assert.deepEqual(await renumbered([[10, null], [20, null], [30, null]]), [["mid", 1], ["last", 1]]);
+    assert.deepEqual(await renumbered([["10", "1"], ["20", "2"], ["30", "3"]]), [["mid", 2], ["last", 3]]);
+    assert.deepEqual(await renumbered([["10", "2"], ["20", "1"], ["30", null]]), [["mid", 1], ["last", 3]]);
+    assert.deepEqual(await renumbered([["10", null], ["20", null], ["30", null]]), [["mid", 1], ["last", 1]]);
+    // By number, not by text; and of 010 beside 10, the one listed first.
+    assert.deepEqual(await renumbered([["9", "9"], ["100", "16"]]), [["mid", 16], ["last", 16]]);
+    assert.deepEqual(await renumbered([["10", "010"], ["20", "10"], ["010", "20"]], [bar("top", 10)]), [["mid", 10], ["last", 21], ["top", 20]]);
   });
 });

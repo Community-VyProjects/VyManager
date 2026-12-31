@@ -367,7 +367,7 @@ def _renumbered(client, tree, rules, order):
     tree["policy"]["route-map"]["RM"]["rule"] = {number: {"action": "permit", **rule} for number, rule in rules.items()}
     resp = _reorder(client, order)
     assert resp.status_code == 200, resp.text
-    return [" ".join(op["path"][4:]) for op in client.batches[0] if op["op"] == "set"]
+    return [" ".join(path[4:]) for op, path in client.executed[0] if op == "set"]
 
 
 def test_reorder_keeps_apart_a_rule_010_beside_a_rule_10(client, tree):

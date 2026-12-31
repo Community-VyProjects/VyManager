@@ -27,6 +27,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { FIRST_RULE, firstFreeRuleNumber } from "@/lib/rule-list";
 import {
   nat66Service,
   type NAT66ConfigResponse,
@@ -50,7 +51,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
-import { NAT66_FIRST_RULE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib/api/nat66-save-ops";
+import type { NAT66RuleType } from "@/lib/api/nat66-save-ops";
 import { Loads } from "@/lib/overlapping-reads";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { NAT66_TYPES } from "@/lib/query-tabs";
@@ -134,7 +135,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
   const currentRules = rulesOf(selectedType);
 
   const ruleRange = capabilities?.ranges.rule_number;
-  const nextNumber = (type: NAT66RuleType) => (ruleRange ? nextNAT66RuleNumber(rulesOf(type), ruleRange) : null);
+  const nextNumber = (type: NAT66RuleType) => (ruleRange ? firstFreeRuleNumber(rulesOf(type), ruleRange) : null);
   const numbersTaken = nextNumber(selectedType) === null;
 
   const openRuleDialog = (rule: NAT66SourceRule | NAT66DestinationRule | null) => {
@@ -404,7 +405,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
           )}
           {hasWrite && ruleRange && numbersTaken && (
             <div className="mb-4">
-              <FormErrorLine message={t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: ruleRange.max })} />
+              <FormErrorLine message={t("page.ruleNumbersExhausted", { min: FIRST_RULE, max: ruleRange.max })} />
             </div>
           )}
 

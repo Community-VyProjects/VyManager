@@ -9,7 +9,6 @@ import {
   internalPoolWithDraft,
   isCGNATRange,
   logAllocationOps,
-  nextCGNATRuleNumber,
   poolDeleteOps,
   poolDeleteProblem,
   poolsUsedByOtherRules,
@@ -178,14 +177,6 @@ describe("rule problems and helpers", () => {
     assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "" }, RANGES, "100"), { problem: "translationPoolRequired", params: {} });
     assert.equal(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, "100"), null);
     assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, null), { problem: "ruleNumbersExhausted", params: { min: 100, max: 999999 } });
-  });
-
-  it("numbers a new rule from the first free number from 100, null when none is free", () => {
-    assert.equal(nextCGNATRuleNumber([], RANGES), "100");
-    assert.equal(nextCGNATRuleNumber([{ rule_number: "100" }, { rule_number: "102" }, { rule_number: "5" }], RANGES), "101");
-    assert.equal(nextCGNATRuleNumber([{ rule_number: "999998" }], RANGES), "100");
-    const all = Array.from({ length: 999999 - 99 }, (_, i) => ({ rule_number: String(100 + i) }));
-    assert.equal(nextCGNATRuleNumber(all, RANGES), null);
   });
 
   it("lists the pools other rules use, keeping the edited rule's own", () => {

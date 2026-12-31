@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionMessageKey, familyLabel, isRuleNumberTaken, nextRuleNumber, reorderMoveCount, sortedRuleNumbers } from "./rule-list";
+import { actionMessageKey, familyLabel, firstFreeRuleNumber, isRuleNumberTaken, nextRuleNumber, reorderMoveCount, sortedRuleNumbers } from "./rule-list";
 
 test("reorderMoveCount counts only the rules whose number changes", () => {
   assert.equal(reorderMoveCount(["10", "20", "30"]), 0);
@@ -37,6 +37,21 @@ test("nextRuleNumber follows the highest rule, then fills the lowest gap", () =>
 
 test("nextRuleNumber is blank when every number of the range is taken", () => {
   assert.equal(nextRuleNumber(["1", "2", "3"], { min: 1, max: 3 }), "");
+});
+
+test("nextRuleNumber takes the first number of a list that starts elsewhere", () => {
+  assert.equal(nextRuleNumber([], { min: 1, max: 99 }, 10), "10");
+  assert.equal(nextRuleNumber(["010"], { min: 1, max: 99 }, 10), "11");
+});
+
+test("firstFreeRuleNumber fills the first gap from 100; null when every number is taken", () => {
+  const range = { min: 1, max: 999999 };
+  const free = (numbers: string[]) => firstFreeRuleNumber(numbers.map((rule_number) => ({ rule_number })), range);
+  assert.equal(free([]), "100");
+  assert.equal(free(["5"]), "100");
+  assert.equal(free(["0100", "102"]), "101");
+  assert.equal(free(["999999"]), "100");
+  assert.equal(free(Array.from({ length: 999999 - 99 }, (_, i) => String(100 + i))), null);
 });
 
 test("actionMessageKey names the two served actions and nothing else", () => {

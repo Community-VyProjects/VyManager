@@ -20,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { FIRST_RULE } from "@/lib/rule-list";
 import {
   nat66Service,
   type NAT66SourceRule,
@@ -27,7 +28,6 @@ import {
   type NAT66Capabilities,
 } from "@/lib/api/nat66";
 import {
-  NAT66_FIRST_RULE,
   emptySide,
   groupKey,
   nat66RuleProblem,
@@ -138,7 +138,7 @@ export function NAT66RuleDialog({
     };
     const target = editingRule ? editingRule.rule_number : nextRuleNumber;
     if (target === null) {
-      setError(t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: capabilities.ranges.rule_number.max }));
+      setError(t("page.ruleNumbersExhausted", { min: FIRST_RULE, max: capabilities.ranges.rule_number.max }));
       return;
     }
     const problem = nat66RuleProblem(fields, editingRule ?? null);

@@ -301,6 +301,8 @@ describe("rule save checks", () => {
     }
     assert.deepEqual(check(form({ rule_number: "10" })), { problem: "ruleNumberTaken", params: { number: "10" } });
     assert.deepEqual(check(form({ rule_number: "010" })), { problem: "ruleNumberTaken", params: { number: "10" } });
+    const padded = [{ ...RULE, rule_number: "010" }];
+    assert.equal(policyListRuleProblem(null, form({ rule_number: "10" }), caps(), padded)?.problem, "ruleNumberTaken");
     assert.equal(check(form({ rule_number: "65535" })), null);
     // The check reads the number the request sends: padding past ten digits is still that number.
     assert.equal(check(form({ rule_number: "00000000020" })), null);

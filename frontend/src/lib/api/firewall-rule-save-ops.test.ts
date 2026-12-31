@@ -19,7 +19,7 @@ import {
   chainNameProblem,
   chainProblem,
   groupNames,
-  nextRuleNumber,
+  nextChainRuleNumber,
   ruleNumberProblem,
   normalizeRule,
   opStem,
@@ -235,12 +235,12 @@ describe("rule numbers and moves", () => {
   const rules = [rule("10"), rule("20"), rule("21")];
 
   it("take the next number, else the first free one", () => {
-    assert.equal(nextRuleNumber([], { min: 1, max: 99 }), "10");
-    assert.equal(nextRuleNumber(rules, { min: 1, max: 99 }), "22");
+    assert.equal(nextChainRuleNumber([], { min: 1, max: 99 }), "10");
+    assert.equal(nextChainRuleNumber(rules, { min: 1, max: 99 }), "22");
     // Rules below the first number of an empty chain: one past the highest all the same.
-    assert.equal(nextRuleNumber([rule("3"), rule("5")], { min: 1, max: 99 }), "6");
-    assert.equal(nextRuleNumber(rules, { min: 1, max: 21 }), "1");
-    assert.equal(nextRuleNumber([rule("1"), rule("2")], { min: 1, max: 2 }), "");
+    assert.equal(nextChainRuleNumber([rule("3"), rule("5")], { min: 1, max: 99 }), "6");
+    assert.equal(nextChainRuleNumber(rules, { min: 1, max: 21 }), "1");
+    assert.equal(nextChainRuleNumber([rule("1"), rule("2")], { min: 1, max: 2 }), "");
   });
 
   it("refuse a typed number that is taken or out of range", () => {
@@ -248,6 +248,7 @@ describe("rule numbers and moves", () => {
     assert.deepEqual(["15", "20", "", "0", "100", "x"].map(check), [
       null, "ruleNumberExists", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange",
     ]);
+    assert.equal(ruleNumberProblem("10", [rule("010")], { min: 1, max: 99 })?.problem, "ruleNumberExists");
   });
 
   it("delete one rule and shift those below it", () => {

@@ -900,6 +900,18 @@ describe("named entry ops", () => {
     assert.deepEqual(syslogTargetRemoveOps("user"), [{ op: "delete_syslog_user" }]);
     assert.deepEqual(conntrackRuleDeleteOps("ignore", "10"), [{ op: "delete_conntrack_ignore_rule", value: "10" }]);
     assert.deepEqual(conntrackRuleDeleteOps("timeout", "20"), [{ op: "delete_conntrack_timeout_custom_rule", value: "20" }]);
+    for (const kind of ["ignore", "timeout"] as const) assert.equal(conntrackRuleDeleteOps(kind, "010")[0].value, "010");
+  });
+
+  it("an edit of a rule stored as 010 names 010", () => {
+    const stored = { rule_id: "010", ip_version: "ipv4", description: "old" };
+    for (const kind of ["ignore", "timeout"] as const) {
+      const before = conntrackRuleValues(stored as Parameters<typeof conntrackRuleValues>[0], "ipv4", "5");
+      assert.equal(before.rule, "010");
+      const ops = conntrackRuleOps(kind, before, { ...before, description: "new" });
+      assert.ok(ops.length > 0);
+      for (const { value } of ops) assert.match(String(value), /^010(,|$)/);
+    }
   });
 });
 

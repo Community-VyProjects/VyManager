@@ -528,6 +528,7 @@ describe("rule save checks", () => {
     // The shared range check reads digits as the number they spell: 010 is rule 10.
     assert.equal(check({ rule_number: "010" }, CAPS15, ["10"])?.problem, "ruleNumberTaken");
     assert.equal(check({}, CAPS15, ["10"])?.problem, "ruleNumberTaken");
+    assert.equal(check({}, CAPS15, ["010"])?.problem, "ruleNumberTaken");
     assert.equal(check({}), null);
   });
 

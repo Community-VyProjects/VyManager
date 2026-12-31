@@ -1,12 +1,12 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { FIRST_RULE } from "@/lib/rule-list";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildPoolCreateOps,
   buildPoolUpdateOps,
   buildRuleCreateOps,
   buildRuleUpdateOps,
-  NAT64_FIRST_RULE,
   type NAT64PoolFields,
   type NAT64RuleFields,
 } from "./nat64-save-ops";
@@ -174,7 +174,7 @@ class NAT64Service {
       { old_number: ruleNumber, new_number: null, rule_data: null },
       ...remaining.map((rule, i) => ({
         old_number: rule.rule_number,
-        new_number: String(NAT64_FIRST_RULE + i),
+        new_number: String(FIRST_RULE + i),
         rule_data: ruleData(rule),
       })),
     ];

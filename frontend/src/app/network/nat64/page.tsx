@@ -30,6 +30,7 @@ import {
   Trash2,
   Power,
 } from "lucide-react";
+import { FIRST_RULE, firstFreeRuleNumber } from "@/lib/rule-list";
 import {
   nat64Service,
   type NAT64Capabilities,
@@ -39,9 +40,7 @@ import {
 } from "@/lib/api/nat64";
 import {
   NAT64_FIRST_POOL,
-  NAT64_FIRST_RULE,
   nextNAT64PoolNumber,
-  nextNAT64RuleNumber,
 } from "@/lib/api/nat64-save-ops";
 import { cn } from "@/lib/utils";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -109,7 +108,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
   // The rule on screen comes from the config each render, so a reload shows its new pools.
   const selectedRule = rules.find((r) => r.rule_number === selectedNumber) ?? null;
   const ranges = capabilities?.ranges;
-  const nextRuleNumber = ranges ? nextNAT64RuleNumber(rules, ranges.rule_number) : null;
+  const nextRuleNumber = ranges ? firstFreeRuleNumber(rules, ranges.rule_number) : null;
   const nextPoolNumber = ranges && selectedRule ? nextNAT64PoolNumber(selectedRule, ranges.pool_number) : null;
 
   const openRuleDialog = (rule: NAT64SourceRule | null) => {
@@ -236,7 +235,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
             {hasWrite && ranges && nextRuleNumber === null && (
               <div className="mt-2">
                 <FormErrorLine
-                  message={t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: ranges.rule_number.max })}
+                  message={t("page.ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.rule_number.max })}
                 />
               </div>
             )}

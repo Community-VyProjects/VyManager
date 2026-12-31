@@ -706,6 +706,9 @@ describe("routeRuleProblem", () => {
     }
     assert.deepEqual(problem(emptyRuleForm(" 10 "), CAPS15, "route", ["10"]), { problem: "ruleNumberTaken", params: { rule: "10" } });
     assert.equal(key(emptyRuleForm("11"), CAPS15, "route", ["10"]), null);
+    assert.equal(key(emptyRuleForm("10"), CAPS15, "route", ["010"]), "ruleNumberTaken");
+    // A new rule loses its padding, in the check and in what is saved.
+    assert.deepEqual(problem(emptyRuleForm("010"), CAPS15, "route", ["10"]), { problem: "ruleNumberTaken", params: { rule: "10" } });
     assert.equal(routeRuleProblem("route", bareRule("10"), emptyRuleForm("10"), CAPS15, ["10"]), null);
   });
 

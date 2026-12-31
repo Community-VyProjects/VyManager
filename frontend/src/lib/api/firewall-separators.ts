@@ -8,6 +8,7 @@
  */
 
 import { positionPastRules } from "../firewall-separator-order";
+import { compareRuleNumbers } from "../rule-list";
 import { apiClient } from "./client";
 
 // ==================== Type Definitions ====================
@@ -107,9 +108,9 @@ class FirewallSeparatorsService {
     const affected = all.filter((s) => s.family === family && s.chain === chain);
     if (!affected.length) return all;
 
-    const kept = mapping
-      .flatMap((m) => (m.new_number === null ? [] : [{ from: Number(m.old_number), to: Number(m.new_number) }]))
-      .sort((a, b) => a.from - b.from);
+    const kept = [...mapping]
+      .sort((a, b) => compareRuleNumbers(a.old_number, b.old_number))
+      .flatMap((m) => (m.new_number === null ? [] : [{ from: Number(m.old_number), to: Number(m.new_number) }]));
     const trailingPosition = positionPastRules(kept.map((m) => m.to));
 
     const newPositionFor = (position: number): number =>

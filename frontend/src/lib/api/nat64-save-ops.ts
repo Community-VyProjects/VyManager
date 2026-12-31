@@ -12,8 +12,6 @@ import type {
 import { changedValue, flag, leaf, requiredLeaf, text } from "../save-ops";
 import type { SaveIssue } from "../save-issue";
 
-/** First number a new rule gets (rules compact to 100, 101, ... on delete). */
-export const NAT64_FIRST_RULE = 100;
 /** First number a new pool gets. */
 export const NAT64_FIRST_POOL = 1;
 
@@ -80,11 +78,6 @@ export function nat64PoolProblem(
   if (port !== null && !isPortOrRange(port)) return "portInvalid";
   const description = changedValue(current?.description, fields.description);
   return description === null ? null : descriptionIssue(description);
-}
-
-/** First free rule number from 100 upward; null when every number up to the served maximum is used. */
-export function nextNAT64RuleNumber(rules: readonly NAT64SourceRule[], range: NumberRange): string | null {
-  return firstFreeId(rules.map((rule) => rule.rule_number), NAT64_FIRST_RULE, range) || null;
 }
 
 /** First free pool number of a rule from 1 upward; null when every number is used. */

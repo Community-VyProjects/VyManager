@@ -8,7 +8,6 @@ import {
   nat64PoolProblem,
   nat64RuleProblem,
   nextNAT64PoolNumber,
-  nextNAT64RuleNumber,
   type NAT64PoolFields,
   type NAT64RuleFields,
 } from "./nat64-save-ops";
@@ -281,17 +280,12 @@ describe("next free numbers", () => {
       typeof nextNAT64PoolNumber
     >[0];
 
-  it("fills the first gap from 100 for rules and from 1 for pools", () => {
-    assert.equal(nextNAT64RuleNumber([], RANGES.rule_number), "100");
-    assert.equal(nextNAT64RuleNumber([rule(100), rule(102), rule(5)], RANGES.rule_number), "101");
+  it("fills the first gap from 1 for pools", () => {
     assert.equal(nextNAT64PoolNumber(rule(100), RANGES.pool_number), "1");
     assert.equal(nextNAT64PoolNumber(rule(100, [1, 2, 4]), RANGES.pool_number), "3");
   });
 
   it("never offers a number above the lab maximum 999999", () => {
-    assert.equal(nextNAT64RuleNumber([rule(999999)], RANGES.rule_number), "100");
-    const rules = Array.from({ length: 999999 - 99 }, (_, i) => rule(100 + i));
-    assert.equal(nextNAT64RuleNumber(rules, RANGES.rule_number), null);
     const pools = Array.from({ length: 999999 }, (_, i) => i + 1);
     assert.equal(nextNAT64PoolNumber(rule(100, pools), RANGES.pool_number), null);
   });

@@ -229,6 +229,19 @@ def test_a_nat64_pool_keeps_its_stored_number(monkeypatch):
     assert ("set", feature.rules + ["20", "translation", "pool", "02", "address", "192.0.2.1"]) in executed.pop()
 
 
+def test_the_rules_without_a_reorder_run_by_number_too():
+    from vyos_mappers.dns_forwarding.config_parse import parse_naptr_records
+    from vyos_mappers.load_balancing.config_parse import _parse_rules, _parse_wan_rules
+    from vyos_mappers.webproxy.config_parse import _parse_squidguard_rules
+
+    node = {"rule": {number: {} for number in ("100", "20", "10", "010", "9")}}
+    in_order = ["9", "010", "10", "20", "100"]
+    assert [rule["rule"] for rule in parse_naptr_records({"example.org": node})[0]["rules"]] == in_order
+    assert [rule["rule_id"] for rule in _parse_rules(node, is_service=True)] == in_order
+    assert [rule["rule_id"] for rule in _parse_wan_rules(node)] == in_order
+    assert [rule["number"] for rule in _parse_squidguard_rules(node)] == in_order
+
+
 NOT_NUMBERS = ["0", "", "x", "1 ", "\u0661", True, 1.5, -1, [1], 100000000]
 # A conntrack rule is a value of its op, which the builder checks; 0 is what a list op of a policy list sends.
 REFUSED = [

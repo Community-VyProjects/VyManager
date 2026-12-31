@@ -17,10 +17,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Textarea } from "@/components/ui/textarea";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { FIRST_RULE } from "@/lib/rule-list";
 import { natService } from "@/lib/api/nat";
 import type { NATRanges, StaticNATRule } from "@/lib/api/nat";
 import {
-  NAT_FIRST_RULE,
   staticRuleFields,
   staticRuleProblem,
   type StaticRuleFields,
@@ -56,7 +56,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, range
     event.preventDefault();
     const target = original ? original.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ranges.rule_number.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
     const issue = staticRuleProblem(original, fields);

@@ -302,23 +302,16 @@ function contextSegments(path: string[], sourceId: string): string[] {
     .map(humanize);
 }
 
-/** `raw` is locale-independent (used for ids); `title` is what is displayed */
-function extractTitle(obj: Record<string, unknown>, i18n: SearchI18n): { raw: string; title: string } | null {
-  const same = (value: string) => ({ raw: value, title: value });
+function extractTitle(obj: Record<string, unknown>): string | null {
   for (const key of NAME_KEYS) {
     const v = obj[key];
-    if (typeof v === "string" && v.trim()) return same(v.trim());
-    if (typeof v === "number") return same(String(v));
+    if (typeof v === "string" && v.trim()) return v.trim();
+    if (typeof v === "number") return String(v);
   }
-  if (typeof obj.rule_number === "string") {
-    return obj.description && typeof obj.description === "string"
-      ? same(obj.description)
-      : { raw: `Rule ${obj.rule_number}`, title: i18n.t("rule", { number: obj.rule_number }) };
-  }
-  if (typeof obj.destination === "string") return same(obj.destination);
-  if (typeof obj.subnet === "string") return same(obj.subnet);
+  if (typeof obj.destination === "string") return obj.destination;
+  if (typeof obj.subnet === "string") return obj.subnet;
   if (typeof obj.description === "string" && obj.description.trim()) {
-    return same(obj.description.trim());
+    return obj.description.trim();
   }
   return null;
 }
@@ -463,15 +456,14 @@ function walkValue(
     );
   }
 
-  const extracted = extractTitle(obj, i18n);
-  if (extracted && shouldEmitEntity(path, obj, extracted.raw)) {
-    const { title } = extracted;
+  const title = extractTitle(obj);
+  if (title !== null && shouldEmitEntity(path, obj, title)) {
     const ctx = contextSegments(path, options.sourceId).map(i18n.label);
     const parentLabel = ctx.length ? ctx.join(" · ") : feature;
     const subcategory = `${feature} · ${parentLabel}`;
     const typeLabel = inferTypeLabel(path, options.sourceId, i18n);
     const description = buildEntityDescription(obj, i18n) || parentLabel;
-    const id = `cfg-${options.sourceId}-${slugPath(path)}-${extracted.raw}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const id = `cfg-${options.sourceId}-${slugPath(path)}-${title}`.replace(/[^a-zA-Z0-9_-]/g, "_");
 
     results.push(
       createSearchResult({

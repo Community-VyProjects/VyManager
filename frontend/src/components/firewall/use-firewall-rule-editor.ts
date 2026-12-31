@@ -13,7 +13,7 @@ import {
   type RuleNodes,
 } from "@/lib/api/firewall-family";
 import { allFirewallGroups } from "@/lib/api/firewall-groups-save-ops";
-import { chainKey, nextRuleNumber, ruleNumberProblem, ruleProblem } from "@/lib/api/firewall-rule-save-ops";
+import { chainKey, nextChainRuleNumber, ruleNumberProblem, ruleProblem } from "@/lib/api/firewall-rule-save-ops";
 import { tabOfNode, withDrafts, type RuleTab } from "./firewall-rule-form";
 import { useRuleMessages, type RuleFormLists } from "./FirewallRuleForm";
 
@@ -55,7 +55,7 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
   const offered = chain ? offeredRuleNodes(capabilities, chain) : [];
   const actions = chain ? (capabilities.actions[chainKey(chain.name, chain.isCustom)] ?? []) : [];
   // Until the user types a number, a new rule follows the chain picked for it.
-  const numberText = existing ? null : (typedNumber ?? nextRuleNumber(rules, capabilities.ranges.rule_number));
+  const numberText = existing ? null : (typedNumber ?? nextChainRuleNumber(rules, capabilities.ranges.rule_number));
 
   /** Saves the draft; false when a check or the device refused it. */
   const save = async (): Promise<boolean> => {

@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import {
   destinationRuleOps,
   natRuleProblem,
-  nextNATRuleNumber,
   ruleFields,
   sideMatch,
   sourceRuleOps,
@@ -97,16 +96,6 @@ function fullSource(): NATRuleFields {
     backends: [{ name: "192.0.2.20", weight: "60" }, { name: "192.0.2.21", weight: "1" }],
   };
 }
-
-describe("value checks", () => {
-  it("picks the first free rule number from 100 up to the served maximum", () => {
-    assert.equal(nextNATRuleNumber([], RANGES.rule_number), "100");
-    assert.equal(nextNATRuleNumber([{ rule_number: "100" }, { rule_number: "102" }], RANGES.rule_number), "101");
-    assert.equal(nextNATRuleNumber([{ rule_number: "5" }], RANGES.rule_number), "100");
-    const full = Array.from({ length: RANGES.rule_number.max - 99 }, (_, i) => ({ rule_number: String(100 + i) }));
-    assert.equal(nextNATRuleNumber(full, RANGES.rule_number), null);
-  });
-});
 
 describe("natRuleProblem", () => {
   it("passes a stored rule untouched and a filled new rule", () => {
