@@ -108,7 +108,16 @@ _SHARED_SYSTEM: Dict[str, Any] = {
         },
         "ignore": {
             "ipv4": {"rule": {"10": {**deepcopy(_MATCH), "protocol": "tcp"}, "2": {}}},
-            "ipv6": {"rule": {"3": {"protocol": "udp"}}},
+            "ipv6": {
+                "rule": {
+                    "3": {
+                        "protocol": "tcp",
+                        "source": {"group": {"address-group": "LAN6", "mac-group": "PHONES"}},
+                        "destination": {"group": {"network-group": "!DMZ6"}},
+                        "tcp": {"flags": {"syn": {}, "not": {"ack": {}, "rst": {}}}},
+                    }
+                }
+            },
         },
     },
     "ip": {

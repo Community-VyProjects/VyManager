@@ -354,10 +354,23 @@ def _rule_match(rule_cfg: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _tcp_flags(flags_raw: Dict[str, Any]) -> List[str]:
+    """``syn`` for a flag matched as set, ``not ack`` for one matched as not set."""
+    return [flag for flag in flags_raw if flag != "not"] + [f"not {flag}" for flag in _node(flags_raw, "not")]
+
+
 def parse_conntrack_ignore(system_config: dict) -> List[Dict[str, Any]]:
     ignore_raw = _node(_node(system_config, "conntrack"), "ignore")
     return [
-        {"rule_id": rule_id, "ip_version": family, "protocol": rule_cfg.get("protocol"), **_rule_match(rule_cfg)}
+        {
+            "rule_id": rule_id,
+            "ip_version": family,
+            "protocol": rule_cfg.get("protocol"),
+            **_rule_match(rule_cfg),
+            "source_groups": dict(_below(rule_cfg, ("source", "group"))),
+            "destination_groups": dict(_below(rule_cfg, ("destination", "group"))),
+            "tcp_flags": _tcp_flags(_below(rule_cfg, ("tcp", "flags"))),
+        }
         for family, rule_id, rule_cfg in _rules(ignore_raw)
     ]
 

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxGroup } from "@/components/ui/checkbox-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -69,44 +70,6 @@ interface RouteRuleModalProps {
 }
 
 type TableMode = "none" | "main" | "custom";
-
-interface CheckboxGroupProps {
-  /** Id of the heading that names the group. */
-  labelledBy: string;
-  idPrefix: string;
-  options: string[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-  disabled: boolean;
-  labels?: Record<string, string>;
-}
-
-/** One checkbox per capability value; a stored value the list lacks stays shown. */
-function CheckboxGroup({ labelledBy, idPrefix, options, selected, onChange, disabled, labels }: CheckboxGroupProps) {
-  const extra = selected.filter((value) => !options.includes(value));
-  return (
-    <div role="group" aria-labelledby={labelledBy} className="flex flex-wrap gap-x-4 gap-y-2">
-      {[...options, ...extra].map((value) => {
-        const id = `${idPrefix}-${value}`;
-        return (
-          <div key={value} className="flex items-center space-x-2">
-            <Checkbox
-              id={id}
-              checked={selected.includes(value)}
-              onCheckedChange={(checked) =>
-                onChange(checked === true ? [...selected, value] : selected.filter((v) => v !== value))
-              }
-              disabled={disabled}
-            />
-            <Label htmlFor={id} className="text-sm font-normal cursor-pointer font-mono">
-              {labels?.[value] ?? value}
-            </Label>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 export function RouteRuleModal({
   open,

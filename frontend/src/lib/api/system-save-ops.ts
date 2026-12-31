@@ -1011,6 +1011,11 @@ export interface ConntrackRuleValues {
   destinationAddress: string;
   destinationPort: string;
   inboundInterface: string;
+  /** Ignore rules only: group name (a leading `!` inverts) by CLI leaf (`address-group`). */
+  sourceGroups: Record<string, string>;
+  destinationGroups: Record<string, string>;
+  /** Ignore rules only: `syn`, or `not syn` for a flag matched as not set. */
+  tcpFlags: string[];
   /** Timeout rules only: the `protocol tcp|udp` node of the rule (one per rule). */
   timeoutProtocol: "tcp" | "udp";
   /** Timeout rules only: seconds by CLI state of `timeoutProtocol`. */
@@ -1041,6 +1046,9 @@ export function conntrackRuleValues(
     destinationAddress: text(rule?.destination_address),
     destinationPort: text(rule?.destination_port),
     inboundInterface: text(rule?.inbound_interface),
+    sourceGroups: { ...(rule && "source_groups" in rule ? rule.source_groups : {}) },
+    destinationGroups: { ...(rule && "destination_groups" in rule ? rule.destination_groups : {}) },
+    tcpFlags: [...(rule && "tcp_flags" in rule ? rule.tcp_flags : [])],
     timeoutProtocol,
     states,
   };
@@ -1085,6 +1093,28 @@ const CONNTRACK_RULE_OPS: Record<ConntrackRuleKind, { rule: [string, string]; le
   },
 };
 
+function groupLeaves(ops: BatchOp[], leafOp: string, rule: string, before: Record<string, string> = {}, after: Record<string, string>): void {
+  for (const group of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    leaf(ops, `set_${leafOp}`, `delete_${leafOp}`, before[group], after[group], [rule, group]);
+  }
+}
+
+/** An emptied `tcp flags` or `not` goes as a node: the commit refuses a `not` left with no flag. */
+function tcpFlagLeaves(ops: BatchOp[], rule: string, before: string[], after: string[]): void {
+  if (before.length > 0 && after.length === 0) {
+    ops.push({ op: "delete_conntrack_ignore_rule_tcp_flags", value: rule });
+    return;
+  }
+  const matchedSet = (flags: string[]) => flags.filter((flag) => !flag.startsWith("not "));
+  const matchedNot = (flags: string[]) => flags.filter((flag) => flag.startsWith("not ")).map((flag) => flag.slice(4));
+  const under = { target: rule };
+  multi(ops, "set_conntrack_ignore_rule_tcp_flag", "delete_conntrack_ignore_rule_tcp_flag", matchedSet(before), matchedSet(after), under);
+  multi(ops, "set_conntrack_ignore_rule_tcp_flag_not", "delete_conntrack_ignore_rule_tcp_flag_not", matchedNot(before), matchedNot(after), {
+    ...under,
+    clearOp: "delete_conntrack_ignore_rule_tcp_flags_not",
+  });
+}
+
 /** New rule (before null) or edited rule; every op carries the rule number first. */
 export function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleValues | null, after: ConntrackRuleValues): BatchOp[] {
   const table = CONNTRACK_RULE_OPS[kind];
@@ -1093,6 +1123,11 @@ export function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleV
   if (!before) ops.push({ op: table.rule[0], value: rule });
   for (const [field, pair] of Object.entries(table.leaves) as [ConntrackRuleLeaf, [string, string] | null][]) {
     if (pair) leaf(ops, pair[0], pair[1], before?.[field], after[field], rule);
+  }
+  if (kind === "ignore") {
+    groupLeaves(ops, "conntrack_ignore_rule_src_group", rule, before?.sourceGroups, after.sourceGroups);
+    groupLeaves(ops, "conntrack_ignore_rule_dst_group", rule, before?.destinationGroups, after.destinationGroups);
+    tcpFlagLeaves(ops, rule, before?.tcpFlags ?? [], after.tcpFlags);
   }
   if (kind === "timeout") {
     const [setOp, deleteOp] =

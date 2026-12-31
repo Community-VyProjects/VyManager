@@ -38,18 +38,20 @@ import unicodedata
 from typing import Any, Dict, List, Sequence, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import IP_PROTOCOL, choice, ip_address, ipv4_address, number, secret, stored_number, unquoted, word
+from vyos_builders.value_checks import IP_PROTOCOL, choice, ip_address, ipv4_address, match_group, number, secret, stored_number, unquoted, word
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.rule_tree import reorder_moves
 from vyos_mappers.system.system import (
     AMD_PSTATE_DRIVERS,
+    CONNTRACK_IGNORE_GROUPS,
     CONNTRACK_LOG_EVENTS,
     CONNTRACK_LOG_LEVELS,
     CONNTRACK_LOG_PROTOCOLS,
     CONNTRACK_RULE_FAMILIES,
     CONNTRACK_RULE_PROTOCOLS,
     CONNTRACK_RULE_UDP_STATES,
+    CONNTRACK_TCP_FLAGS,
     CONNTRACK_TCP_LOOSE,
     CONNTRACK_TCP_STATES,
     CONNTRACK_TIMEOUT_ICMP_NODE,
@@ -198,9 +200,15 @@ class SystemBatchBuilder(BatchBuilder):
         Both labs commit a number (``6``); a negated name (``!tcp``) passes the
         validator but fails the commit on both, so it is refused here.
         """
-        if proto.isascii() and proto.isdigit():
-            return number("conntrack ignore protocol", proto, IP_PROTOCOL)
-        return choice("conntrack ignore protocol", proto, self.mapper.conntrack_ignore_protocols())
+        try:
+            if proto.isdecimal():
+                return number("conntrack ignore protocol", proto, IP_PROTOCOL)
+            return choice("conntrack ignore protocol", proto, self.mapper.conntrack_ignore_protocols())
+        except ValueError:
+            raise ValueError(
+                f"conntrack ignore protocol must be a number from {IP_PROTOCOL['min']} to {IP_PROTOCOL['max']}, "
+                f"or a name, one of: {', '.join(self.mapper.conntrack_ignore_protocols())}"
+            ) from None
 
     def _rule(self, ip_version: str, rule: str) -> Tuple[str, str]:
         """(family, rule number) of a conntrack ignore or timeout custom rule, both checked."""
@@ -208,6 +216,9 @@ class SystemBatchBuilder(BatchBuilder):
 
     def _family(self, ip_version: str) -> str:
         return choice("conntrack rule family", ip_version, CONNTRACK_RULE_FAMILIES)
+
+    def _ignore_group(self, family: str, group: str) -> str:
+        return choice(f"conntrack ignore {family} group", group, CONNTRACK_IGNORE_GROUPS[family])
 
     def _facility(self, facility: str) -> str:
         return choice("syslog facility", facility, self.mapper.syslog_facilities())
@@ -226,7 +237,7 @@ class SystemBatchBuilder(BatchBuilder):
         device has it; it is the only on/off answer for a version-only node.
         ``syslog`` holds the target node names and the facility, level, protocol
         and TLS auth mode lists (the last empty where a host has no TLS),
-        ``conntrack`` the module list, ``features.frr_profile`` the ``frr profile``
+        ``conntrack`` the module list and the groups an ignore rule can match by per family, ``features.frr_profile`` the ``frr profile``
         values; ``values`` holds the lab ``allowed:`` list of every other leaf a
         set op checks (``performance_profiles`` included);
         ``ranges`` the ``{min, max}`` of every numeric leaf a set op checks on
@@ -249,6 +260,7 @@ class SystemBatchBuilder(BatchBuilder):
             },
             "conntrack": {
                 "available_modules": list(m.conntrack_modules()),
+                "ignore_groups": {family: list(groups) for family, groups in m.conntrack_ignore_groups().items()},
             },
             "features": {
                 "frr_profile": {"profiles": list(m.frr_profiles())},
@@ -262,6 +274,7 @@ class SystemBatchBuilder(BatchBuilder):
                 "conntrack_log_levels": list(CONNTRACK_LOG_LEVELS),
                 "conntrack_tcp_loose": list(CONNTRACK_TCP_LOOSE),
                 "conntrack_rule_families": list(CONNTRACK_RULE_FAMILIES),
+                "conntrack_tcp_flags": list(CONNTRACK_TCP_FLAGS),
                 "conntrack_tcp_states": list(CONNTRACK_TCP_STATES),
                 "conntrack_rule_udp_states": list(CONNTRACK_RULE_UDP_STATES),
                 "conntrack_timeout_udp_states": list(m.conntrack_timeout_udp_states()),
@@ -1010,6 +1023,58 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(
             self.mapper.get_delete_conntrack_ignore_rule_inbound_interface_path(*self._rule(ip_version, rule))
         )
+
+    def set_conntrack_ignore_rule_src_group(
+        self, ip_version: str, rule: str, group: str, name: str
+    ) -> "SystemBatchBuilder":
+        family, stored = self._rule(ip_version, rule)
+        path = self.mapper.get_conntrack_ignore_rule_src_group_path(
+            family, stored, self._ignore_group(family, group), match_group(group, name)
+        )
+        return self.add_set(path)
+
+    def delete_conntrack_ignore_rule_src_group(self, ip_version: str, rule: str, group: str) -> "SystemBatchBuilder":
+        family, stored = self._rule(ip_version, rule)
+        return self.add_delete(
+            self.mapper.get_delete_conntrack_ignore_rule_src_group_path(family, stored, self._ignore_group(family, group))
+        )
+
+    def set_conntrack_ignore_rule_dst_group(
+        self, ip_version: str, rule: str, group: str, name: str
+    ) -> "SystemBatchBuilder":
+        family, stored = self._rule(ip_version, rule)
+        path = self.mapper.get_conntrack_ignore_rule_dst_group_path(
+            family, stored, self._ignore_group(family, group), match_group(group, name)
+        )
+        return self.add_set(path)
+
+    def delete_conntrack_ignore_rule_dst_group(self, ip_version: str, rule: str, group: str) -> "SystemBatchBuilder":
+        family, stored = self._rule(ip_version, rule)
+        return self.add_delete(
+            self.mapper.get_delete_conntrack_ignore_rule_dst_group_path(family, stored, self._ignore_group(family, group))
+        )
+
+    def set_conntrack_ignore_rule_tcp_flag(self, ip_version: str, rule: str, flag: str) -> "SystemBatchBuilder":
+        choice("tcp flag", flag, CONNTRACK_TCP_FLAGS)
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_tcp_flag_path(*self._rule(ip_version, rule), flag))
+
+    def delete_conntrack_ignore_rule_tcp_flag(self, ip_version: str, rule: str, flag: str) -> "SystemBatchBuilder":
+        choice("tcp flag", flag, CONNTRACK_TCP_FLAGS)
+        return self.add_delete(self.mapper.get_conntrack_ignore_rule_tcp_flag_path(*self._rule(ip_version, rule), flag))
+
+    def set_conntrack_ignore_rule_tcp_flag_not(self, ip_version: str, rule: str, flag: str) -> "SystemBatchBuilder":
+        choice("tcp flag", flag, CONNTRACK_TCP_FLAGS)
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_tcp_flag_not_path(*self._rule(ip_version, rule), flag))
+
+    def delete_conntrack_ignore_rule_tcp_flag_not(self, ip_version: str, rule: str, flag: str) -> "SystemBatchBuilder":
+        choice("tcp flag", flag, CONNTRACK_TCP_FLAGS)
+        return self.add_delete(self.mapper.get_conntrack_ignore_rule_tcp_flag_not_path(*self._rule(ip_version, rule), flag))
+
+    def delete_conntrack_ignore_rule_tcp_flags(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_conntrack_ignore_rule_tcp_flags_path(*self._rule(ip_version, rule)))
+
+    def delete_conntrack_ignore_rule_tcp_flags_not(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_conntrack_ignore_rule_tcp_flags_not_path(*self._rule(ip_version, rule)))
 
     # Conntrack global timeouts (1.4)
     def set_conntrack_timeout_icmp(self, scope: str, value: str) -> "SystemBatchBuilder":
