@@ -1,4 +1,4 @@
-"""NAT64 routes: batch arg binding, HTTP 400s, failed commits, typed reorder.
+"""NAT64 routes: batch arg binding, HTTP 400s, failed commits, reorder.
 
 execute_batch and get_full_config run through run_in_threadpool (locked in
 test_batch_off_event_loop.py). These tests drive the handlers end to end with
@@ -271,34 +271,36 @@ def test_builder_ops_bind_rule_then_pool_then_one_value():
         assert len(rest) <= 1, name
 
 
-RULE_DATA = {
+RULE = {
     "description": "v6 out",
-    "disable": True,
-    "match_mark": "7",
-    "source_prefix": "64:ff9b::/96",
-    "translation_pools": [
-        {
-            "pool_number": "1",
+    "disable": {},
+    "match": {"mark": "7"},
+    "source": {"prefix": "64:ff9b::/96"},
+    "translation": {"pool": {
+        "1": {
             "address": "203.0.113.0/24",
             "description": "first",
-            "disable": True,
+            "disable": {},
             "port": "1-65535",
-            "protocol": {"tcp": True, "udp": False, "icmp": True},
+            "protocol": {"tcp": {}, "icmp": {}},
         },
-        {"pool_number": "2", "address": "192.0.2.1", "port": "1024-2047"},
-    ],
+        "2": {"address": "192.0.2.1", "port": "1024-2047"},
+    }},
 }
+
+
+def _stored(rules, **kwargs):
+    return Service(config={"nat64": {"source": {"rule": rules}}}, **kwargs)
 
 
 def _reorder(test_client, rules):
     return test_client.post("/vyos/nat64/reorder", json={"rules": rules})
 
 
-def test_reorder_recreates_every_leaf(client, service):
-    resp = _reorder(client, [
-        {"old_number": 105, "new_number": None, "rule_data": {}},
-        {"old_number": 110, "new_number": 100, "rule_data": RULE_DATA},
-    ])
+def test_reorder_recreates_every_leaf(monkeypatch):
+    service = _stored({"105": {}, "110": RULE})
+    test_client, _ = _app(monkeypatch, service)
+    resp = _reorder(test_client, [{"old_number": 105, "new_number": None}, {"old_number": 110, "new_number": 100}])
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": True, "data": {"message": "Reordered 2 NAT64 rules"}, "error": None}
     r = S + ["100"]
@@ -312,71 +314,20 @@ def test_reorder_recreates_every_leaf(client, service):
         {"op": "set", "path": r + ["disable"]},
         {"op": "set", "path": r + ["match", "mark", "7"]},
         {"op": "set", "path": r + ["source", "prefix", "64:ff9b::/96"]},
-        {"op": "set", "path": p1},
         {"op": "set", "path": p1 + ["address", "203.0.113.0/24"]},
         {"op": "set", "path": p1 + ["description", "first"]},
         {"op": "set", "path": p1 + ["disable"]},
         {"op": "set", "path": p1 + ["port", "1-65535"]},
         {"op": "set", "path": p1 + ["protocol", "tcp"]},
         {"op": "set", "path": p1 + ["protocol", "icmp"]},
-        {"op": "set", "path": p2},
         {"op": "set", "path": p2 + ["address", "192.0.2.1"]},
         {"op": "set", "path": p2 + ["port", "1024-2047"]},
     ]]
 
 
-def test_reorder_pool_with_null_protocol_is_recreated(client, service):
-    """#1392: a pool sent with "protocol": null used to raise AttributeError (500)."""
-    resp = _reorder(client, [{"old_number": 100, "new_number": 101, "rule_data": {
-        "source_prefix": "64:ff9b::/96",
-        "translation_pools": [{"pool_number": "1", "address": "192.0.2.1", "port": "1-100", "protocol": None}],
-    }}])
-    assert resp.status_code == 200, resp.text
-    p = S + ["101", "translation", "pool", "1"]
-    assert service.executed == [[
-        {"op": "delete", "path": S + ["100"]},
-        {"op": "set", "path": S + ["101"]},
-        {"op": "set", "path": S + ["101", "source", "prefix", "64:ff9b::/96"]},
-        {"op": "set", "path": p},
-        {"op": "set", "path": p + ["address", "192.0.2.1"]},
-        {"op": "set", "path": p + ["port", "1-100"]},
-    ]]
-
-
-@pytest.mark.parametrize("rules", [
-    [{"old_number": 1, "new_number": 2, "rule_data": {"extra": True}}],
-    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [{"address": "192.0.2.1"}]}}],
-    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [{"pool_number": "1", "bogus": 1}]}}],
-    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [{"pool_number": "0"}]}}],
-    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [
-        {"pool_number": "1", "protocol": {"sctp": True}},
-    ]}}],
-    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [
-        {"pool_number": "1"}, {"pool_number": "1"},
-    ]}}],
-    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": None}}],
-    [{"old_number": 1, "new_number": 2}],
-    [
-        {"old_number": 1, "new_number": 3, "rule_data": {}},
-        {"old_number": 1, "new_number": 4, "rule_data": {}},
-    ],
-    [
-        {"old_number": 1, "new_number": 3, "rule_data": {}},
-        {"old_number": 2, "new_number": 3, "rule_data": {}},
-    ],
-    [],
-    [{"old_number": 0, "new_number": None}],
-    [{"old_number": 1, "new_number": 1000000, "rule_data": {}}],
-])
-def test_reorder_rejects_untyped_or_duplicate_rules(client, service, rules):
-    resp = _reorder(client, rules)
-    assert resp.status_code == 422, resp.text
-    assert service.device_threads == []
-
-
-def test_reorder_failed_commit_omits_reordered_message(client, commit):
-    commit.update(status=400, error="commit failed")
-    resp = _reorder(client, [{"old_number": 1, "new_number": None}])
+def test_reorder_failed_commit_omits_reordered_message(monkeypatch):
+    test_client, _ = _app(monkeypatch, _stored({"1": {}}, commit={"status": 400, "error": "commit failed"}))
+    resp = _reorder(test_client, [{"old_number": 1, "new_number": None}])
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": False, "data": None, "error": "commit failed"}
 
@@ -432,14 +383,14 @@ def test_config_route_null_rule_children_parse_as_unset(monkeypatch):
 
 
 def test_device_calls_run_off_the_event_loop(monkeypatch):
-    service = Service()
+    service = Service(config={"nat64": {"source": {"rule": {"1": {}}}}})
     calls = []
     test_client, loop_threads = _app(monkeypatch, service, calls)
     assert test_client.get("/vyos/nat64/capabilities").status_code == 200
     assert test_client.get("/vyos/nat64/config").status_code == 200
     assert _post(test_client, [{"op": "delete_source_rule"}]).status_code == 200
     assert _reorder(test_client, [{"old_number": 1, "new_number": None}]).status_code == 200
-    assert len(service.device_threads) == 3
+    assert len(service.device_threads) == 4
     assert loop_threads
     assert not set(service.device_threads) & loop_threads
     from rbac_permissions import FeatureGroup

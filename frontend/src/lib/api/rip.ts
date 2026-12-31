@@ -90,7 +90,7 @@ export interface RipConfig {
 }
 
 /** The numeric leaves whose bounds the capabilities serve. */
-export type RipRangeKey = "distance" | "metric" | "timer" | "md5_key_id";
+export type RipRangeKey = "distance" | "metric" | "timer" | "md5_key_id" | "access_list";
 
 export type RipRanges = Record<RipRangeKey, NumberRange>;
 

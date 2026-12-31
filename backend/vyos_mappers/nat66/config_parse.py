@@ -34,10 +34,16 @@ def _parse_side(side_config: Any, match_key: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def _parse_rules(section: Any, match_key: str, direction: str) -> List[Dict[str, Any]]:
+def rule_trees(full_config: Dict[str, Any], rule_type: str) -> Dict[str, Any]:
+    """Raw ``source`` or ``destination`` rule subtrees keyed by stored number."""
+    section = ((full_config or {}).get("nat66") or {}).get(rule_type) or {}
+    return numbered_trees(section.get("rule"))
+
+
+def _parse_rules(trees: Dict[str, Any], match_key: str, direction: str) -> List[Dict[str, Any]]:
     """Source rules match on prefix and an outbound interface; destination rules on address and an inbound interface."""
     rules = []
-    for rule_number, rule_data in numbered_trees((section or {}).get("rule")).items():
+    for rule_number, rule_data in trees.items():
         if not isinstance(rule_data, dict):
             rule_data = {}
 
@@ -65,9 +71,8 @@ def _parse_rules(section: Any, match_key: str, direction: str) -> List[Dict[str,
 
 def parse_config(_mapper: "NAT66Mapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Return the GET /config shape: source and destination rules plus their total."""
-    nat66_config = full_config.get("nat66") or {}
-    source_rules = _parse_rules(nat66_config.get("source"), "prefix", "outbound")
-    destination_rules = _parse_rules(nat66_config.get("destination"), "address", "inbound")
+    source_rules = _parse_rules(rule_trees(full_config, "source"), "prefix", "outbound")
+    destination_rules = _parse_rules(rule_trees(full_config, "destination"), "address", "inbound")
     return {
         "source_rules": source_rules,
         "destination_rules": destination_rules,

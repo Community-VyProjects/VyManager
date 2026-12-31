@@ -2,7 +2,7 @@
 from typing import Any, Dict, List
 
 from ..base import BaseFeatureMapper
-from ..rule_tree import RuleNumber
+from ..rule_tree import RuleNumber, tree_set_paths
 
 # Numeric bounds from the lab validators.
 RANGES: Dict[str, Dict[str, int]] = {
@@ -124,3 +124,13 @@ class NAT64Mapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_nat64_config
 
         return parse_nat64_config(self, full_config)
+
+    def rule_trees(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        """Raw source rule subtrees keyed by stored number (reorder)."""
+        from .config_parse import rule_trees
+
+        return rule_trees(full_config)
+
+    def rule_tree_paths(self, rule_number: RuleNumber, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a source rule from its config subtree (reorder)."""
+        return tree_set_paths(self.get_source_rule(rule_number), tree)

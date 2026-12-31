@@ -181,10 +181,6 @@ BATCH_BODY = {
         {"op": "set_source_rule_source_fqdn", "value": FQDN},
     ],
 }
-REORDER_BODY = {
-    "nat_type": "destination",
-    "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"destination": {"fqdn": FQDN}}}],
-}
 
 
 def test_batch_writes_fqdn_on_1_5(monkeypatch):
@@ -200,23 +196,6 @@ def test_batch_writes_fqdn_on_1_5(monkeypatch):
 def test_batch_rejects_fqdn_on_1_4_without_commit(monkeypatch):
     client, captured = _client(monkeypatch, "1.4")
     response = client.post("/vyos/nat/batch", json=BATCH_BODY)
-    assert response.status_code == 400, response.text
-    assert "not supported on this device" in response.json()["detail"]
-    assert captured == []
-
-
-def test_reorder_writes_fqdn_on_1_5(monkeypatch):
-    client, captured = _client(monkeypatch, "1.5")
-    response = client.post("/vyos/nat/reorder", json=REORDER_BODY)
-    assert response.status_code == 200, response.text
-    assert ("set", ["nat", "destination", "rule", "20", "destination", "fqdn", FQDN]) in [
-        (item["op"], item["path"]) for item in captured[0]
-    ]
-
-
-def test_reorder_rejects_fqdn_on_1_4_without_commit(monkeypatch):
-    client, captured = _client(monkeypatch, "1.4")
-    response = client.post("/vyos/nat/reorder", json=REORDER_BODY)
     assert response.status_code == 400, response.text
     assert "not supported on this device" in response.json()["detail"]
     assert captured == []

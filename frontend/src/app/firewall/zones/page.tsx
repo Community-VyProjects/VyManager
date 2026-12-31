@@ -41,13 +41,13 @@ import {
   firewallIPv4Service,
   firewallIPv6Service,
   firewallService,
-  reorderMoves,
   ruleMatches,
   type FirewallCapabilitiesResponse,
   type FirewallConfigResponse,
   type FirewallFamily,
   type FirewallRule,
 } from "@/lib/api/firewall-family";
+import { changedMoves, reorderMoves, type RuleMove } from "@/lib/rule-list";
 import { allFirewallGroups } from "@/lib/api/firewall-groups-save-ops";
 import { hasNode, nodeValue } from "@/lib/api/firewall-rule-save-ops";
 import { findFirewallCounter, showService, type FirewallRuleCounter } from "@/lib/api/show";
@@ -67,7 +67,7 @@ import { ActionBadge, RuleAddressMatch, RulePortMatch } from "@/components/firew
 import { useFirewallSeparators } from "@/components/firewall/use-firewall-separators";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
-import type { FirewallSeparator, RuleRenumber, SeparatorFamily } from "@/lib/api/firewall-separators";
+import type { FirewallSeparator, SeparatorFamily } from "@/lib/api/firewall-separators";
 import { chainSeparators, droppedPosition, positionPastRules, withSeparators, type OrderedEntry } from "@/lib/firewall-separator-order";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -690,7 +690,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
   };
 
   const reorderedMoves = reorderMoves(reorderedRows.map((row) => row.rule));
-  const renumbered = reorderedMoves.filter((move) => move.old_number !== move.new_number).length;
+  const renumbered = changedMoves(reorderedMoves).length;
   const handleSaveReorder = async () => {
     if (!canEditRules || !reorderedRows.length) return;
     setSavingReorder(true);
@@ -707,7 +707,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
   };
 
   /** The rules are saved: move the chain's separators with them, then re-read. */
-  const reloadRenumbered = async (chain: string, moves: RuleRenumber[]) => {
+  const reloadRenumbered = async (chain: string, moves: RuleMove[]) => {
     const failed = await renumber(currentFamily, chain, moves);
     await handleSuccess(failed ?? undefined);
   };

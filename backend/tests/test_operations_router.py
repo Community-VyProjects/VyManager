@@ -328,7 +328,6 @@ def test_every_field_of_the_request_is_described(feature):
 
 # Functions that take one value apart to check it, not to get several arguments out of it.
 SPLITS_ONE_VALUE = {
-    ("firewall/bridge_batch_builder.py", "restore_rule"): "an entry of the builder's own table of leaves",
     ("firewall/family_batch_builder.py", "_limit_rate"): "count and unit of one rate",
     ("firewall/family_batch_builder.py", "_tcp_flag"): "'not' and a flag, both of one leaf path",
     ("firewall/family_batch_builder.py", "_weekdays"): "one leaf holds the comma list",
@@ -430,6 +429,8 @@ def test_vocabulary_leaves_out_a_builders_internal_methods(monkeypatch):
 
     assert "restore_rule" not in names("firewall/ipv4")
     assert "restore_rule" not in names("as-path-list")
+    for feature in ("firewall/bridge", "nat", "nat64", "nat66"):
+        assert "restore_rule" not in names(feature)
     assert "reorder_conntrack_rules" not in names("system")
 
     # The shared denylist alone would list them: the builder's own names are what hides them.

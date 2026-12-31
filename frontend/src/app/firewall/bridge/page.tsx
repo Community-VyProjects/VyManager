@@ -67,6 +67,7 @@ import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
+import { changedMoves, renumberMoves } from "@/lib/rule-list";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
@@ -98,11 +99,6 @@ const BRIDGE_COLUMNS: ColumnDef[] = [
   { id: "icmpType",        label: "ICMP Type",        defaultVisible: false },
   { id: "tcpFlags",        label: "TCP Flags",        defaultVisible: false },
 ];
-
-/** First number the reorder renumbers rules from. */
-const REORDER_BASE = 100;
-
-const reorderedNumber = (index: number) => String(REORDER_BASE + index);
 
 /** What the page confirm asks about: a delete, or a chain setting picked in the header. */
 type ConfirmSubject =
@@ -276,9 +272,8 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
   const rules = reorderedRules ?? loadedRules;
   const query = searchQuery.trim().toLowerCase();
   const filteredRules = query ? rules.filter((rule) => ruleMatches(rule, query)) : rules;
-  const renumbered = reorderedRules
-    ? reorderedRules.filter((rule, index) => rule.rule_number !== reorderedNumber(index)).length
-    : 0;
+  const reorderedMoves = renumberMoves(reorderedRules ?? []);
+  const renumbered = changedMoves(reorderedMoves).length;
   const reorderPending = reorderedRules !== null;
   const writeBusy = refreshing || savingReorder || reorderPending;
 
@@ -464,14 +459,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
     setSavingReorder(true);
     setReorderError(null);
     try {
-      await bridgeFirewallService.reorderRules(
-        selectedChain,
-        reorderedRules.map((rule, index) => ({
-          old_number: rule.rule_number,
-          new_number: reorderedNumber(index),
-          rule_data: rule,
-        })),
-      );
+      await bridgeFirewallService.reorderRules(selectedChain, reorderedMoves);
       flash(t("page.rulesReordered"));
       await reload();
     } catch (err) {

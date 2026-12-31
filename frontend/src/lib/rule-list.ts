@@ -14,8 +14,7 @@ export function sortedRuleNumbers(numbers: readonly string[]): string[] {
 
 /** How many rules a pending reorder renumbers: those not already at their sorted slot. */
 export function reorderMoveCount(order: readonly string[]): number {
-  const slots = sortedRuleNumbers(order);
-  return order.filter((number, i) => number !== slots[i]).length;
+  return changedMoves(reorderMoves(order.map((rule_number) => ({ rule_number })))).length;
 }
 
 /** Whether a new rule may not have this number: another rule has it, be it in another padding. */
@@ -34,6 +33,38 @@ export function nextRuleNumber(numbers: readonly string[], range: NumberRange, f
 /** The first free number from 100 up for a new rule of a list that is kept without gaps; null when all are taken. */
 export function firstFreeRuleNumber(rules: readonly { rule_number: string }[], range: NumberRange): string | null {
   return firstFreeId(rules.map((rule) => rule.rule_number), FIRST_RULE, range) || null;
+}
+
+/** One rule of a reorder request: its stored number and the one it gets, or null to delete the rule. */
+export interface RuleMove {
+  old_number: string;
+  new_number: string | null;
+}
+
+type NumberedRule = { rule_number: string };
+
+/** Give the rules, in their new order, the numbers they already use. */
+export function reorderMoves(ordered: readonly NumberedRule[]): RuleMove[] {
+  const numbers = sortedRuleNumbers(ordered.map((rule) => rule.rule_number));
+  return ordered.map((rule, i) => ({ old_number: rule.rule_number, new_number: numbers[i] }));
+}
+
+/** Number the rules, in their order, from 100 up without gaps. */
+export function renumberMoves(ordered: readonly NumberedRule[]): RuleMove[] {
+  return ordered.map((rule, i) => ({ old_number: rule.rule_number, new_number: String(FIRST_RULE + i) }));
+}
+
+/** Delete one rule and number the others from 100 up, all in one commit. */
+export function deleteAndRenumberMoves(rules: readonly NumberedRule[], ruleNumber: string): RuleMove[] {
+  return [
+    { old_number: ruleNumber, new_number: null },
+    ...renumberMoves(rules.filter((rule) => rule.rule_number !== ruleNumber)),
+  ];
+}
+
+/** The moves that change something; the others are not sent. */
+export function changedMoves(moves: readonly RuleMove[]): RuleMove[] {
+  return moves.filter((move) => move.old_number !== move.new_number);
 }
 
 /** The catalog word of a served rule action, or null for one the catalogs have no text for. */

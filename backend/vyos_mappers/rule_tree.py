@@ -6,7 +6,7 @@ named by its stored text; its number only orders the rules, finds a free
 number, and matches a route-map target (``continue 10`` means either).
 """
 
-from typing import Any, Dict, Iterable, List, Sequence, Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 # What a rule's path takes: a number VyManager chose, or the text the router keeps.
 RuleNumber = Union[int, str]
@@ -42,6 +42,28 @@ def reorder_moves(rules: Iterable[str], order: Sequence[str]) -> List[Tuple[str,
     if sorted(order) != sorted(numbers):
         raise ValueError("The new order must list every configured rule number exactly once")
     return [(old, new) for old, new in zip(order, numbers) if old != new]
+
+
+def renumbered_rules(
+    trees: Mapping[str, Any], moves: Iterable[Tuple[str, Optional[str]]], where: str,
+) -> Tuple[List[str], List[Tuple[str, Any]]]:
+    """The rules to delete, and each ``(new number, subtree)`` to set again.
+
+    ``trees`` are the rules the router holds and ``moves`` their ``(old, new)``
+    numbers, a new number of ``None`` for a rule that is only deleted. Every
+    delete comes before the sets, so two rules may trade numbers. ValueError
+    for a rule ``where`` does not have and for a number another rule keeps.
+    """
+    moves = list(moves)
+    for old, _new in moves:
+        if old not in trees:
+            raise ValueError(f"{where} has no rule {old}")
+    moved = [(old, new) for old, new in moves if old != new]
+    kept = set(trees) - {old for old, _new in moved}
+    for _old, new in moved:
+        if new in kept:
+            raise ValueError(f"{where} already has a rule {new}")
+    return [old for old, _new in moved], [(new, trees[old]) for old, new in moved if new is not None]
 
 
 def tree_set_paths(base: List[str], tree: Any) -> List[List[str]]:

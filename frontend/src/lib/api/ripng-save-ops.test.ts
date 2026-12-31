@@ -25,7 +25,7 @@ import { apiClient } from "./client";
 import { ripNgService, type RipNgBatchOperation, type RipNgCapabilities, type RipNgConfig } from "./ripng";
 
 const CAPS: Pick<RipNgCapabilities, "ranges"> = {
-  ranges: { metric: { min: 1, max: 16 }, timer: { min: 5, max: 2147483647 } },
+  ranges: { metric: { min: 1, max: 16 }, timer: { min: 5, max: 65535 } },
 };
 
 function config(over: Partial<RipNgConfig> = {}): RipNgConfig {
@@ -108,10 +108,10 @@ describe("settings", () => {
     }
     assert.deepEqual(
       ripngSettingsProblem(draft({ timers: { update: "4", timeout: "", garbage_collection: "" } }), CAPS),
-      { problem: "update", params: { min: 5, max: 2147483647 } },
+      { problem: "update", params: { min: 5, max: 65535 } },
     );
     assert.deepEqual(
-      ripngSettingsProblem(draft({ timers: { update: "30", timeout: "2147483648", garbage_collection: "" } }), CAPS)?.problem,
+      ripngSettingsProblem(draft({ timers: { update: "30", timeout: "65536", garbage_collection: "" } }), CAPS)?.problem,
       "timeout",
     );
   });

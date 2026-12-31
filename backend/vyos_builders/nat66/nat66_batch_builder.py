@@ -17,6 +17,9 @@ class NAT66BatchBuilder(BatchBuilder):
     Firewall group matches exist only where the mapper allowlist has them.
     """
 
+    # Reorder helper the router calls itself, not a batch op.
+    _INTERNAL_BUILDER_METHODS = frozenset({"restore_rule"})
+
     def __init__(self, version: str):
         super().__init__(version)
         self.mapper_key = "nat66"
@@ -36,6 +39,12 @@ class NAT66BatchBuilder(BatchBuilder):
         path = self._versioned_path(node, method, rule_number, group_type, *value)
         supported("nat66 group type", group_type, self._m().group_types())
         return path
+
+    def restore_rule(self, rule_type: str, rule_number: RuleNumber, tree: Any) -> "NAT66BatchBuilder":
+        """Recreate a rule from the config subtree the device returned (reorder)."""
+        for path in self._m().rule_tree_paths(rule_type, rule_number, tree):
+            self.add_set(path)
+        return self
 
     # ==================== Source Rule operations ====================
 

@@ -8,110 +8,18 @@ helper rejects a rule node the chain lacks. ``get_capabilities()`` is the
 only version branch, and it reads the same mapper tables.
 """
 
-from typing import Any, Dict, List, Mapping, Tuple, cast
+from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
 from vyos_mappers.rule_tree import RuleNumber
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import supported
 
-# Parsed rule field -> (set op, kind) for restore_rule. kind is "value"
-# (one set when present), "list" (one set per value), "flag" (presence
-# set when true) or "group:<group-type>" (the group op with that type).
-RULE_FIELD_OPS: Tuple[Tuple[str, str, str], ...] = (
-    ("action", "set_rule_action", "value"),
-    ("description", "set_rule_description", "value"),
-    ("disabled", "set_rule_disable", "flag"),
-    ("log", "set_rule_log", "flag"),
-    ("source_mac", "set_rule_source_mac", "value"),
-    ("source_address", "set_rule_source_address", "value"),
-    ("source_address_mask", "set_rule_source_address_mask", "value"),
-    ("source_mac_mask", "set_rule_source_mac_mask", "value"),
-    ("source_port", "set_rule_source_port", "value"),
-    ("source_group_ipv4_address", "set_rule_source_group", "group:ipv4-address-group"),
-    ("source_group_ipv4_network", "set_rule_source_group", "group:ipv4-network-group"),
-    ("source_group_ipv6_address", "set_rule_source_group", "group:ipv6-address-group"),
-    ("source_group_ipv6_network", "set_rule_source_group", "group:ipv6-network-group"),
-    ("source_group_mac", "set_rule_source_group", "group:mac-group"),
-    ("source_group_port", "set_rule_source_group", "group:port-group"),
-    ("destination_mac", "set_rule_destination_mac", "value"),
-    ("destination_address", "set_rule_destination_address", "value"),
-    ("destination_address_mask", "set_rule_destination_address_mask", "value"),
-    ("destination_mac_mask", "set_rule_destination_mac_mask", "value"),
-    ("destination_port", "set_rule_destination_port", "value"),
-    ("destination_group_ipv4_address", "set_rule_destination_group", "group:ipv4-address-group"),
-    ("destination_group_ipv4_network", "set_rule_destination_group", "group:ipv4-network-group"),
-    ("destination_group_ipv6_address", "set_rule_destination_group", "group:ipv6-address-group"),
-    ("destination_group_ipv6_network", "set_rule_destination_group", "group:ipv6-network-group"),
-    ("destination_group_mac", "set_rule_destination_group", "group:mac-group"),
-    ("destination_group_port", "set_rule_destination_group", "group:port-group"),
-    ("vlan_id", "set_rule_vlan_id", "value"),
-    ("vlan_priority", "set_rule_vlan_priority", "value"),
-    ("vlan_ethernet_type", "set_rule_vlan_ethernet_type", "value"),
-    ("inbound_interface", "set_rule_inbound_interface_name", "value"),
-    ("inbound_interface_group", "set_rule_inbound_interface_group", "value"),
-    ("outbound_interface", "set_rule_outbound_interface_name", "value"),
-    ("outbound_interface_group", "set_rule_outbound_interface_group", "value"),
-    ("protocol", "set_rule_protocol", "value"),
-    ("ethernet_type", "set_rule_ethernet_type", "value"),
-    ("icmp_type", "set_rule_icmp_type", "value"),
-    ("icmp_code", "set_rule_icmp_code", "value"),
-    ("icmp_type_name", "set_rule_icmp_type_name", "value"),
-    ("icmpv6_type", "set_rule_icmpv6_type", "value"),
-    ("icmpv6_code", "set_rule_icmpv6_code", "value"),
-    ("icmpv6_type_name", "set_rule_icmpv6_type_name", "value"),
-    ("tcp_flags", "set_rule_tcp_flag", "list"),
-    ("tcp_flags_not", "set_rule_tcp_flag_not", "list"),
-    ("tcp_mss", "set_rule_tcp_mss", "value"),
-    ("limit_rate", "set_rule_limit_rate", "value"),
-    ("limit_burst", "set_rule_limit_burst", "value"),
-    ("time_startdate", "set_rule_time_startdate", "value"),
-    ("time_stopdate", "set_rule_time_stopdate", "value"),
-    ("time_starttime", "set_rule_time_starttime", "value"),
-    ("time_stoptime", "set_rule_time_stoptime", "value"),
-    ("time_weekdays", "set_rule_time_weekdays", "value"),
-    ("mark", "set_rule_mark", "value"),
-    ("connection_mark", "set_rule_connection_mark", "list"),
-    ("connection_status_nat", "set_rule_connection_status_nat", "value"),
-    ("state", "set_rule_state", "list"),
-    ("last_used", "set_rule_last_used", "flag"),
-    ("dscp", "set_rule_dscp", "list"),
-    ("dscp_exclude", "set_rule_dscp_exclude", "list"),
-    ("ttl_eq", "set_rule_ttl_eq", "value"),
-    ("ttl_gt", "set_rule_ttl_gt", "value"),
-    ("ttl_lt", "set_rule_ttl_lt", "value"),
-    ("hop_limit_eq", "set_rule_hop_limit_eq", "value"),
-    ("hop_limit_gt", "set_rule_hop_limit_gt", "value"),
-    ("hop_limit_lt", "set_rule_hop_limit_lt", "value"),
-    ("packet_type", "set_rule_packet_type", "value"),
-    ("packet_length", "set_rule_packet_length", "list"),
-    ("packet_length_exclude", "set_rule_packet_length_exclude", "list"),
-    ("fragment_match_frag", "set_rule_fragment_match_frag", "flag"),
-    ("fragment_match_non_frag", "set_rule_fragment_match_non_frag", "flag"),
-    ("ipsec_match_ipsec_in", "set_rule_ipsec_match_ipsec_in", "flag"),
-    ("ipsec_match_ipsec_out", "set_rule_ipsec_match_ipsec_out", "flag"),
-    ("ipsec_match_none_in", "set_rule_ipsec_match_none_in", "flag"),
-    ("ipsec_match_none_out", "set_rule_ipsec_match_none_out", "flag"),
-    ("log_options_level", "set_rule_log_options_level", "value"),
-    ("log_options_group", "set_rule_log_options_group", "value"),
-    ("log_options_queue_threshold", "set_rule_log_options_queue_threshold", "value"),
-    ("log_options_snapshot_length", "set_rule_log_options_snapshot_length", "value"),
-    ("jump_target", "set_rule_jump_target", "value"),
-    ("queue", "set_rule_queue", "value"),
-    ("queue_options", "set_rule_queue_options", "list"),
-    ("set_dscp", "set_rule_set_dscp", "value"),
-    ("set_mark", "set_rule_set_mark", "value"),
-    ("set_connection_mark", "set_rule_set_connection_mark", "value"),
-    ("set_ttl", "set_rule_set_ttl", "value"),
-    ("set_hop_limit", "set_rule_set_hop_limit", "value"),
-    ("set_tcp_mss", "set_rule_set_tcp_mss", "value"),
-)
-
 
 class BridgeFirewallBatchBuilder(BatchBuilder):
     """Batch builder for bridge firewall operations"""
 
-    # Not a batch op: reorder calls it with a parsed rule row.
+    # Reorder helper the router calls itself, not a batch op.
     _INTERNAL_BUILDER_METHODS = frozenset({"restore_rule"})
 
     def __init__(self, version: str):
@@ -193,23 +101,10 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
     def delete_rule(self, chain: str, rule_number: RuleNumber) -> "BridgeFirewallBatchBuilder":
         return self.add_delete(self._m().get_rule_path(chain, rule_number))
 
-    def restore_rule(self, chain: str, rule_number: RuleNumber, rule: Mapping[str, Any]) -> "BridgeFirewallBatchBuilder":
-        """Recreate one parsed rule row under ``rule_number`` (reorder)."""
-        self.set_rule(chain, rule_number)
-        for field, op, kind in RULE_FIELD_OPS:
-            value = rule.get(field)
-            if not value:
-                continue
-            method = getattr(self, op)
-            if kind == "flag":
-                method(chain, rule_number)
-            elif kind == "list":
-                for item in value:
-                    method(chain, rule_number, item)
-            elif kind.startswith("group:"):
-                method(chain, rule_number, kind.split(":", 1)[1], value)
-            else:
-                method(chain, rule_number, value)
+    def restore_rule(self, chain: str, rule_number: RuleNumber, tree: Any) -> "BridgeFirewallBatchBuilder":
+        """Recreate a rule from the config subtree the device returned (reorder)."""
+        for path in self._m().rule_tree_paths(chain, rule_number, tree):
+            self.add_set(path)
         return self
 
     # ========================================================================

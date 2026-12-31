@@ -29,9 +29,9 @@ const NOT_RULES: Record<string, string> = {
  */
 const DROPS_NOTHING_TO_SAVE: Record<string, RegExp> = {
   "app/firewall/bridge/page.tsx": /setReorderedRules\(moved\.every\(\(rule, index\) => rule === loadedRules\[index\]\) \? null : moved\);/,
-  "app/firewall/policies/page.tsx": /setReordered\(reorderMoves\(order\)\.some\(\(move\) => move\.old_number !== move\.new_number\) \? order : null\);/,
+  "app/firewall/policies/page.tsx": /setReordered\(changedMoves\(reorderMoves\(order\)\)\.length > 0 \? order : null\);/,
   "app/firewall/zones/page.tsx": /\{isReordering && renumbered > 0 && \(\n\s*<RuleReorderBanner\n/,
-  "app/network/nat/page.tsx": /const unchanged = reorderMoveCount\(moved\.map\(\(rule\) => rule\.rule_number\)\) === 0;\n\s*setReorder\(unchanged \? null : \{ type: listType, rules: moved \}\);/,
+  "app/network/nat/page.tsx": /setReorder\(changedMoves\(reorderMoves\(moved\)\)\.length > 0 \? \{ type: listType, rules: moved \} : null\);/,
   "app/policies/access-list/page.tsx": /if \(reorderMoveCount\(next\.map\(\(r\) => r\.rule_number\)\) === 0\) resetReorder\(\);/,
   "app/policies/local-route/page.tsx": /if \(reorderMoveCount\(next\.map\(\(r\) => r\.rule_number\)\) === 0\) resetReorder\(\);/,
   "app/policies/prefix-list/page.tsx": /if \(reorderMoveCount\(next\.map\(\(r\) => r\.rule_number\)\) === 0\) resetReorder\(\);/,
@@ -43,10 +43,10 @@ const DROPS_NOTHING_TO_SAVE: Record<string, RegExp> = {
 
 /** The count each screen hands the banner: what its save renumbers. */
 const COUNT: Record<string, RegExp> = {
-  "app/firewall/bridge/page.tsx": /const renumbered = reorderedRules\n\s*\? reorderedRules\.filter\(\(rule, index\) => rule\.rule_number !== reorderedNumber\(index\)\)\.length\n\s*: 0;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
-  "app/firewall/policies/page.tsx": /const renumbered = moves\.filter\(\(entry\) => entry\.old_number !== entry\.new_number\)\.length;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
-  "app/firewall/zones/page.tsx": /const renumbered = reorderedMoves\.filter\(\(move\) => move\.old_number !== move\.new_number\)\.length;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
-  "app/network/nat/page.tsx": /\bcount=\{reorderMoveCount\(pendingOrder\.map\(\(rule\) => rule\.rule_number\)\)\}\n/,
+  "app/firewall/bridge/page.tsx": /const renumbered = changedMoves\(reorderedMoves\)\.length;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
+  "app/firewall/policies/page.tsx": /const renumbered = changedMoves\(moves\)\.length;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
+  "app/firewall/zones/page.tsx": /const renumbered = changedMoves\(reorderedMoves\)\.length;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
+  "app/network/nat/page.tsx": /const pendingMoves = reorderMoves\(pendingOrder \?\? \[\]\);[^]*\bcount=\{changedMoves\(pendingMoves\)\.length\}\n/,
   "app/policies/access-list/page.tsx": /\bcount=\{reorderMoveCount\(reorder\.rules\.map\(\(r\) => r\.rule_number\)\)\}\n/,
   "app/policies/local-route/page.tsx": /\bcount=\{reorderMoveCount\(reorder\.rules\.map\(\(r\) => r\.rule_number\)\)\}\n/,
   "app/policies/prefix-list/page.tsx": /\bcount=\{reorderMoveCount\(reorder\.rules\.map\(\(r\) => r\.rule_number\)\)\}\n/,
@@ -209,7 +209,7 @@ describe("the rule reorder banner", () => {
     // A drag to a new order clears the previous refusal on every host.
     const clears: Record<string, RegExp> = {
       "app/firewall/bridge/page.tsx": /const moved = arrayMove\(items, oldIndex, newIndex\);\n\s*setReorderError\(null\);/,
-      "app/firewall/policies/page.tsx": /setReorderError\(null\);\n\s*setReordered\(reorderMoves\(order\)/,
+      "app/firewall/policies/page.tsx": /setReorderError\(null\);\n\s*setReordered\(changedMoves\(reorderMoves\(order\)\)/,
       "app/firewall/zones/page.tsx": /setReorderError\(null\);\n\s*setReorderedRows\(\(prev\) => \{/,
       "app/network/nat/page.tsx": /const moved = arrayMove\(currentRules, oldIndex, newIndex\);\n\s*setReorderError\(null\);/,
       "components/system/settings/ConntrackPanel.tsx": /setReordered\(moved\);\n\s*setReorderKind\(kind\);\n\s*setReorderError\(null\);/,

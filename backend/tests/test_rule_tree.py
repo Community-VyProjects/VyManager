@@ -1,7 +1,9 @@
 """The rules of a ``rule`` node (``vyos_mappers.rule_tree``): the shared reader, moves and walk, and their project lock.
 
 ``numbered_trees`` reads the rules, keyed by the text the router stores;
-``reorder_moves`` says which rule gets which number.
+``reorder_moves`` says which rule gets which number when a request lists the
+whole order, ``renumbered_rules`` which rules to delete and set again when it
+lists the numbers that change.
 
 A rule reorder renumbers by delete and set: each rule that moves is recreated
 from the config subtree the device holds. One function turns that subtree into
@@ -36,7 +38,7 @@ from typing import Dict, List, Set, Tuple
 import pytest
 
 from tests.backend_sources import backend_trees
-from vyos_mappers.rule_tree import numbered_trees, reorder_moves, tree_set_paths
+from vyos_mappers.rule_tree import numbered_trees, renumbered_rules, reorder_moves, tree_set_paths
 
 SHARED = "vyos_mappers/rule_tree.py"
 
@@ -153,6 +155,33 @@ def test_two_spellings_of_one_number_are_two_rules():
 def test_an_order_that_is_not_every_rule_once_is_refused(order):
     with pytest.raises(ValueError, match="^The new order must list every configured rule number exactly once$"):
         reorder_moves(["10", "20"], order)
+
+
+TREES = {"010": {"action": "accept"}, "10": {"action": "drop"}, "20": {}, "30": {"log": {}}}
+
+
+def test_renumbered_rules_carry_the_subtree_the_router_holds():
+    deleted, recreated = renumbered_rules(TREES, [("10", "20"), ("20", "10"), ("30", None), ("010", "010")], "chain X")
+    assert deleted == ["10", "20", "30"]
+    assert recreated == [("20", TREES["10"]), ("10", TREES["20"])]
+    assert recreated[0][1] is TREES["10"]
+
+
+def test_a_rule_that_keeps_its_number_is_neither_deleted_nor_set():
+    assert renumbered_rules(TREES, [("10", "10"), ("010", "010")], "chain X") == ([], [])
+
+
+@pytest.mark.parametrize("moves, message", [
+    ([("40", "50")], "chain X has no rule 40"),
+    ([("40", None)], "chain X has no rule 40"),
+    ([("40", "40")], "chain X has no rule 40"),
+    ([("020", "50")], "chain X has no rule 020"),
+    ([("10", "20")], "chain X already has a rule 20"),
+    ([("10", "20"), ("20", "20")], "chain X already has a rule 20"),
+])
+def test_a_move_the_rules_do_not_allow_is_refused(moves, message):
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        renumbered_rules(TREES, moves, "chain X")
 
 
 # file -> function -> why it reads a ``rule`` node by itself. None of them reads a rule's number.
@@ -539,8 +568,9 @@ def test_the_method_check_refuses_anything_else(body):
 def test_every_mapper_that_reorders_hands_out_the_shared_walk():
     methods = _tree_path_methods()
     # Policy route, route-map, access-list, prefix-list, the policy lists,
-    # local route, the firewall families and system conntrack.
-    assert len(methods) >= 8
+    # local route, the firewall families, the bridge firewall, NAT, NAT64,
+    # NAT66 and system conntrack.
+    assert len(methods) >= 12
     for file, function in methods:
         assert file.startswith("vyos_mappers/"), f"{file}:{function.name}: the paths of a rule come from its mapper"
         assert _shared_walk_problem(function) == "", f"{file}:{function.name}"

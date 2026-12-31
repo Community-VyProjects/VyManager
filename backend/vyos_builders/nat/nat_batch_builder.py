@@ -19,6 +19,9 @@ from vyos_builders.value_checks import choice
 class NATBatchBuilder(BatchBuilder):
     """Complete batch builder for NAT operations"""
 
+    # Reorder helper the router calls itself, not a batch op.
+    _INTERNAL_BUILDER_METHODS = frozenset({"restore_rule"})
+
     def __init__(self, version: str):
         """Initialize NAT batch builder."""
         super().__init__(version)
@@ -40,6 +43,12 @@ class NATBatchBuilder(BatchBuilder):
         mapper = self._mapper()
         mapper.require_node(node)
         return getattr(mapper, method)(*args)
+
+    def restore_rule(self, nat_type: str, rule_number: RuleNumber, tree: Any) -> "NATBatchBuilder":
+        """Recreate a rule from the config subtree the device returned (reorder)."""
+        for path in self._mapper().rule_tree_paths(nat_type, rule_number, tree):
+            self.add_set(path)
+        return self
 
     # ========================================================================
     # Source NAT Rule Operations

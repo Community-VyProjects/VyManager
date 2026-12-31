@@ -37,13 +37,17 @@ import { Suspense } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { DndContext, type DragStartEvent, type DragEndEvent, closestCenter, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { natService, type NATConfigResponse, type NATCapabilities, type SourceNATRule, type DestinationNATRule, type StaticNATRule } from "@/lib/api/nat";
 import {
-  buildNatReorderItems,
+  natService,
+  type NATConfigResponse,
+  type NATCapabilities,
+  type SourceNATRule,
+  type DestinationNATRule,
+  type StaticNATRule,
   type ListNATType,
   type ReorderableNATRule,
   type ReorderNATType,
-} from "@/lib/api/nat-reorder";
+} from "@/lib/api/nat";
 import { cgnatRanges } from "@/lib/api/cgnat-save-ops";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
@@ -58,7 +62,7 @@ import { DestinationNATModal } from "@/components/network/DestinationNATModal";
 import { StaticNATModal } from "@/components/network/StaticNATModal";
 import { NATRuleRow, natTranslationText } from "@/components/network/NATRuleRow";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
-import { FIRST_RULE, firstFreeRuleNumber, reorderMoveCount, sortedRuleNumbers } from "@/lib/rule-list";
+import { changedMoves, FIRST_RULE, firstFreeRuleNumber, reorderMoves } from "@/lib/rule-list";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
@@ -195,6 +199,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
 
   const listType: ListNATType | null = selectedType === "cgnat" ? null : selectedType;
   const pendingOrder = reorder ? reorder.rules : null;
+  const pendingMoves = reorderMoves(pendingOrder ?? []);
   const currentRules = listType === null ? [] : pendingOrder ?? rulesOf(listType);
   const ruleRange = capabilities?.ranges.rule_number;
   const nextRuleNumber = listType === null || !ruleRange ? null : firstFreeRuleNumber(rulesOf(listType), ruleRange);
@@ -225,8 +230,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     const moved = arrayMove(currentRules, oldIndex, newIndex);
     setReorderError(null);
     // An order dragged back to one that renumbers no rule is no pending change.
-    const unchanged = reorderMoveCount(moved.map((rule) => rule.rule_number)) === 0;
-    setReorder(unchanged ? null : { type: listType, rules: moved });
+    setReorder(changedMoves(reorderMoves(moved)).length > 0 ? { type: listType, rules: moved } : null);
   };
 
   const handleCancelReorder = () => {
@@ -239,9 +243,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     setSavingReorder(true);
     setReorderError(null);
     try {
-      // The sorted numbers of the list on screen are the new sequence.
-      const numbers = sortedRuleNumbers(rulesOf(reorder.type).map((r) => r.rule_number));
-      await natService.reorderRules(reorder.type, buildNatReorderItems(reorder.rules, numbers));
+      await natService.reorderRules(reorder.type, pendingMoves);
     } catch (err) {
       setReorderError(caughtMessage(err, t("page.failedToSaveReorder")));
       return;
@@ -797,7 +799,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
 
           {pendingOrder && hasWrite && (
             <RuleReorderBanner
-              count={reorderMoveCount(pendingOrder.map((rule) => rule.rule_number))}
+              count={changedMoves(pendingMoves).length}
               saving={savingReorder}
               error={reorderError}
               onSave={handleSaveReorder}

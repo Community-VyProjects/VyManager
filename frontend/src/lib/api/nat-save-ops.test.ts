@@ -18,7 +18,6 @@ import {
   type NATRuleFields,
   type NATRuleKind,
 } from "./nat-save-ops";
-import { buildNatReorderItems } from "./nat-reorder";
 import { natService, type DestinationNATRule, type NATBatchRequest, type SourceNATRule, type StaticNATRule } from "./nat";
 import { caughtMessage } from "../api-error";
 
@@ -511,20 +510,6 @@ describe("static rule", () => {
   });
 });
 
-describe("reorder payload", () => {
-  it("re-sends each rule exactly as the config returned it, without its number", () => {
-    const items = buildNatReorderItems([DESTINATION, SOURCE], ["100", "101"]);
-    const { rule_number: _d, ...destination } = DESTINATION;
-    const { rule_number: _s, ...source } = SOURCE;
-    void _d;
-    void _s;
-    assert.deepEqual(items, [
-      { old_number: "7", new_number: "100", rule_data: destination },
-      { old_number: "100", new_number: "101", rule_data: source },
-    ]);
-  });
-});
-
 describe("natService rule saves", () => {
   type Sent = NATBatchRequest[];
   async function capture(call: () => Promise<unknown>, answer: unknown = { success: true }): Promise<Sent> {
@@ -566,7 +551,18 @@ describe("natService rule saves", () => {
     assert.equal(caughtMessage(failure, "fallback"), "Commit failed");
   });
 
-  it("deletes and compacts in one reorder with a null item for the deleted rule", async () => {
+  it("sends a reorder as the numbers that change, and nothing when none does", async () => {
+    const moves = [
+      { old_number: "20", new_number: "010" },
+      { old_number: "010", new_number: "20" },
+      { old_number: "30", new_number: "30" },
+    ];
+    const sent = await capture(() => natService.reorderRules("destination", moves));
+    assert.deepEqual(sent, [{ nat_type: "destination", rules: moves.slice(0, 2) }]);
+    assert.deepEqual(await capture(() => natService.reorderRules("source", moves.slice(2))), []);
+  });
+
+  it("deletes and compacts in one reorder with a null number for the deleted rule", async () => {
     const service = Object.create(natService) as typeof natService;
     service.getConfig = async () => ({
       source_rules: [SOURCE, { ...SOURCE, rule_number: "103" }, { ...SOURCE, rule_number: "105" }],
@@ -581,14 +577,12 @@ describe("natService rule saves", () => {
       return { success: true };
     };
     await service.deleteAndCompactRules("source", "100");
-    const { rule_number: _n, ...data } = SOURCE;
-    void _n;
     assert.deepEqual(posted, {
       natType: "source",
       rules: [
-        { old_number: "100", new_number: null, rule_data: null },
-        { old_number: "103", new_number: "100", rule_data: data },
-        { old_number: "105", new_number: "101", rule_data: data },
+        { old_number: "100", new_number: null },
+        { old_number: "103", new_number: "100" },
+        { old_number: "105", new_number: "101" },
       ],
     });
   });
