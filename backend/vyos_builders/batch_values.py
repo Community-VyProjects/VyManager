@@ -12,15 +12,15 @@ def extra_part_note(
 
     A split into the op's value count leaves an extra part in the last value,
     where free text may hold the separator, so only a refusal shows that the
-    part was one too many: ``call`` refuses the parts without it in other words
-    or not at all. The same words mean another value, or the op itself, was
-    refused. A colon is never looked at: IPv6 and MAC addresses are full of
+    part was one too many: with the first text of the last value alone, ``call``
+    refuses in other words or not at all. The same words mean another value, or
+    the op itself, was refused. A colon is never looked at: IPv6 and MAC addresses are full of
     them.
     """
     if separator == ":" or not parts or separator not in parts[-1]:
         return None
-    last = parts[-1].split(separator, 1)[0]
-    if last and _refusal(builder, call, [*parts[:-1], last]) == str(refusal):
+    last = next((text for text in parts[-1].split(separator) if text), None)
+    if last is None or _refusal(builder, call, [*parts[:-1], last]) == str(refusal):
         return None
     count = len(parts)
     values, where = ("value", "it") if count == 1 else ("values", "the last")

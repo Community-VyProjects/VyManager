@@ -342,6 +342,10 @@ PROTOCOL = "protocol must be one of: bgp, ospf"
     # Refused without the extra part as well: the metric, another argument, the op itself.
     ("set_metric", "bgp,17,20", METRIC, None),
     ("set_metric", "rip,10,20", PROTOCOL, None),
+    # The last value starts with the comma, or is nothing else.
+    ("set_metric", "bgp,,10", METRIC, 2),
+    ("set_metric", "rip,,10", PROTOCOL, None),
+    ("set_metric", "rip,,", PROTOCOL, None),
     ("delete_gated", "bgp,10", "gated is not supported on this device", None),
     # A defaulted parameter: the method counts its values itself.
     ("set_packed", "bgp,10,20", METRIC, None),
