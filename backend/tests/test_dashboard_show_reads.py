@@ -94,7 +94,7 @@ def _wg_config(*names: str) -> dict:
 
 def test_show_field_is_one_aliased_show_with_the_mapper_path():
     assert show_field("Vrrp", '"k"', ["vrrp"]) == 'Vrrp: Show(data: {key: "k", path: ["vrrp"]}) ' + SELECTION
-    assert op_field("CPU", "ShowSummaryCpu", '"k"') == 'CPU: ShowSummaryCpu(data: {key: "k"}) ' + SELECTION
+    assert op_field("Storage", "ShowStorage", '"k"') == 'Storage: ShowStorage(data: {key: "k"}) ' + SELECTION
     # On both labs a plain ``vyos.opmode.Error`` makes this selection a GraphQL error.
     assert op_field("B", "ShowSummaryBgp", '"k"', op_error=True) == (
         'B: ShowSummaryBgp(data: {key: "k"}) { success errors op_mode_error { name message } data { result } }'
@@ -184,7 +184,6 @@ def test_firewall_statistics_field_is_the_old_query(version):
 def test_slow_payload_reads_every_op_with_success_and_errors(version):
     query = pump._build_gql_payload("key", version, include_vrrp=True)["query"]
     for field in (
-        'CPU: ShowSummaryCpu(data: {key: "key"}) ' + SELECTION,
         'Storage: ShowStorage(data: {key: "key"}) ' + SELECTION,
         'SystemStatus: SystemStatus(data: {key: "key"}) ' + SELECTION,
         'InterfaceCounters: ShowCountersInterfaces(data: {key: "key"}) ' + SELECTION,
@@ -422,8 +421,7 @@ def _types(pushed):
 
 GOOD_SLOW = {
     "InterfaceCounters": _ok([]),
-    "SystemStatus": _ok({"ram": {}, "version": {}, "uptime": {"uptime": 60, "load_average": {"1": 1.0}}}),
-    "CPU": _ok({"count": 2}),
+    "SystemStatus": _ok({"ram": {}, "version": {}, "uptime": {"uptime": 60, "load_average": {"1": 0.5}}}),
     "Storage": _ok({"filesystem": "/dev/xvda3", "size": 1024, "used": 512, "avail": 512, "use_percentage": "50"}),
     "Vrrp": _ok("VRRP not configured!\n"),
     "HardwareSensors": _ok("No sensors found\n"),
@@ -452,30 +450,30 @@ def test_good_shared_reads_push_their_events():
     assert _types(pushed) == ["interface-counters", "system-info", "vrrp-status", "hardware-sensors"]
 
 
-@pytest.mark.parametrize("failed", ["CPU", "Storage"])
-def test_system_info_reuses_the_last_cpu_count_and_disk(failed):
+def test_system_info_reuses_the_last_disk_list():
     broadcaster, pushed = _pump()
-    broadcaster._broadcast_system_info({**GOOD_SLOW, failed: FAILED})
-    # No good value yet: memory, version and uptime still go out; the failed
-    # part is empty (disk) or unknown (load percentages), never made up.
+    failed = {**GOOD_SLOW, "Storage": FAILED}
+    broadcaster._broadcast_system_info(failed)
+    # No good list yet: it is empty, never made up, and the rest still goes out.
     assert len(pushed) == 1
-    early = pushed[0]["data"]
-    assert early["load"]["uptime"] == 60
-    if failed == "CPU":
-        assert early["load"]["load_1min"] is None
-        assert early["disk"][0]["filesystem"] == "/dev/xvda3"
-    else:
-        assert early["disk"] == []
-        assert early["load"]["load_1min"] == 50.0
+    assert pushed[0]["data"]["disk"] == []
+    assert pushed[0]["data"]["load"]["load_1min"] == 50.0
 
     broadcaster._broadcast_system_info(GOOD_SLOW)
     first = pushed[-1]["data"]
     assert first["disk"][0]["filesystem"] == "/dev/xvda3"
-    assert first["load"]["load_1min"] == 50.0  # 1.0 over 2 CPUs
-    broadcaster._broadcast_system_info({**GOOD_SLOW, failed: FAILED})
+    broadcaster._broadcast_system_info(failed)
     assert len(pushed) == 3
-    assert pushed[-1]["data"]["disk"] == first["disk"]
-    assert pushed[-1]["data"]["load"] == first["load"]
+    assert pushed[-1]["data"] == first
+
+
+def test_load_is_the_per_core_average_vyos_reports():
+    """VyOS divides by its core count itself; 1.5 is one and a half times what the cores can run."""
+    uptime = {"uptime": "1w 1d", "load_average": {"1": 1.5, "5": 0.0225, "15": 0.0}}
+    assert pump.parse_gql_load(uptime) == {
+        "uptime": "1w 1d", "load_1min": 150.0, "load_5min": 2.2, "load_15min": 0.0
+    }
+    assert pump.parse_gql_load({"uptime": "1m"})["load_1min"] is None
 
 
 def test_system_info_without_system_status_keeps_the_last_snapshot():

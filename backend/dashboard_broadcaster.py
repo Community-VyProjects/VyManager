@@ -87,7 +87,7 @@ def _build_gql_payload(api_key: str, version: str, qos_targets: Optional[StatsTa
     """
     Build the JSON body for the slow dashboard GraphQL query.
 
-    Includes CPU, storage, system status, interface counters, QoS stats, hardware
+    Includes storage, system status, interface counters, QoS stats, hardware
     sensors and the gated VRRP / BGP / IPsec status. WireGuard interfaces come
     from the cached config; their *live status* is fetched concurrently by
     ``_fetch_gql_wg_status`` so it cannot slow down the fast data path. Op paths
@@ -95,7 +95,6 @@ def _build_gql_payload(api_key: str, version: str, qos_targets: Optional[StatsTa
     """
     k = json.dumps(api_key)  # safely quoted/escaped string literal
     fields = [
-        op_field("CPU", "ShowSummaryCpu", k),
         op_field("Storage", "ShowStorage", k),
         op_field("SystemStatus", "SystemStatus", k),
         _interface_counters_field(k),
@@ -353,17 +352,19 @@ def parse_gql_memory(ram: dict) -> dict:
     }
 
 
-def parse_gql_load(uptime_data: dict, cpu_count: int) -> dict:
-    """Convert GraphQL uptime/load_average dict to frontend load format (percentages)."""
+def parse_gql_load(uptime_data: dict) -> dict:
+    """Convert GraphQL uptime/load_average dict to frontend load format (percentages).
+
+    VyOS has already divided the averages by its core count: 1.0 is every core busy.
+    """
     if not uptime_data:
         return {"uptime": None, "load_1min": None, "load_5min": None, "load_15min": None}
-    cpu_count = max(cpu_count or 1, 1)
     load_avg = uptime_data.get("load_average") or {}
 
     def _to_pct(val: Optional[float]) -> Optional[float]:
         if val is None:
             return None
-        return round((val / cpu_count) * 100, 1)
+        return round(val * 100, 1)
 
     return {
         "uptime": uptime_data.get("uptime"),
@@ -417,7 +418,7 @@ class DeviceDataBroadcaster:
     instead of each running their own VyOS query loop.
 
     Fast data (interface counters): fetched every 3 s.
-    Slow data (CPU, RAM, disk, sensors, gated feature status): fetched every 15 s.
+    Slow data (load, RAM, disk, sensors, gated feature status): fetched every 15 s.
     WireGuard live peer status: background task, minimum 15 s between queries.
 
     A failed read keeps the card's last snapshot. When the router answered
@@ -453,9 +454,8 @@ class DeviceDataBroadcaster:
         # ``WireGuardMapper.parse_config`` of the cached config; None until the
         # first config read.
         self._wireguard_config: Optional[dict] = None
-        # Last good CPU count and disk list, so one failed sub-read of the
-        # system-info card does not stop memory, version and load.
-        self._last_cpu_count: Optional[int] = None
+        # Last good disk list, so a failed Storage read does not stop the rest
+        # of the system-info card.
         self._last_disk: Optional[list] = None
         # OpenVPN status runs on its own task (ShowOpenvpn is slow/erratic) so it
         # never stalls the fast counters/QoS query. The payload is None until the
@@ -609,32 +609,24 @@ class DeviceDataBroadcaster:
         """Push system-info from the slow query.
 
         SystemStatus carries memory, version and load, so its failure keeps the
-        last snapshot. A failed CPU or Storage read reuses the last good CPU
-        count or disk list; with none yet the disk list is empty and the load
-        percentages are unknown (``None``), and memory, version and uptime
-        still go out.
+        last snapshot. A failed Storage read reuses the last good disk list, or
+        an empty one when there is none yet.
         """
         try:
             sys_result = gql_result(gql, "SystemStatus")
-            cpu_result = gql_result(gql, "CPU")
             storage_result = gql_result(gql, "Storage")
-            if isinstance(cpu_result, dict):
-                self._last_cpu_count = cpu_result.get("count", 1)
             if isinstance(storage_result, (dict, list)):
                 self._last_disk = parse_gql_storage(storage_result)
             if not isinstance(sys_result, dict):
                 self._push_error("system-info", gql_errors(gql, "SystemStatus"))
                 return
-            load = parse_gql_load(sys_result.get("uptime") or {}, self._last_cpu_count or 1)
-            if self._last_cpu_count is None:
-                load = {**load, "load_1min": None, "load_5min": None, "load_15min": None}
             self._push_to_all({
                 "type": "system-info",
                 "data": {
                     "memory": parse_gql_memory(sys_result.get("ram") or {}),
                     "version": parse_gql_version(sys_result.get("version") or {}),
                     "disk": self._last_disk if self._last_disk is not None else [],
-                    "load": load,
+                    "load": parse_gql_load(sys_result.get("uptime") or {}),
                 },
             })
         except Exception:

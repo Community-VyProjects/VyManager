@@ -190,12 +190,12 @@ export function SystemInfoCard({
                     <div key={label}>
                       <div className="flex justify-between text-xs text-muted-foreground mb-0.5">
                         <span>{label}</span>
-                        <span className="font-medium text-foreground">{value ?? "—"}%</span>
+                        <span className="font-medium text-foreground">{value === null ? "—" : `${value}%`}</span>
                       </div>
                       <div className="w-full bg-muted rounded-full h-1.5">
                         <div
                           className={`h-1.5 rounded-full transition-all ${loadBarColor(value ?? 0)}`}
-                          style={{ width: `${Math.max(value ?? 0, 1)}%` }}
+                          style={{ width: `${Math.min(Math.max(value ?? 0, 1), 100)}%` }}
                         />
                       </div>
                     </div>
