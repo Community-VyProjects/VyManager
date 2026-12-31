@@ -21,8 +21,9 @@ import inspect
 import ipaddress
 import httpx
 from datetime import datetime, timezone
+from functools import partial
 import logging
-from batch_dispatch import naming_a_kept_separator, resolve_batch_method
+from batch_dispatch import call_with_parts, resolve_batch_method
 
 
 def split_packed_value(value: str, count: int) -> List[str]:
@@ -639,7 +640,7 @@ async def dhcp_batch_configure(http_request: Request, request: DHCPBatchRequest)
                 parameters = inspect.signature(method).parameters
                 params = list(parameters)
                 args: List[str] = []
-                values: List[str] = []  # the part of args that comes from op_value
+                values: List[str] = []  # what op_value gives, after args
 
                 if "network_name" in params:
                     args.append(request.network_name)
@@ -650,7 +651,6 @@ async def dhcp_batch_configure(http_request: Request, request: DHCPBatchRequest)
                         args.append(request.subnet)
                     elif op_value and not remaining:
                         values = [op_value]
-                        args.append(op_value)
                     else:
                         raise HTTPException(
                             status_code=400,
@@ -672,10 +672,12 @@ async def dhcp_batch_configure(http_request: Request, request: DHCPBatchRequest)
                             status_code=400,
                             detail=f"Operation {op_name} requires {required} values",
                         )
-                    args.extend(values)
+                elif op_value and not values:
+                    # Running the op anyway drops the value: a delete of the whole
+                    # network for one that was to delete a subnet.
+                    raise HTTPException(status_code=400, detail=f"Operation {op_name} takes no value")
 
-                with naming_a_kept_separator(op_name, method, values, "|"):
-                    method(*args)
+                call_with_parts(builder, op_name, partial(method, *args), values, "|")
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 

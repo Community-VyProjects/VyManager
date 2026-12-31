@@ -6,12 +6,11 @@ lived in each file and drifted; one helper is the only allowed dispatch.
 
 import inspect
 import re
-from contextlib import contextmanager
-from typing import Any, Callable, Collection, FrozenSet, Iterator, List, Mapping, Optional, Sequence, Union
+from typing import Any, Callable, Collection, FrozenSet, List, Mapping, Optional, Sequence, Union
 
 from fastapi import HTTPException
 
-from vyos_builders.batch_values import kept_separator
+from vyos_builders.batch_values import extra_part_note
 
 # Plumbing every batch builder exposes. Underscore-prefixed names are also
 # rejected. If a builder defines _INTERNAL_BUILDER_METHODS, those names are
@@ -48,25 +47,21 @@ def resolve_batch_method(builder: Any, op: str) -> Callable[..., Any]:
     return method
 
 
-@contextmanager
-def naming_a_kept_separator(
-    op: str, method: Callable[..., Any], parts: Sequence[str], separator: str
-) -> Iterator[None]:
-    """Run method with parts split from a value; a refused value says when an extra part caused it.
+def call_with_parts(builder: Any, op: str, call: Callable[..., Any], parts: Sequence[str], separator: str) -> None:
+    """Run call with the parts split from a value; a refusal caused by an extra part says so.
 
     The builder's text names the last value alone ("redistribute bgp,10 is not
-    supported"), so op and its value count go in front. A method with a
-    defaulted parameter counts its values itself (a packed VRF protocol op, a
-    DHCP catalog option), and its text stays as it is.
+    supported"), so op and its value count go in front. A call with a defaulted
+    parameter counts its values itself (a packed VRF protocol op, a DHCP
+    catalog option), and its text stays as it is.
     """
     try:
-        yield
+        call(*parts)
     except ValueError as e:
-        note = kept_separator(parts, separator)
-        optional = any(
-            param.default is not inspect.Parameter.empty for param in inspect.signature(method).parameters.values()
-        )
-        if note is None or optional:
+        if any(param.default is not inspect.Parameter.empty for param in inspect.signature(call).parameters.values()):
+            raise
+        note = extra_part_note(builder, call, parts, separator, e)
+        if note is None:
             raise
         raise ValueError(f"Operation {op} {note}: {e}") from e
 
@@ -92,7 +87,8 @@ def call_comma_batch_op(
     environment variable). Every other part, and the whole value, must be set.
 
     name_pattern, when given, must match the whole first argument the method
-    receives (an object name), so a single-arg op cannot take "name,extra".
+    receives (an object name), so a single-arg op cannot take "name,extra". A
+    name it does not match is a ValueError, as a value the builder refuses.
 
     Trailing parameters with a default (a packed VRF protocol op takes
     ``(vrf_name, value=None)``) may be left out of the value; every parameter
@@ -115,12 +111,16 @@ def call_comma_batch_op(
         part or name in may_be_empty for name, part in zip(params, parts)
     ):
         raise HTTPException(status_code=400, detail=f"Operation {op} requires {required} values")
-    if name_pattern is not None and not name_pattern.fullmatch(parts[0]):
-        detail = f"Invalid name in operation '{op}'."
-        note = kept_separator(parts, ",") if count == 1 else None
-        raise HTTPException(status_code=400, detail=f"Operation {op} {note}: {detail}" if note else detail)
-    with naming_a_kept_separator(op, method, parts, ","):
-        method(*parts)
+    if name_pattern is None:
+        call_with_parts(builder, op, method, parts, ",")
+        return
+
+    def named(*values: str) -> None:
+        if not name_pattern.fullmatch(values[0]):
+            raise ValueError(f"Invalid name in operation '{op}'.")
+        method(*values)
+
+    call_with_parts(builder, op, named, parts, ",")
 
 
 def call_item_batch_op(
@@ -173,6 +173,9 @@ def call_item_batch_op(
         parts = value.split(separator, count - 1)
         if len(parts) != count or not all(present(part) for part in parts):
             raise HTTPException(status_code=400, detail=f"Operation {op} requires {count} values")
-    values = iter(parts)
-    with naming_a_kept_separator(op, method, parts, separator):
+
+    def with_item(*texts: str) -> None:
+        values = iter(texts)
         method(item_name, *(bound[name] if name in bound else next(values) for name in params[1:]))
+
+    call_with_parts(builder, op, with_item, parts, separator)

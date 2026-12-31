@@ -132,14 +132,21 @@ def test_packed_value_with_wrong_arity_is_400(client):
         "option must be one of: name-server, domain-search, captive-portal, capwap-controller, info-refresh-time, "
         "nis-domain, nis-server, nisplus-domain, nisplus-server, sip-server, sntp-server",
     ),
+    # The protocol is refused, not the metric with the comma.
+    (
+        "set_vrf_ospf_redistribute_metric", "T-V,nope,10,20", None,
+        "redistribute nope is not supported on this device",
+    ),
     # An op of the VRF builder itself: the instance is one of its values.
     ("delete_vrf_ip_protocol_route_map", "T-V,bgp,10", 2, "vrf ip protocol bgp,10 is not supported on this device"),
+    ("set_vrf_description", "T V,Hello, world", None,
+     "vrf name must not be empty or contain whitespace or control characters"),
 ])
 def test_extra_part_names_the_value_count(client, commit, op, value, count, refusal):
     commit["version"] = "1.5"
     resp = _post(client, [{"op": op, "value": value}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == kept_separator_detail(op, count, refusal)
+    assert resp.json()["detail"] == (kept_separator_detail(op, count, refusal) if count else refusal)
     assert client.executed == []
 
 

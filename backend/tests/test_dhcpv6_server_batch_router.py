@@ -220,8 +220,9 @@ def test_batch_value_the_builder_rejects_is_400(client):
     ),
     ("delete_static_mapping_duid", "LAN,2001:db8::/64,a b", "Invalid static mapping name"),
     ("set_subnet", "LAN,2001:db8::", "Subnet must be an IPv6 prefix with no host bits set"),
+    ("set_subnet", "LAN,a,b", "Subnet must be an IPv6 prefix with no host bits set"),
     (
-        "set_subnet", "LAN,a,b",
+        "set_subnet", "LAN,2001:db8::/64,b",
         kept_separator_detail("set_subnet", 2, "Subnet must be an IPv6 prefix with no host bits set"),
     ),
     ("set_subnet_name_server", "LAN,x,2001:db8::53", "Subnet must be an IPv6 prefix with no host bits set"),
