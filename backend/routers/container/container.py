@@ -25,7 +25,6 @@ Endpoints:
 import asyncio
 import json
 import re
-import shlex
 from datetime import datetime, timezone
 
 import asyncssh
@@ -41,7 +40,13 @@ import appliance_mode
 from gql_show import gql_errors, gql_result, gql_succeeded
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.container.container import CONTAINERS_ALIAS, IMAGES_ALIAS, ContainerMapper, GraphQLMutation
+from vyos_mappers.container.container import (
+    CONTAINERS_ALIAS,
+    IMAGES_ALIAS,
+    VOLUME_BASE,
+    ContainerMapper,
+    GraphQLMutation,
+)
 from vyos_builders.container import ContainerBatchBuilder
 from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from middleware.session import add_instance_identity
@@ -237,7 +242,7 @@ _SAFE_CONTAINER_SUBPATH_RE = re.compile(
 
 # GraphQL timeouts (seconds)
 _GQL_IMAGE_TIMEOUT = 300   # image pulls can take several minutes
-_GQL_QUICK_TIMEOUT = 60    # delete / restart are fast
+_GQL_QUICK_TIMEOUT = 60    # delete, restart, running-image read
 
 # SSH timeouts (seconds) — used only by the filesystem endpoints below, which
 # have no GraphQL/HTTP-API equivalent (read/write/remove host paths).
@@ -423,6 +428,7 @@ async def _post_container_gql(
         raise HTTPException(status_code=502, detail="GraphQL request failed")
 
     if resp.status_code != 200:
+        logger.warning("Container GraphQL %s answered HTTP %s", label, resp.status_code)
         raise HTTPException(status_code=502, detail=f"GraphQL HTTP error {resp.status_code}")
 
     try:
@@ -1078,10 +1084,8 @@ async def check_base_dir(http_request: Request):
     """Check whether /config/containers exists on the device."""
     await require_read_permission(http_request, FeatureGroup.CONTAINER)
     try:
-        result = await _run_shell_command(
-            http_request,
-            "test -d /config/containers && echo exists || echo missing",
-        )
+        mapper = _container_mapper(get_session_vyos_service(http_request))
+        result = await _run_shell_command(http_request, mapper.base_dir_check_command())
         if not result.success:
             # A failed check is not a missing directory: do not offer to create it.
             raise HTTPException(status_code=502, detail=result.error or "Command failed")
@@ -1098,7 +1102,8 @@ async def create_base_dir(http_request: Request):
     """Create /config/containers on the device."""
     await require_write_permission(http_request, FeatureGroup.CONTAINER)
     try:
-        return await _run_shell_command(http_request, "sudo mkdir -p /config/containers")
+        mapper = _container_mapper(get_session_vyos_service(http_request))
+        return await _run_shell_command(http_request, mapper.make_dirs_command([VOLUME_BASE]))
     except HTTPException:
         raise
     except Exception:
@@ -1115,8 +1120,8 @@ async def create_container_dirs(http_request: Request, body: ContainerMkdirReque
             return ContainerSSHResponse(success=True)
         for path in body.paths:
             _require_container_path(path)
-        quoted = " ".join(shlex.quote(p) for p in body.paths)
-        return await _run_shell_command(http_request, f"sudo mkdir -p {quoted}")
+        mapper = _container_mapper(get_session_vyos_service(http_request))
+        return await _run_shell_command(http_request, mapper.make_dirs_command(body.paths))
     except HTTPException:
         raise
     except Exception:
@@ -1148,8 +1153,8 @@ async def touch_container_files(http_request: Request, body: ContainerTouchReque
             return ContainerSSHResponse(success=True)
         for path in body.paths:
             _require_container_path(path)
-        quoted = " ".join(shlex.quote(p) for p in body.paths)
-        return await _run_shell_command(http_request, f"sudo touch {quoted}")
+        mapper = _container_mapper(get_session_vyos_service(http_request))
+        return await _run_shell_command(http_request, mapper.touch_files_command(body.paths))
     except HTTPException:
         raise
     except Exception:
@@ -1163,7 +1168,8 @@ async def read_container_file(http_request: Request, path: str):
     await require_read_permission(http_request, FeatureGroup.CONTAINER)
     try:
         _require_container_path(path)
-        result = await _run_shell_command(http_request, f"sudo cat {shlex.quote(path)}", strip_output=False)
+        mapper = _container_mapper(get_session_vyos_service(http_request))
+        result = await _run_shell_command(http_request, mapper.read_file_command(path), strip_output=False)
         if not result.success:
             return ContainerFileResponse(success=False, error=result.error)
         return ContainerFileResponse(success=True, content=result.output or "")
@@ -1183,14 +1189,15 @@ async def write_container_file(http_request: Request, body: ContainerFileWriteRe
         bak = body.path + ".bak"
         if not _SAFE_CONTAINER_SUBPATH_RE.fullmatch(bak):
             raise HTTPException(status_code=400, detail="Backup path invalid")
+        mapper = _container_mapper(get_session_vyos_service(http_request))
         ssh_conn = await _get_ssh_connection(http_request)
         try:
             await asyncio.wait_for(
-                ssh_conn.run(f"sudo cp {shlex.quote(body.path)} {shlex.quote(bak)} 2>/dev/null || true", check=False),
+                ssh_conn.run(mapper.back_up_file_command(body.path, bak), check=False),
                 timeout=_SSH_QUICK_TIMEOUT,
             )
             result = await asyncio.wait_for(
-                ssh_conn.run(f"sudo tee {shlex.quote(body.path)} > /dev/null", input=body.content, check=False),
+                ssh_conn.run(mapper.write_file_command(body.path), input=body.content, check=False),
                 timeout=_SSH_QUICK_TIMEOUT,
             )
             success = result.exit_status == 0
@@ -1222,7 +1229,8 @@ async def remove_container_dir(http_request: Request, body: ContainerRmdirReques
     await require_write_permission(http_request, FeatureGroup.CONTAINER)
     try:
         _require_container_path(body.path)
-        return await _run_shell_command(http_request, f"sudo rm -rf {shlex.quote(body.path)}")
+        mapper = _container_mapper(get_session_vyos_service(http_request))
+        return await _run_shell_command(http_request, mapper.remove_dir_command(body.path))
     except HTTPException:
         raise
     except Exception:

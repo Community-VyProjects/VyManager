@@ -555,3 +555,18 @@ def test_running_image_needs_the_read_permission_and_no_ssh_key(monkeypatch):
     resp = client.get(RUNNING, params={"container_name": "web"})
     assert resp.status_code == 200, resp.text
     assert asked == [container_mod.FeatureGroup.CONTAINER]
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_mapper_shell_commands(version):
+    """The exact lines the shell receives; a path is one argument whatever it holds."""
+    mapper = get_container_mapper(version)
+    base = "/config/containers"
+    assert mapper.base_dir_check_command() == f"test -d {base} && echo exists || echo missing"
+    assert mapper.make_dirs_command([base]) == f"sudo mkdir -p {base}"
+    assert mapper.make_dirs_command([f"{base}/a", "/x y;z"]) == f"sudo mkdir -p {base}/a '/x y;z'"
+    assert mapper.touch_files_command([f"{base}/a", "/x y"]) == f"sudo touch {base}/a '/x y'"
+    assert mapper.read_file_command("/x y") == "sudo cat '/x y'"
+    assert mapper.back_up_file_command("/x y", "/x y.bak") == "sudo cp '/x y' '/x y.bak' 2>/dev/null || true"
+    assert mapper.write_file_command("/x y") == "sudo tee '/x y' > /dev/null"
+    assert mapper.remove_dir_command("/x y") == "sudo rm -rf '/x y'"
