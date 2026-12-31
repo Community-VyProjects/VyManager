@@ -21,6 +21,10 @@ import pytest
 from batch_dispatch import internal_builder_methods
 from tests.value_check_rows import check_stored_number_reaches_the_path
 from vyos_builders.system.system_batch_builder import SystemBatchBuilder
+from vyos_mappers.system.config_parse import parse_key_options
+
+SHA512 = "$6$abc$" + "h" * 86
+YESCRYPT = "$y$j9T$salt$" + "h" * 43
 
 ROLLING = "2026.09.23-0027-rolling"
 V14_VERSIONS = ["1.4", "1.4.3"]
@@ -176,6 +180,14 @@ COMMON_CASES = [
     ("delete_time_zone", ("_",), "delete", ["system", "time-zone"]),
     ("delete_update_check_auto_check", ("_",), "delete", ["system", "update-check", "auto-check"]),
     ("delete_update_check_url", ("_",), "delete", ["system", "update-check", "url"]),
+    ("delete_user_disable", ("alice",), "delete", ["system", "login", "user", "alice", "disable"]),
+    ("delete_user_home_directory", ("alice",), "delete", ["system", "login", "user", "alice", "home-directory"]),
+    ("delete_user_otp", ("alice",), "delete", ["system", "login", "user", "alice", "authentication", "otp"]),
+    ("delete_user_otp_key", ("alice",), "delete", ["system", "login", "user", "alice", "authentication", "otp", "key"]),
+    ("delete_user_otp_rate_limit", ("alice",), "delete", ["system", "login", "user", "alice", "authentication", "otp", "rate-limit"]),
+    ("delete_user_otp_rate_time", ("alice",), "delete", ["system", "login", "user", "alice", "authentication", "otp", "rate-time"]),
+    ("delete_user_otp_window_size", ("alice",), "delete", ["system", "login", "user", "alice", "authentication", "otp", "window-size"]),
+    ("delete_user_public_key_options", ("alice", "laptop"), "delete", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "options"]),
     ("delete_user_full_name", ("alice",), "delete", ["system", "login", "user", "alice", "full-name"]),
     ("delete_user_public_key", ("alice", "laptop"), "delete", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop"]),
     ("set_acceleration_qat", ("_",), "set", ["system", "acceleration", "qat"]),
@@ -306,10 +318,17 @@ COMMON_CASES = [
     ("set_time_zone", ("_", "Europe/Amsterdam"), "set", ["system", "time-zone", "Europe/Amsterdam"]),
     ("set_update_check_auto_check", ("_",), "set", ["system", "update-check", "auto-check"]),
     ("set_update_check_url", ("_", "https://example.net/version.json"), "set", ["system", "update-check", "url", "https://example.net/version.json"]),
-    ("set_user_encrypted_password", ("alice", "$6$abc"), "set", ["system", "login", "user", "alice", "authentication", "encrypted-password", "$6$abc"]),
+    ("set_user_encrypted_password", ("alice", SHA512), "set", ["system", "login", "user", "alice", "authentication", "encrypted-password", SHA512]),
+    ("set_user_disable", ("alice",), "set", ["system", "login", "user", "alice", "disable"]),
+    ("set_user_home_directory", ("alice", "/home/noc"), "set", ["system", "login", "user", "alice", "home-directory", "/home/noc"]),
+    ("set_user_otp_key", ("alice", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), "set", ["system", "login", "user", "alice", "authentication", "otp", "key", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]),
+    ("set_user_otp_rate_limit", ("alice", "5"), "set", ["system", "login", "user", "alice", "authentication", "otp", "rate-limit", "5"]),
+    ("set_user_otp_rate_time", ("alice", "60"), "set", ["system", "login", "user", "alice", "authentication", "otp", "rate-time", "60"]),
+    ("set_user_otp_window_size", ("alice", "4"), "set", ["system", "login", "user", "alice", "authentication", "otp", "window-size", "4"]),
+    ("set_user_public_key_options", ("alice", "laptop", "no-pty"), "set", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "options", "no-pty"]),
     ("set_user_full_name", ("alice", "Alice Example"), "set", ["system", "login", "user", "alice", "full-name", "Alice Example"]),
     ("set_user_plaintext_password", ("alice", "pw"), "set", ["system", "login", "user", "alice", "authentication", "plaintext-password", "pw"]),
-    ("set_user_public_key", ("alice", "laptop", "AAAAC3Nza"), "set", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "key", "AAAAC3Nza"]),
+    ("set_user_public_key", ("alice", "laptop", "AAAAC3NzaC1l"), "set", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "key", "AAAAC3NzaC1l"]),
     ("set_user_public_key_type", ("alice", "laptop", "ssh-ed25519"), "set", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "type", "ssh-ed25519"]),
 ]
 
@@ -413,6 +432,9 @@ V15_CASES = [
     ("delete_syslog_remote_tls_ca_certificate", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "tls", "ca-certificate"]),
     ("delete_syslog_remote_tls_certificate", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "tls", "certificate"]),
     ("delete_syslog_remote_tls_permitted_peer", ("192.0.2.10", "logs.example.com"), "delete", ["system", "syslog", "remote", "192.0.2.10", "tls", "permitted-peer", "logs.example.com"]),
+    ("delete_user_operator", ("alice",), "delete", ["system", "login", "user", "alice", "operator"]),
+    ("delete_user_operator_group", ("alice", "noc"), "delete", ["system", "login", "user", "alice", "operator", "group", "noc"]),
+    ("delete_user_principal", ("alice", "ann"), "delete", ["system", "login", "user", "alice", "authentication", "principal", "ann"]),
     ("delete_watchdog_module", ("_",), "delete", ["system", "watchdog", "module"]),
     ("delete_watchdog_reboot_timeout", ("_",), "delete", ["system", "watchdog", "reboot-timeout"]),
     ("delete_watchdog_shutdown_timeout", ("_",), "delete", ["system", "watchdog", "shutdown-timeout"]),
@@ -457,6 +479,8 @@ V15_CASES = [
     ("set_syslog_remote_tls_ca_certificate", ("192.0.2.10", "LOG-CA"), "set", ["system", "syslog", "remote", "192.0.2.10", "tls", "ca-certificate", "LOG-CA"]),
     ("set_syslog_remote_tls_certificate", ("192.0.2.10", "router"), "set", ["system", "syslog", "remote", "192.0.2.10", "tls", "certificate", "router"]),
     ("set_syslog_remote_tls_permitted_peer", ("192.0.2.10", "logs.example.com"), "set", ["system", "syslog", "remote", "192.0.2.10", "tls", "permitted-peer", "logs.example.com"]),
+    ("set_user_operator_group", ("alice", "noc"), "set", ["system", "login", "user", "alice", "operator", "group", "noc"]),
+    ("set_user_principal", ("alice", "ann"), "set", ["system", "login", "user", "alice", "authentication", "principal", "ann"]),
     ("set_watchdog_module", ("_", "softdog"), "set", ["system", "watchdog", "module", "softdog"]),
     ("set_watchdog_reboot_timeout", ("_", "120"), "set", ["system", "watchdog", "reboot-timeout", "120"]),
     ("set_watchdog_shutdown_timeout", ("_", "300"), "set", ["system", "watchdog", "shutdown-timeout", "300"]),
@@ -651,6 +675,113 @@ def test_a_permitted_peer_keeps_its_spaces_and_commas():
     path = ["system", "syslog", "remote", "192.0.2.10", "tls", "permitted-peer", peer]
     assert _run("1.5", "set_syslog_remote_tls_permitted_peer", ("192.0.2.10", peer)) == [("set", path)]
     assert _run("1.5", "delete_syslog_remote_tls_permitted_peer", ("192.0.2.10", peer)) == [("delete", path)]
+
+
+OTP_KEY_TEXT = "one-time password key must be 26 to 10000 letters or digits from 2 to 7"
+# Sets of the login user leaves with a shape check: (versions, method, args, refusal).
+LOGIN_USER_BAD_SHAPES = [
+    *[
+        (("1.4", "1.5"), "set_user_otp_key", ("alice", key), OTP_KEY_TEXT)
+        for key in ("***", "A" * 25, "A" * 10001, "A" * 25 + "1", "A" * 26 + "=", "A" * 26 + "\n")
+    ],
+    *[
+        (("1.4", "1.5"), "set_user_home_directory", ("alice", path), "home directory must be an absolute path")
+        for path in ("/", "home/x", "/home/x/", "/home//x", "/home/../etc", "/home/.", "/home/a b", "/hom\u00e9", "/x\n")
+    ],
+    *[
+        (("1.4", "1.5"), "set_user_public_key_options", ("alice", "laptop", options), "SSH key options must have spaces only")
+        for options in (
+            "no-pty\nssh-rsa AAAA", "command='x'", " ", "", 'from="192.0.2.0/24", no-pty', "no-pty no-X11-forwarding",
+            'command="date', "command=&quot;date", 'command="date\\"', "#no-pty", 'command="a\nb"',
+        )
+    ],
+    *[
+        (("1.4", "1.5"), "set_user_public_key", ("alice", "laptop", body), "SSH key data must be one base64 text")
+        for body in ("", "AAAA\nssh-rsa BBBB", "AAAA\n", "AAAA me@laptop", "AAAAA", "AAAA=", "AA=A")
+    ],
+    *[
+        (("1.4", "1.5"), method, ("alice", name, value), "SSH key name must not")
+        for method, value in (
+            ("set_user_public_key_type", "ssh-ed25519"),
+            ("set_user_public_key", "AAAA"),
+            ("set_user_public_key_options", "no-pty"),
+        )
+        for name in ("lap\ntop", "lap'top", 'lap"top')
+    ],
+    *[
+        (("1.4", "1.5"), method, ("192.0.2.1", key), "server key must be 1 to 128 ASCII characters without white space")
+        for method in ("set_radius_server_key", "set_tacacs_server_key")
+        for key in ("", "it's", 'a"b', "k" * 129, "cl\u00e9", "a key", "k 3\n198.51.100.9:1812 other", "k\nserver=198.51.100.9")
+    ],
+    (("1.4", "1.5"), "set_pre_login_banner", ("_", "Don't"), "pre-login banner must not contain a quote"),
+    (("1.4", "1.5"), "set_post_login_banner", ("_", 'a "b"'), "post-login banner must not contain a quote"),
+    *[(("1.5",), "set_operator_group_allow", (name, "show"), "operator group must be 1 to 100") for name in ("a b", "a" * 101)],
+    (("1.5",), "set_operator_group_allow", ("noc", "show 'x'"), "allowed command must not contain a quote"),
+    (("1.5",), "set_operator_group_allow", ("noc", "show\nx"), "control characters"),
+    *[(("1.4", "1.5"), "set_login_user", (name,), "user name must be 1 to 100") for name in ("a b", "a/b", "a" * 101, "a\n")],
+    (("1.4", "1.5"), "set_user_full_name", ("alice", "Ann: admin"), "full name must not contain a colon"),
+    (("1.4", "1.5"), "set_user_full_name", ("alice", "O'Brien"), "full name must not contain a quote"),
+    (("1.4", "1.5"), "set_user_plaintext_password", ("alice", "it's"), "password must not contain a quote"),
+    *[
+        (("1.4", "1.5"), "set_user_encrypted_password", ("alice", value), "must be a password hash this device takes")
+        for value in ("***", "notahash", "$6$abc", SHA512 + "\n")
+    ],
+    (("1.4",), "set_user_encrypted_password", ("alice", YESCRYPT), "must be a password hash this device takes"),
+    *[
+        (("1.5",), "set_user_principal", ("alice", name), "principal must be 1 to 100")
+        for name in ("a@b", "a b", "a" * 101, "a\n", "\u00e9")
+    ],
+    (("1.5",), "set_user_operator_group", ("alice", "a b"), "operator group must not be empty or contain whitespace"),
+]
+
+
+@pytest.mark.parametrize("versions, method, args, message", LOGIN_USER_BAD_SHAPES)
+def test_a_login_user_value_the_lab_refuses_is_rejected(versions, method, args, message):
+    for version in versions:
+        builder = SystemBatchBuilder(version=version)
+        with pytest.raises(ValueError, match=message) as caught:
+            getattr(builder, method)(*args)
+        assert builder.is_empty()
+        if method == "set_user_otp_key":
+            assert str(caught.value) == OTP_KEY_TEXT  # never the typed key
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_the_login_user_values_the_lab_takes(version):
+    user = ["system", "login", "user", "alice"]
+    hashes = ["!", "*", "a" * 13, "$1$s$" + "h" * 22, "$5$rounds=5000$s$" + "h" * 43, "$6$$" + "h" * 86, SHA512]
+    for value in hashes + ([YESCRYPT] if version == "1.5" else []):
+        path = [*user, "authentication", "encrypted-password", value]
+        assert _run(version, "set_user_encrypted_password", ("alice", value)) == [("set", path)]
+    for text in ("\u5f20\u3000\u4f1f", "Ann\u00a0B"):
+        assert _run(version, "set_user_full_name", ("alice", text)) == [("set", [*user, "full-name", text])]
+        path = [*user, "authentication", "plaintext-password", text]
+        assert _run(version, "set_user_plaintext_password", ("alice", text)) == [("set", path)]
+    banner = ["system", "login", "banner", "pre-login", "Line 1\nLine 2"]
+    assert _run(version, "set_pre_login_banner", ("_", "Line 1\nLine 2")) == [("set", banner)]
+    for protocol in ("radius", "tacacs"):
+        path = ["system", "login", protocol, "server", "192.0.2.1", "key", "k!#=~" + "k" * 123]
+        assert _run(version, f"set_{protocol}_server_key", ("192.0.2.1", path[-1])) == [("set", path)]
+    for body in ("AAAA", "AAAAAA==", "AAAAAA+/AAA="):
+        path = [*user, "authentication", "public-keys", "me@my laptop", "key", body]
+        assert _run(version, "set_user_public_key", ("alice", "me@my laptop", body)) == [("set", path)]
+    for key in ("a" * 26, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", "A" * 10000):
+        assert _run(version, "set_user_otp_key", ("alice", key)) == [("set", [*user, "authentication", "otp", "key", key])]
+    for path in ("/home/noc", "/data", "/config/user-data/a.b_c-1", "/home/..x", "/home/.x"):
+        assert _run(version, "set_user_home_directory", ("alice", path)) == [("set", [*user, "home-directory", path])]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_key_options_are_stored_as_the_router_takes_them_and_read_back_as_typed(version):
+    typed = 'from="192.0.2.0/24,!192.0.2.9",command="/bin/date -u",no-pty'
+    stored = "from=&quot;192.0.2.0/24,!192.0.2.9&quot;,command=&quot;/bin/date -u&quot;,no-pty"
+    path = ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "options", stored]
+    assert _run(version, "set_user_public_key_options", ("alice", "laptop", typed)) == [("set", path)]
+    # Typed in the router's own spelling, the same value is stored.
+    assert _run(version, "set_user_public_key_options", ("alice", "laptop", stored)) == [("set", path)]
+    assert parse_key_options(stored) == typed
+    escaped = 'command="echo \\"a b\\"",no-pty'
+    assert _run(version, "set_user_public_key_options", ("alice", "laptop", escaped))[0][1][-1] == escaped.replace('"', "&quot;")
 
 
 def test_version_lists_reject_the_other_versions_values():
@@ -860,6 +991,9 @@ RANGE_OPS = [
     ("set_ip_tcp_mss_base", ("_", "{}"), "ip_tcp_mss_base", None),
     ("set_ip_tcp_mss_floor", ("_", "{}"), "ip_tcp_mss_floor", None),
     ("set_login_timeout", ("_", "{}"), "login_timeout", None),
+    ("set_user_otp_rate_limit", ("alice", "{}"), "login_otp_rate_limit", None),
+    ("set_user_otp_rate_time", ("alice", "{}"), "login_otp_rate_time", None),
+    ("set_user_otp_window_size", ("alice", "{}"), "login_otp_window_size", None),
     ("set_logrotate_atop_max_size", ("_", "{}"), "logrotate_atop_max_size", None),
     ("set_logrotate_atop_rotate", ("_", "{}"), "logrotate_atop_rotate", None),
     ("set_logrotate_messages_max_size", ("_", "{}"), "logrotate_messages_max_size", None),
@@ -913,6 +1047,9 @@ SHARED_RANGES = {
     "ip_import_table": (1, 252),
     "ip_tcp_mss_base": (48, 1460),
     "ip_tcp_mss_floor": (48, 1460),
+    "login_otp_rate_limit": (1, 10),
+    "login_otp_rate_time": (15, 600),
+    "login_otp_window_size": (1, 21),
     "login_timeout": (5, 604800),
     "logrotate_atop_max_size": (1, 1024),
     "logrotate_atop_rotate": (1, 100),

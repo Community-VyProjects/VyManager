@@ -72,30 +72,33 @@ export function OperatorGroupModal({ open, onOpenChange, group, existingNames, o
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="operator-group-name">{tc("name")}</Label>
-            <Input
-              id="operator-group-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={isEdit}
-              autoComplete="off"
-            />
-          </div>
+          {/* Every field is locked while the save runs. */}
+          <fieldset disabled={loading} className="space-y-4 min-w-0">
+            <div className="space-y-2">
+              <Label htmlFor="operator-group-name">{tc("name")}</Label>
+              <Input
+                id="operator-group-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={isEdit}
+                autoComplete="off"
+              />
+            </div>
 
-          <MultiValueInput
-            id="operator-group-allow"
-            label={t("operatorGroups.allow")}
-            values={allow}
-            onChange={setAllow}
-            draft={allowDraft}
-            onDraftChange={setAllowDraft}
-            // eslint-disable-next-line vymanager/no-untranslated-text -- example op-mode command, typed literally
-            placeholder="show interfaces"
-            addLabel={tc("addValue", { label: t("operatorGroups.allow") })}
-            removeLabel={(value) => tc("removeValue", { value })}
-            disabled={loading}
-          />
+            <MultiValueInput
+              id="operator-group-allow"
+              label={t("operatorGroups.allow")}
+              values={allow}
+              onChange={setAllow}
+              draft={allowDraft}
+              onDraftChange={setAllowDraft}
+              // eslint-disable-next-line vymanager/no-untranslated-text -- example op-mode command, typed literally
+              placeholder="show interfaces"
+              addLabel={tc("addValue", { label: t("operatorGroups.allow") })}
+              removeLabel={(value) => tc("removeValue", { value })}
+              disabled={loading}
+            />
+          </fieldset>
 
           <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">

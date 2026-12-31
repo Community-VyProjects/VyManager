@@ -231,6 +231,14 @@ class SystemInfo(BaseModel):
 class LoginSshKey(BaseModel):
     key_name: str
     key_type: Optional[str] = None
+    options: Optional[str] = None
+
+
+class LoginOtp(BaseModel):
+    key: Optional[str] = None  # "***" when stored; never the secret
+    rate_limit: Optional[int] = None
+    rate_time: Optional[int] = None
+    window_size: Optional[int] = None
 
 
 class LoginUser(BaseModel):
@@ -238,6 +246,11 @@ class LoginUser(BaseModel):
     full_name: Optional[str] = None
     has_password: bool = False
     ssh_keys: List[LoginSshKey] = Field(default_factory=list)
+    disabled: bool = False
+    home_directory: Optional[str] = None
+    otp: Optional[LoginOtp] = None
+    principals: List[str] = Field(default_factory=list)  # 1.5 only
+    operator_groups: List[str] = Field(default_factory=list)  # 1.5 only
 
 
 class LoginBanners(BaseModel):

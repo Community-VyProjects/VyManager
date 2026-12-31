@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Card,
   CardContent,
@@ -29,6 +29,7 @@ import {
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
 import { loginSettingsOps, loginSettingsValues } from "@/lib/api/system-save-ops";
+import { operatorGroupUsers } from "./login-form";
 import { UserModal } from "./UserModal";
 import { SshKeyModal } from "./SshKeyModal";
 import { OperatorGroupModal } from "./OperatorGroupModal";
@@ -48,9 +49,22 @@ type Removal =
   | { kind: "key"; username: string; keyName: string }
   | { kind: "group"; name: string };
 
+/** The values of a list leaf in a table cell; an em dash for none. */
+function NameBadges({ names }: { names: string[] }) {
+  if (names.length === 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {names.map((name) => (
+        <Badge key={name} variant="outline" className="font-mono text-xs whitespace-normal break-all text-left">{name}</Badge>
+      ))}
+    </div>
+  );
+}
+
 export function UserManagementPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemLogin");
   const tc = useTranslations("common");
+  const locale = useLocale();
 
   // Modals get a fresh key per open so their fields seed from props.
   const [modalKey, setModalKey] = useState(0);
@@ -61,8 +75,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<OperatorGroup | null>(null);
 
-  // Page-level removal confirm; the action outlives close so the text does not flip.
-  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  // Page-level removal confirm; the subject outlives close so the text does not flip.
+  const [asked, setAsked] = useState<Removal | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { confirmRun } = useSettingsSave(onRefresh);
 
@@ -75,7 +89,13 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         { timeout: draft.timeout, maxSessions: draft.maxSessions },
         { timeout: capabilities.ranges.login_timeout, maxSessions: capabilities.ranges.max_login_session },
       );
-      if (!bad) return null;
+      if (!bad) {
+        const quoted = [
+          { field: t("users.preLoginBanner"), value: draft.preBanner },
+          { field: t("users.postLoginBanner"), value: draft.postBanner },
+        ].find(({ value }) => /['"]/.test(value));
+        return quoted ? t("users.bannerQuote", { field: quoted.field }) : null;
+      }
       const labels = { timeout: t("users.sessionTimeout"), maxSessions: t("users.maxLoginSessions") };
       return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },
@@ -84,6 +104,9 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   });
 
   const supportsOperatorGroups = capabilities.versioned_nodes["login operator-group"] === true;
+  const supportsUserGroups = capabilities.versioned_nodes["login user operator"] === true;
+  const supportsPrincipals = capabilities.versioned_nodes["login user authentication principal"] === true;
+  const userColumns = 4 + [supportsPrincipals, supportsUserGroups, !isReadOnly].filter(Boolean).length;
   const groups = config.login.operator_groups;
 
   const openUserModal = (user: LoginUser | null) => {
@@ -106,7 +129,15 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
 
   const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
-  const askRemoval = (removal: Removal) => {
+  const runRemoval = async (removal: Removal) => {
+    if (removal.kind === "group") {
+      // The router refuses this delete too, but says that the group does not exist.
+      const members = operatorGroupUsers(removal.name, config.login.users);
+      if (members.length > 0) {
+        const users = new Intl.ListFormat(locale, { type: "conjunction" }).format(members);
+        throw new Error(t("operatorGroups.inUse", { users }));
+      }
+    }
     const send = () =>
       removal.kind === "user"
         ? systemSettingsService.deleteUser(removal.username)
@@ -119,26 +150,41 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         : removal.kind === "key"
           ? t("users.keyRemoved")
           : t("operatorGroups.deleted");
-    setConfirm({
-      title:
-        removal.kind === "user"
-          ? t("users.deleteUserTitle")
-          : removal.kind === "key"
-            ? t("users.removeKeyTitle")
-            : t("operatorGroups.deleteTitle"),
-      description:
-        removal.kind === "user"
-          ? t.rich("users.deleteUserConfirm", { name: removal.username, strong })
-          : removal.kind === "key"
-            ? t.rich("users.removeKeyConfirm", { key: removal.keyName, user: removal.username, strong })
-            : t.rich("operatorGroups.deleteConfirm", { name: removal.name, strong }),
-      confirmLabel: removal.kind === "user" ? tc("delete") : tc("remove"),
-      failedMessage: tc("deleteFailed"),
-      destructive: true,
-      run: () => confirmRun(send, done, tc("deleteFailed")),
-    });
+    await confirmRun(send, done, tc("deleteFailed"));
+  };
+
+  const askRemoval = (removal: Removal) => {
+    setAsked(removal);
     setConfirmOpen(true);
   };
+
+  // Built on every render, so Apply decides the removal from the users shown now.
+  const confirm: PageConfirmAction | null = asked && {
+    title:
+      asked.kind === "user"
+        ? t("users.deleteUserTitle")
+        : asked.kind === "key"
+          ? t("users.removeKeyTitle")
+          : t("operatorGroups.deleteTitle"),
+    description:
+      asked.kind === "user"
+        ? t.rich("users.deleteUserConfirm", { name: asked.username, strong })
+        : asked.kind === "key"
+          ? t.rich("users.removeKeyConfirm", { key: asked.keyName, user: asked.username, strong })
+          : t.rich("operatorGroups.deleteConfirm", { name: asked.name, strong }),
+    confirmLabel: asked.kind === "user" ? tc("delete") : tc("remove"),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: () => runRemoval(asked),
+  };
+
+  /** The one-time password limits that are set; they commit without a key. */
+  const otpLimits = ({ otp }: LoginUser) =>
+    [
+      { label: t("userModal.otpRateLimit"), value: otp?.rate_limit },
+      { label: t("userModal.otpRateTime"), value: otp?.rate_time },
+      { label: t("userModal.otpWindowSize"), value: otp?.window_size },
+    ].filter((limit) => limit.value != null);
 
   return (
     <div className="space-y-6">
@@ -163,34 +209,57 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                 <TableHead>{t("users.fullName")}</TableHead>
                 <TableHead>{tc("password")}</TableHead>
                 <TableHead>{t("users.sshKeys")}</TableHead>
+                {supportsPrincipals && <TableHead>{t("users.principals")}</TableHead>}
+                {supportsUserGroups && <TableHead>{t("users.operatorGroups")}</TableHead>}
                 {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {config.login.users.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={isReadOnly ? 4 : 5} className="text-center text-muted-foreground py-6">
+                  <TableCell colSpan={userColumns} className="text-center text-muted-foreground py-6">
                     {t("users.empty")}
                   </TableCell>
                 </TableRow>
               ) : (
                 config.login.users.map((user) => (
                   <TableRow key={user.username}>
-                    <TableCell className="font-mono font-medium">{user.username}</TableCell>
-                    <TableCell>{user.full_name || <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell>
-                      {user.has_password ? (
-                        <Badge variant="secondary">{t("users.set")}</Badge>
-                      ) : (
-                        <Badge variant="outline">{tc("none")}</Badge>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-medium">{user.username}</span>
+                        {user.disabled && <Badge variant="secondary">{tc("disabled")}</Badge>}
+                      </div>
+                      {user.home_directory && (
+                        <div className="font-mono text-xs text-muted-foreground whitespace-normal break-all">{user.home_directory}</div>
                       )}
                     </TableCell>
+                    <TableCell>{user.full_name || <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {user.has_password ? (
+                          <Badge variant="secondary">{t("users.set")}</Badge>
+                        ) : (
+                          <Badge variant="outline">{tc("none")}</Badge>
+                        )}
+                        {user.otp?.key && <Badge variant="secondary">{t("users.oneTimePassword")}</Badge>}
+                      </div>
+                      {otpLimits(user).length > 0 && (
+                        <dl aria-label={t("users.oneTimePassword")} className="mt-1 text-xs text-muted-foreground">
+                          {otpLimits(user).map(({ label, value }) => (
+                            <div key={label} className="flex gap-1">
+                              <dt>{label}</dt>
+                              <dd className="font-mono">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-normal">
                       <div className="flex flex-wrap gap-1">
                         {user.ssh_keys.map((k) => (
                           <div key={k.key_name} className="flex items-center gap-1">
                             {isReadOnly ? (
-                              <Badge variant="outline" className="font-mono text-xs">
+                              <Badge variant="outline" className="font-mono text-xs whitespace-normal break-all text-left">
                                 {k.key_name}
                                 {k.key_type ? ` (${k.key_type})` : ""}
                               </Badge>
@@ -200,7 +269,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                                 onClick={() => openSshModal(user, k)}
                                 aria-label={t("users.editKey", { key: k.key_name })}
                               >
-                                <Badge variant="outline" className="font-mono text-xs hover:bg-muted">
+                                <Badge variant="outline" className="font-mono text-xs whitespace-normal break-all text-left hover:bg-muted">
                                   {k.key_name}
                                   {k.key_type ? ` (${k.key_type})` : ""}
                                 </Badge>
@@ -211,10 +280,13 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                                 type="button"
                                 className="text-muted-foreground hover:text-destructive"
                                 onClick={() => askRemoval({ kind: "key", username: user.username, keyName: k.key_name })}
-                                aria-label={t("users.removeKey")}
+                                aria-label={tc("removeValue", { value: k.key_name })}
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
+                            )}
+                            {k.options && (
+                              <span className="font-mono text-xs text-muted-foreground break-all">{k.options}</span>
                             )}
                           </div>
                         ))}
@@ -226,13 +298,15 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                             type="button"
                             className="text-muted-foreground hover:text-primary ml-1"
                             onClick={() => openSshModal(user, null)}
-                            aria-label={t("users.addSshKey")}
+                            aria-label={t("sshModal.title", { name: user.username })}
                           >
                             <Plus className="h-3 w-3" />
                           </button>
                         )}
                       </div>
                     </TableCell>
+                    {supportsPrincipals && <TableCell className="whitespace-normal"><NameBadges names={user.principals} /></TableCell>}
+                    {supportsUserGroups && <TableCell className="whitespace-normal"><NameBadges names={user.operator_groups} /></TableCell>}
                     {!isReadOnly && (
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
@@ -340,12 +414,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                   groups.map((group) => (
                     <TableRow key={group.name}>
                       <TableCell className="font-mono font-medium">{group.name}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {group.allow.map((cmd) => (
-                            <Badge key={cmd} variant="outline" className="font-mono text-xs">{cmd}</Badge>
-                          ))}
-                        </div>
+                      <TableCell className="whitespace-normal">
+                        <NameBadges names={group.allow} />
                       </TableCell>
                       {!isReadOnly && (
                         <TableCell className="text-right">
@@ -381,6 +451,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         onOpenChange={setUserModalOpen}
         user={editingUser}
         existingNames={config.login.users.map((u) => u.username)}
+        capabilities={capabilities}
+        groupNames={groups.map((g) => g.name)}
         onSuccess={onRefresh}
       />
 

@@ -19,6 +19,7 @@ from vyos_mappers.system import config_parse, system_versions
 from vyos_mappers.system.system import (
     CONNTRACK_GLOBAL_TIMEOUT_NODES,
     FLOW_ACCOUNTING_SFLOW_NODE,
+    PASSWORD_HASHES,
     SYSLOG_FILE_NODE,
     WATCHDOG_NODE,
     SystemMapper,
@@ -48,6 +49,7 @@ CAPS_V1_4 = {
     },
     "features": {"frr_profile": {"profiles": []}},
     "performance_multi": False,
+    "password_hashes": list(PASSWORD_HASHES),
     "netflow_optional": True,
 }
 
@@ -65,6 +67,7 @@ CAPS_V1_5 = {
     },
     "features": {"frr_profile": {"profiles": ["traditional", "datacenter"]}},
     "performance_multi": True,
+    "password_hashes": [*PASSWORD_HASHES, r"\$y\$[./A-Za-z0-9]+\$[./A-Za-z0-9]{0,86}\$[./A-Za-z0-9]{43}"],
     "netflow_optional": False,
 }
 
@@ -87,6 +90,8 @@ V15_NODES = {
     "flow-accounting netflow server source-interface",
     "frr profile",
     "login operator-group",
+    "login user authentication principal",
+    "login user operator",
     "option kernel cpu",
     "option kernel disable-hpet",
     "option kernel disable-mce",
@@ -477,6 +482,9 @@ def _batch(client, item, *ops):
         ("1.4", "_", "set_syslog_marker_disable", None, "syslog marker disable"),
         ("1.4", "192.0.2.10", "set_syslog_remote_tls", None, "syslog remote tls"),
         ("1.4", "192.0.2.10", "set_syslog_remote_vrf", "MGMT", "syslog remote vrf"),
+        ("1.4", "alice", "set_user_principal", "ann", "login user authentication principal"),
+        ("1.4", "alice", "set_user_operator_group", "noc", "login user operator"),
+        ("1.4", "alice", "delete_user_operator", None, "login user operator"),
         ("1.5", "_", "set_syslog_vrf", "MGMT", "syslog vrf"),
         ("1.5", "router.log", "set_syslog_file_archive_size", "10", "syslog file"),
         ("1.5", "router.log", "set_syslog_file_facility", "kern,info", "syslog file"),

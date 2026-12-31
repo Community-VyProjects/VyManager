@@ -28,6 +28,7 @@ import {
   kernelOps,
   lcdOps,
   loginSettingsOps,
+  loginUserValues,
   logsOps,
   maskArchiveLocation,
   netflowOps,
@@ -845,44 +846,114 @@ describe("login and auth settings ops", () => {
 
 describe("named entry ops", () => {
   it("login user create and update", () => {
-    assert.deepEqual(userCreateOps({ fullName: " Ann ", password: "s3cret", encrypted: false }), [
+    const blank = loginUserValues(null);
+    assert.deepEqual(userCreateOps({ ...blank, fullName: " Ann ", password: "s3cret" }), [
       { op: "set_login_user" },
       { op: "set_user_full_name", value: "Ann" },
       { op: "set_user_plaintext_password", value: "s3cret" },
     ]);
-    assert.deepEqual(userCreateOps({ fullName: "", password: "$6$salt$hash", encrypted: true }), [
+    assert.deepEqual(userCreateOps({ ...blank, password: "$6$salt$hash", encrypted: true }), [
       { op: "set_login_user" },
       { op: "set_user_encrypted_password", value: "$6$salt$hash" },
     ]);
-    const user: LoginUser = { username: "ann", full_name: "Ann", has_password: true, ssh_keys: [] };
+    const user: LoginUser = {
+      username: "ann", full_name: "Ann", has_password: true, ssh_keys: [], disabled: false, home_directory: null, otp: null,
+      principals: [], operator_groups: [],
+    };
+    const loaded = loginUserValues(user);
     // A blank password keeps the stored one; an unchanged name sends nothing.
     for (const password of ["", "  "]) {
       for (const encrypted of [false, true]) {
-        assert.deepEqual(userUpdateOps(user, { fullName: "Ann", password, encrypted }), []);
+        assert.deepEqual(userUpdateOps(user, { ...loaded, password, encrypted }), []);
       }
     }
-    assert.deepEqual(userUpdateOps(user, { fullName: "Ann", password: " a b ", encrypted: false }),
+    assert.deepEqual(userUpdateOps(user, { ...loaded, password: " a b " }),
       [{ op: "set_user_plaintext_password", value: " a b " }]);
-    assert.deepEqual(userUpdateOps(user, { fullName: "", password: "", encrypted: false }), [
+    assert.deepEqual(userUpdateOps(user, { ...loaded, fullName: "" }), [
       { op: "delete_user_full_name" },
     ]);
-    assert.deepEqual(userUpdateOps(user, { fullName: "Bo", password: "n3w", encrypted: false }), [
+    assert.deepEqual(userUpdateOps(user, { ...loaded, fullName: "Bo", password: "n3w" }), [
       { op: "set_user_full_name", value: "Bo" },
       { op: "set_user_plaintext_password", value: "n3w" },
     ]);
   });
 
+  const FULL_USER: LoginUser = {
+    username: "ann", full_name: "Ann", has_password: true, ssh_keys: [], disabled: true, home_directory: "/home/noc",
+    otp: { key: MASKED_SECRET, rate_limit: 5, rate_time: 60, window_size: 4 }, principals: ["ann", "bob"], operator_groups: ["noc", "audit"],
+  };
+  const OTP_KEY = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+  it("every leaf of a login user: set on create, untouched on an unchanged save, deleted when cleared", () => {
+    const loaded = loginUserValues(FULL_USER);
+    assert.deepEqual(userUpdateOps(FULL_USER, loaded), []);
+    assert.deepEqual(userCreateOps({ ...loaded, otpKey: ` ${OTP_KEY} `, homeDirectory: " /home/noc ", otpRateLimit: "05" }), [
+      { op: "set_login_user" },
+      { op: "set_user_full_name", value: "Ann" },
+      { op: "set_user_home_directory", value: "/home/noc" },
+      { op: "set_user_otp_key", value: OTP_KEY },
+      { op: "set_user_otp_rate_limit", value: "5" },
+      { op: "set_user_otp_rate_time", value: "60" },
+      { op: "set_user_otp_window_size", value: "4" },
+      { op: "set_user_principal", value: "ann" },
+      { op: "set_user_principal", value: "bob" },
+      { op: "set_user_operator_group", value: "noc" },
+      { op: "set_user_operator_group", value: "audit" },
+      { op: "set_user_disable" },
+    ]);
+    assert.deepEqual(userUpdateOps(FULL_USER, { ...loginUserValues(null), fullName: "Ann" }), [
+      { op: "delete_user_home_directory" },
+      { op: "delete_user_otp" },
+      { op: "delete_user_principal", value: "ann" },
+      { op: "delete_user_principal", value: "bob" },
+      // The commit refuses a bare `operator`.
+      { op: "delete_user_operator" },
+      { op: "delete_user_disable" },
+    ]);
+  });
+
+  it("one-time password leaves are diffed one by one while any stays, and the mask is never sent", () => {
+    const loaded = loginUserValues(FULL_USER);
+    assert.deepEqual(userUpdateOps(FULL_USER, { ...loaded, otpKey: "" }), [{ op: "delete_user_otp_key" }]);
+    assert.deepEqual(userUpdateOps(FULL_USER, { ...loaded, otpKey: OTP_KEY, otpRateTime: "" }), [
+      { op: "set_user_otp_key", value: OTP_KEY },
+      { op: "delete_user_otp_rate_time" },
+    ]);
+    assert.deepEqual(userUpdateOps(FULL_USER, { ...loaded, otpRateLimit: "", otpRateTime: "", otpWindowSize: " " }), [
+      { op: "delete_user_otp_rate_limit" },
+      { op: "delete_user_otp_rate_time" },
+      { op: "delete_user_otp_window_size" },
+    ]);
+    // A bare node already there is not touched by another edit.
+    const bare = { ...FULL_USER, otp: { key: null, rate_limit: null, rate_time: null, window_size: null } };
+    assert.deepEqual(userUpdateOps(bare, { ...loginUserValues(bare), disabled: false }), [{ op: "delete_user_disable" }]);
+  });
+
+  it("a principal or operator group is removed by value while another stays", () => {
+    const loaded = loginUserValues(FULL_USER);
+    assert.deepEqual(userUpdateOps(FULL_USER, { ...loaded, principals: ["bob", "cy"], operatorGroups: ["audit", "ops"] }), [
+      { op: "delete_user_principal", value: "ann" },
+      { op: "set_user_principal", value: "cy" },
+      { op: "delete_user_operator_group", value: "noc" },
+      { op: "set_user_operator_group", value: "ops" },
+    ]);
+  });
+
   it("SSH key add and update", () => {
-    assert.deepEqual(sshKeyAddOps("laptop", "ssh-ed25519", "AAAAC3"), [
+    assert.deepEqual(sshKeyAddOps("laptop", "ssh-ed25519", " AAAAC3 ", ""), [
       { op: "set_user_public_key_type", value: "laptop,ssh-ed25519" },
       { op: "set_user_public_key", value: "laptop,AAAAC3" },
     ]);
-    const key = { key_name: "laptop", key_type: "ssh-ed25519" };
+    const options = 'no-pty,from="192.0.2.0/24"';
+    assert.deepEqual(sshKeyAddOps("laptop", "ssh-ed25519", "AAAAC3", ` ${options} `).at(-1),
+      { op: "set_user_public_key_options", value: `laptop,${options}` });
+    const key = { key_name: "laptop", key_type: "ssh-ed25519", options };
     // Same type and a blank body keep the stored key.
-    assert.deepEqual(sshKeyUpdateOps(key, "ssh-ed25519", " "), []);
-    assert.deepEqual(sshKeyUpdateOps(key, "ssh-rsa", " AAAAB3 "), [
+    assert.deepEqual(sshKeyUpdateOps(key, "ssh-ed25519", " ", options), []);
+    assert.deepEqual(sshKeyUpdateOps(key, "ssh-rsa", " AAAAB3 ", " "), [
       { op: "set_user_public_key_type", value: "laptop,ssh-rsa" },
       { op: "set_user_public_key", value: "laptop,AAAAB3" },
+      { op: "delete_user_public_key_options", value: "laptop" },
     ]);
   });
 

@@ -115,64 +115,68 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="auth-server-address">{t("auth.serverAddress")}</Label>
-            <Input
-              id="auth-server-address"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              disabled={isEdit}
-              placeholder="192.0.2.10"
-              autoComplete="off"
-            />
-          </div>
+          {/* Every field is locked while the save runs. */}
+          <fieldset disabled={loading} className="space-y-4 min-w-0">
+            <div className="space-y-2">
+              <Label htmlFor="auth-server-address">{t("auth.serverAddress")}</Label>
+              <Input
+                id="auth-server-address"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                disabled={isEdit}
+                placeholder="192.0.2.10"
+                autoComplete="off"
+              />
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="auth-server-key">{t("auth.sharedKey")}</Label>
-            <SecretInput
-              id="auth-server-key"
-              value={values.key}
-              onChange={(e) => update({ key: e.target.value })}
-              placeholder={isEdit ? t("leaveBlankToKeep") : t("auth.secretPlaceholder")}
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="auth-server-key">{t("auth.sharedKey")}</Label>
+              <SecretInput
+                id="auth-server-key"
+                value={values.key}
+                onChange={(e) => update({ key: e.target.value })}
+                placeholder={isEdit ? t("leaveBlankToKeep") : t("auth.secretPlaceholder")}
+              />
+            </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <NumberField
-              id="auth-server-port"
-              label={tc("port")}
-              value={values.port}
-              onChange={(port) => update({ port })}
-              range={portRange}
-            />
-            {isRadius && (
-              <>
-                <NumberField
-                  id="auth-server-priority"
-                  label={t("auth.priority")}
-                  value={values.priority}
-                  onChange={(priority) => update({ priority })}
-                  range={ranges.radius_server_priority}
-                />
-                <NumberField
-                  id="auth-server-timeout"
-                  label={tc("timeoutSeconds")}
-                  value={values.timeout}
-                  onChange={(timeout) => update({ timeout })}
-                  range={ranges.radius_server_timeout}
-                />
-              </>
-            )}
-          </div>
+            <div className="grid grid-cols-3 gap-3">
+              <NumberField
+                id="auth-server-port"
+                label={tc("port")}
+                value={values.port}
+                onChange={(port) => update({ port })}
+                range={portRange}
+              />
+              {isRadius && (
+                <>
+                  <NumberField
+                    id="auth-server-priority"
+                    label={t("auth.priority")}
+                    value={values.priority}
+                    onChange={(priority) => update({ priority })}
+                    range={ranges.radius_server_priority}
+                  />
+                  <NumberField
+                    id="auth-server-timeout"
+                    label={tc("timeoutSeconds")}
+                    value={values.timeout}
+                    onChange={(timeout) => update({ timeout })}
+                    range={ranges.radius_server_timeout}
+                  />
+                </>
+              )}
+            </div>
 
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="auth-server-disable"
-              checked={values.disable}
-              onCheckedChange={(v) => update({ disable: v === true })}
-            />
-            <Label htmlFor="auth-server-disable">{t("auth.disableServer")}</Label>
-          </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="auth-server-disable"
+                checked={values.disable}
+                onCheckedChange={(v) => update({ disable: v === true })}
+                disabled={loading}
+              />
+              <Label htmlFor="auth-server-disable">{t("auth.disableServer")}</Label>
+            </div>
+          </fieldset>
 
           <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">

@@ -8,9 +8,7 @@
     "sshKeys": "SSH Keys",
     "empty": "No users configured",
     "set": "Set",
-    "removeKey": "Remove key",
     "editKey": "Edit key {key}",
-    "addSshKey": "Add SSH key",
     "loginTitle": "Login Settings",
     "sessionTimeout": "Session Timeout (seconds)",
     "maxLoginSessions": "Max Login Sessions",
@@ -22,7 +20,10 @@
     "deleteUserTitle": "Delete User",
     "deleteUserConfirm": "Are you sure you want to delete user <strong>{name}</strong>? This cannot be undone.",
     "removeKeyTitle": "Remove SSH Key",
-    "removeKeyConfirm": "Remove key <strong>{key}</strong> from <strong>{user}</strong>?"
+    "removeKeyConfirm": "Remove key <strong>{key}</strong> from <strong>{user}</strong>?",
+    "principals": "Certificate Principals",
+    "oneTimePassword": "One-time password",
+    "bannerQuote": "{field} cannot contain a quote."
   },
   "userModal": {
     "usernameRequired": "Username is required.",
@@ -33,11 +34,23 @@
     "encryptedPassword": "Encrypted password (crypt hash)",
     "confirmPassword": "Confirm Password",
     "createUser": "Create User",
-    "fullNamePlaceholder": "Administrator"
+    "fullNamePlaceholder": "Administrator",
+    "homeDirectory": "Home Directory",
+    "otpKey": "One-Time Password Key",
+    "otpRateLimit": "Login Attempts",
+    "otpRateTime": "Attempt Period (seconds)",
+    "otpWindowSize": "Valid Codes",
+    "disableUser": "Disable this user",
+    "homeDirectoryInvalid": "The home directory must be an absolute path such as /home/admin: letters, digits, dots, hyphens and underscores between single slashes, with no closing slash and no . or .. part.",
+    "otpKeyInvalid": "The one-time password key needs at least 26 characters: letters and the digits 2 to 7.",
+    "principalInvalid": "{value} is not a valid principal: use 1 to 100 letters, digits, dots, hyphens and underscores.",
+    "usernameInvalid": "The username may hold 1 to 100 letters, digits, dots, hyphens and underscores.",
+    "fullNameInvalid": "The full name cannot contain a colon or a quote.",
+    "passwordQuote": "The password cannot contain a quote.",
+    "passwordHashInvalid": "This is not a password hash the router accepts."
   },
   "sshModal": {
     "keyNameRequired": "Key name is required.",
-    "keyNameComma": "Key name cannot contain a comma.",
     "keyTypeRequired": "Key type is required.",
     "keyDataRequired": "Key data is required.",
     "saved": "SSH key {key} saved",
@@ -47,8 +60,11 @@
     "keyType": "Key Type",
     "selectKeyType": "Select key type",
     "keyData": "Public Key Data",
-    "keyDataHint": "Paste the key data only (without the key type prefix or comment).",
-    "addKey": "Add Key"
+    "addKey": "Add Key",
+    "options": "Options",
+    "keyDataInvalid": "The key data must be one complete base64 text without spaces or line breaks. Leave out the key type and the comment.",
+    "keyNameInvalid": "Key name cannot contain a comma or a quote.",
+    "optionsInvalid": "The options may hold spaces only inside closed double quotes, no single quotes, and no # at the start."
   },
   "auth": {
     "serverRequired": "Server address is required",
@@ -87,7 +103,8 @@
     "removeRadiusSectionTitle": "Remove RADIUS",
     "removeRadiusSectionConfirm": "Remove every RADIUS server and setting?",
     "removeTacacsSectionTitle": "Remove TACACS+",
-    "removeTacacsSectionConfirm": "Remove every TACACS+ server and setting?"
+    "removeTacacsSectionConfirm": "Remove every TACACS+ server and setting?",
+    "keyInvalid": "The shared key must be at most 128 ASCII characters without spaces or quotes."
   },
   "operatorGroups": {
     "addGroup": "Add Group",
@@ -99,7 +116,10 @@
     "saved": "Operator group {name} saved",
     "deleted": "Operator group deleted",
     "deleteTitle": "Delete Operator Group",
-    "deleteConfirm": "Delete operator group <strong>{name}</strong>?"
+    "deleteConfirm": "Delete operator group <strong>{name}</strong>?",
+    "inUse": "This group is used by {users}. Remove it there first.",
+    "nameInvalid": "The group name may hold 1 to 100 letters, digits, dots, hyphens and underscores.",
+    "allowQuote": "An allowed command cannot contain a quote."
   },
   "leaveBlankToKeep": "Leave blank to keep the current key"
 }

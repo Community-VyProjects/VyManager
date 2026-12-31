@@ -5,6 +5,7 @@ On 1.5 the local syslog target is ``local`` and remote hosts sit under
 flow-accounting ``interface`` list sits under ``flow-accounting netflow``;
 ``conntrack modules`` has ``rtsp``; ``option performance`` has other profile
 names and is ``multi:``; ``conntrack log queue-size`` goes up to 2147483647;
+an encrypted login password may be a yescrypt hash;
 and these nodes exist only here (lab template tree)::
 
   syslog marker disable
@@ -13,6 +14,8 @@ and these nodes exist only here (lab template tree)::
   syslog remote <host> tls auth-mode <mode>, ca-certificate|certificate <name>
   syslog remote <host> tls permitted-peer <name>                  multi
   login operator-group <name> command-policy allow <command>      multi
+  login user <name> operator group <operator-group>               multi
+  login user <name> authentication principal <name>               multi
   flow-accounting netflow active-timeout|inactive-timeout <0-2147483647>
   flow-accounting netflow server <ip> source-address|source-interface <value>
   sflow enable-egress
@@ -43,6 +46,7 @@ from ..system import (
     CONNTRACK_MODULES,
     FLOW_ACCOUNTING,
     LCD_MODELS,
+    PASSWORD_HASHES,
     SFLOW,
     SYSLOG,
     SystemMapper,
@@ -130,6 +134,9 @@ class SystemMapperV1_5(SystemMapper):
     def performance_profiles(self) -> Tuple[str, ...]:
         return PERFORMANCE_PROFILES
 
+    def password_hashes(self) -> Tuple[str, ...]:
+        return (*PASSWORD_HASHES, r"\$y\$[./A-Za-z0-9]+\$[./A-Za-z0-9]{0,86}\$[./A-Za-z0-9]{43}")
+
     def performance_is_multi(self) -> bool:
         return True
 
@@ -178,7 +185,7 @@ class SystemMapperV1_5(SystemMapper):
         return self.get_syslog_remote_tls_path(host) + ["permitted-peer", peer]
 
     # =========================================================================
-    # Login operator group
+    # Login operator group, and the operator groups and principals of a user
     # =========================================================================
 
     def get_operator_group_allow_path(self, group: str, value: str) -> List[str]:
@@ -186,6 +193,18 @@ class SystemMapperV1_5(SystemMapper):
 
     def get_delete_operator_group_path(self, group: str) -> List[str]:
         return ["system", "login", "operator-group", group]
+
+    def get_user_operator_group_path(self, username: str, group: str) -> List[str]:
+        """``multi:``: the set and the delete of one group."""
+        return self.get_delete_user_operator_path(username) + ["group", group]
+
+    def get_delete_user_operator_path(self, username: str) -> List[str]:
+        """The commit refuses ``operator`` without a group, so the last group goes with its node."""
+        return self.get_login_user_path(username) + ["operator"]
+
+    def get_user_principal_path(self, username: str, principal: str) -> List[str]:
+        """``multi:``: the set and the delete of one principal."""
+        return self.get_login_user_path(username) + ["authentication", "principal", principal]
 
     # =========================================================================
     # NetFlow flow timeouts and per-server source

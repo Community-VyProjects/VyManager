@@ -307,14 +307,22 @@ def graphql_operations(version: str) -> Operations:
     return HTTPSBatchBuilder(version).set_api_graphql().set_api_graphql_auth_type("key").get_operations()
 
 
-def ssh_operations(version: str, instance_id: str, key_body: str) -> Operations:
+def ssh_operations(version: str, instance_id: str, key_body: Optional[str]) -> Operations:
+    """None: the key is made when the plan is applied, so the command to show names a placeholder.
+
+    The builder takes only base64, so the placeholder goes in after it.
+    """
     name = key_name(instance_id)
-    return (
+    operations = (
         SystemBatchBuilder(version)
         .set_user_public_key_type(MANAGED_USER, name, KEY_TYPE)
-        .set_user_public_key(MANAGED_USER, name, key_body)
+        .set_user_public_key(MANAGED_USER, name, key_body or "AAAA")
         .get_operations()
     )
+    if key_body is None:
+        *start, last = operations
+        return [*start, {**last, "path": [*last["path"][:-1], KEY_PLACEHOLDER]}]
+    return operations
 
 
 def removal_operations(config: Config, version: str, instance_id: str) -> Operations:
@@ -366,7 +374,7 @@ def plan(
             and held.get("type") == KEY_TYPE and held.get("key") == body
         )
         changes.append(
-            Change(SSH, not on_router, ssh_operations(version, row.instance_id, body or KEY_PLACEHOLDER))
+            Change(SSH, not on_router, ssh_operations(version, row.instance_id, body))
         )
     if endpoint is not None:
         sent = own_certificate.operations(config, version, certificate)

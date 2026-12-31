@@ -58,14 +58,16 @@ def test_the_value_is_split_on_commas_onto_the_parameters(client, service):
         client,
         "alice",
         ("set_user_public_key_type", "laptop,ssh-ed25519"),
-        ("set_user_public_key", "laptop,AAAA,with,commas"),
+        ("set_user_public_key", "laptop,AAAA"),
+        ("set_user_public_key_options", 'laptop,no-pty,from="192.0.2.1"'),
     )
     assert response.status_code == 200, response.text
     keys = ["system", "login", "user", "alice", "authentication", "public-keys", "laptop"]
     assert service.batches == [
         [
             {"op": "set", "path": keys + ["type", "ssh-ed25519"]},
-            {"op": "set", "path": keys + ["key", "AAAA,with,commas"]},
+            {"op": "set", "path": keys + ["key", "AAAA"]},
+            {"op": "set", "path": keys + ["options", "no-pty,from=&quot;192.0.2.1&quot;"]},
         ]
     ]
 
