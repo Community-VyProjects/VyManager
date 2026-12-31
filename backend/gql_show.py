@@ -62,7 +62,7 @@ def op_field(
     ``op_error`` selects the text of the op's own error. Only for an op that
     raises the named kinds (``UnconfiguredSubsystem``): on both labs the plain
     ``vyos.opmode.Error`` of the QoS ops is not in the schema and makes that
-    selection a GraphQL error, and the composite ``SystemStatus`` has no such field.
+    selection a GraphQL error.
     """
     return _field(alias, op, key_literal, args, OP_ERROR_SELECTION if op_error else RESULT_SELECTION)
 

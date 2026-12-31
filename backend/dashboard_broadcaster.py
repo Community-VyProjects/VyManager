@@ -75,6 +75,16 @@ def _interface_counters_field(k: str) -> str:
     return op_field("InterfaceCounters", "ShowCountersInterfaces", k)
 
 
+# The router's facts. ``SystemStatus`` answers the first three in one op, but takes
+# 0.3 to 0.5 s where these take 0.05 s together (both labs).
+_SYSTEM_ALIASES = ("Uptime", "Memory", "Version")
+
+
+def system_gql_fields(k: str) -> List[str]:
+    """Load, memory, version and disk, for the dashboard and the site overview."""
+    return [op_field(alias, f"Show{alias}", k) for alias in (*_SYSTEM_ALIASES, "Storage")]
+
+
 def _qos_mapper(version: str) -> QoSMapper:
     return cast(QoSMapper, CommandMapperRegistry.get_mapper("qos", version))
 
@@ -87,18 +97,14 @@ def _build_gql_payload(api_key: str, version: str, qos_targets: Optional[StatsTa
     """
     Build the JSON body for the slow dashboard GraphQL query.
 
-    Includes storage, system status, interface counters, QoS stats, hardware
+    Includes load, memory, version, storage, interface counters, QoS stats, hardware
     sensors and the gated VRRP / BGP / IPsec status. WireGuard interfaces come
     from the cached config; their *live status* is fetched concurrently by
     ``_fetch_gql_wg_status`` so it cannot slow down the fast data path. Op paths
     come from each feature's mapper for ``version``.
     """
     k = json.dumps(api_key)  # safely quoted/escaped string literal
-    fields = [
-        op_field("Storage", "ShowStorage", k),
-        op_field("SystemStatus", "SystemStatus", k),
-        _interface_counters_field(k),
-    ]
+    fields = [*system_gql_fields(k), _interface_counters_field(k)]
     fields += qos_gql_fields(k, _qos_mapper(version), qos_targets or {})
     fields += hardware_gql_fields(
         k, cast(SystemEnvironmentMapper, CommandMapperRegistry.get_mapper("system_environment", version))
@@ -613,25 +619,27 @@ class DeviceDataBroadcaster:
     def _broadcast_system_info(self, gql: dict) -> None:
         """Push system-info from the slow query.
 
-        SystemStatus carries memory, version and load, so its failure keeps the
-        last snapshot. A failed Storage read reuses the last good disk list, or
-        an empty one when there is none yet.
+        Without load, memory or version the card keeps its last snapshot and
+        gets the router's text for what failed. A failed Storage read reuses the
+        last good disk list, or an empty one when there is none yet.
         """
         try:
-            sys_result = gql_result(gql, "SystemStatus")
+            uptime, memory, version = (gql_result(gql, alias) for alias in _SYSTEM_ALIASES)
             storage_result = gql_result(gql, "Storage")
             if isinstance(storage_result, (dict, list)):
                 self._last_disk = parse_gql_storage(storage_result)
-            if not isinstance(sys_result, dict):
-                self._push_error("system-info", gql_errors(gql, "SystemStatus"))
+            if not (isinstance(uptime, dict) and isinstance(memory, dict) and isinstance(version, dict)):
+                # A refused key fails all three with the same text: say it once.
+                errors = dict.fromkeys(gql_errors(gql, alias) for alias in _SYSTEM_ALIASES)
+                self._push_error("system-info", "\n".join(filter(None, errors)))
                 return
             self._push_to_all({
                 "type": "system-info",
                 "data": {
-                    "memory": parse_gql_memory(sys_result.get("ram") or {}),
-                    "version": parse_gql_version(sys_result.get("version") or {}),
+                    "memory": parse_gql_memory(memory),
+                    "version": parse_gql_version(version),
                     "disk": self._last_disk if self._last_disk is not None else [],
-                    "load": parse_gql_load(sys_result.get("uptime") or {}),
+                    "load": parse_gql_load(uptime),
                 },
             })
         except Exception:
