@@ -12,8 +12,12 @@ these nodes exist only here (lab template tree)::
   conntrack timeout icmp|other <1-21474836>
   conntrack timeout tcp <state> <1-21474836>
   conntrack timeout udp other|stream <1-21474836>
+  flow-accounting buffer-size <u32>, packet-length <128-750>
+  flow-accounting disable-imt
+  flow-accounting syslog-facility <facility>
   flow-accounting netflow source-address <ip>
-  flow-accounting sflow agent-address <ip>, sampling-rate <u32>,
+  flow-accounting netflow timeout <timer> <0-2147483647>
+  flow-accounting sflow agent-address|source-address <ip>, sampling-rate <u32>,
     server <ip> port <1025-65535>
 
 Path methods do not re-check the node: the builder already called
@@ -32,6 +36,44 @@ FLOW_ACCOUNTING_SFLOW = FLOW_ACCOUNTING + ["sflow"]
 # Child nodes of ``conntrack timeout udp``.
 CONNTRACK_UDP_STATES: Tuple[str, ...] = ("other", "stream")
 
+# ``flow-accounting syslog-facility`` (lab ``allowed:``): the syslog list with ``protocols`` and ``security``.
+FLOW_SYSLOG_FACILITIES: Tuple[str, ...] = (
+    "auth",
+    "authpriv",
+    "cron",
+    "daemon",
+    "kern",
+    "lpr",
+    "mail",
+    "mark",
+    "news",
+    "protocols",
+    "security",
+    "syslog",
+    "user",
+    "uucp",
+    "local0",
+    "local1",
+    "local2",
+    "local3",
+    "local4",
+    "local5",
+    "local6",
+    "local7",
+    "all",
+)
+# Child nodes of ``flow-accounting netflow timeout``.
+NETFLOW_TIMEOUTS: Tuple[str, ...] = (
+    "expiry-interval",
+    "flow-generic",
+    "icmp",
+    "max-active-life",
+    "tcp-fin",
+    "tcp-generic",
+    "tcp-rst",
+    "udp",
+)
+
 # Bounds of the 1.4-only leaves, and those 1.5 has with other bounds.
 RANGES_V1_4: Dict[str, Dict[str, int]] = {
     # conntrack log queue-size: val_help (the error text) says 100.
@@ -41,8 +83,12 @@ RANGES_V1_4: Dict[str, Dict[str, int]] = {
     # ``file <name> archive`` file and size are ``[0-9]+`` (no upper bound; u32 here).
     "syslog_file_archive_file": {"min": 0, "max": 4294967295},
     "syslog_file_archive_size": {"min": 0, "max": 4294967295},
+    "flow_accounting_buffer_size": {"min": 0, "max": 4294967295},
+    "flow_accounting_packet_length": {"min": 128, "max": 750},
     "flow_accounting_sflow_sampling_rate": {"min": 0, "max": 4294967295},
     "flow_accounting_sflow_server_port": {"min": 1025, "max": 65535},
+    # Every ``netflow timeout`` leaf, in seconds.
+    "netflow_timeout": {"min": 0, "max": 2147483647},
 }
 
 
@@ -60,6 +106,12 @@ class SystemMapperV1_4(SystemMapper):
 
     def conntrack_timeout_udp_states(self) -> Tuple[str, ...]:
         return CONNTRACK_UDP_STATES
+
+    def flow_syslog_facilities(self) -> Tuple[str, ...]:
+        return FLOW_SYSLOG_FACILITIES
+
+    def netflow_timeouts(self) -> Tuple[str, ...]:
+        return NETFLOW_TIMEOUTS
 
     def netflow_is_optional(self) -> bool:
         return True
@@ -136,7 +188,32 @@ class SystemMapperV1_4(SystemMapper):
         return CONNTRACK_TIMEOUT + ["udp", subtype]
 
     # =========================================================================
-    # NetFlow source address (one for every server)
+    # Flow accounting daemon (uacctd)
+    # =========================================================================
+
+    def get_flow_accounting_buffer_size_path(self, size: str) -> List[str]:
+        return self.get_delete_flow_accounting_buffer_size_path() + [size]
+
+    def get_delete_flow_accounting_buffer_size_path(self) -> List[str]:
+        return FLOW_ACCOUNTING + ["buffer-size"]
+
+    def get_flow_accounting_disable_imt_path(self) -> List[str]:
+        return FLOW_ACCOUNTING + ["disable-imt"]
+
+    def get_flow_accounting_packet_length_path(self, length: str) -> List[str]:
+        return self.get_delete_flow_accounting_packet_length_path() + [length]
+
+    def get_delete_flow_accounting_packet_length_path(self) -> List[str]:
+        return FLOW_ACCOUNTING + ["packet-length"]
+
+    def get_flow_accounting_syslog_facility_path(self, facility: str) -> List[str]:
+        return self.get_delete_flow_accounting_syslog_facility_path() + [facility]
+
+    def get_delete_flow_accounting_syslog_facility_path(self) -> List[str]:
+        return FLOW_ACCOUNTING + ["syslog-facility"]
+
+    # =========================================================================
+    # NetFlow source address (one for every server) and timeouts
     # =========================================================================
 
     def get_flow_accounting_netflow_source_address_path(self, addr: str) -> List[str]:
@@ -144,6 +221,12 @@ class SystemMapperV1_4(SystemMapper):
 
     def get_delete_flow_accounting_netflow_source_address_path(self) -> List[str]:
         return FLOW_ACCOUNTING + ["netflow", "source-address"]
+
+    def get_flow_accounting_netflow_timeout_path(self, timer: str, seconds: str) -> List[str]:
+        return self.get_delete_flow_accounting_netflow_timeout_path(timer) + [seconds]
+
+    def get_delete_flow_accounting_netflow_timeout_path(self, timer: str) -> List[str]:
+        return FLOW_ACCOUNTING + ["netflow", "timeout", timer]
 
     # =========================================================================
     # flow-accounting sflow (beside ``system sflow``, which 1.4 also has)
@@ -160,6 +243,12 @@ class SystemMapperV1_4(SystemMapper):
 
     def get_delete_flow_accounting_sflow_sampling_rate_path(self) -> List[str]:
         return FLOW_ACCOUNTING_SFLOW + ["sampling-rate"]
+
+    def get_flow_accounting_sflow_source_address_path(self, addr: str) -> List[str]:
+        return self.get_delete_flow_accounting_sflow_source_address_path() + [addr]
+
+    def get_delete_flow_accounting_sflow_source_address_path(self) -> List[str]:
+        return FLOW_ACCOUNTING_SFLOW + ["source-address"]
 
     def get_flow_accounting_sflow_server_path(self, server: str) -> List[str]:
         """``server`` is a tag node: the path names the server it creates or removes."""

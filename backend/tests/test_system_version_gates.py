@@ -77,8 +77,13 @@ V14_NODES = {
     "conntrack timeout other",
     "conntrack timeout tcp",
     "conntrack timeout udp",
+    "flow-accounting buffer-size",
+    "flow-accounting disable-imt",
     "flow-accounting netflow source-address",
+    "flow-accounting netflow timeout",
+    "flow-accounting packet-length",
     "flow-accounting sflow",
+    "flow-accounting syslog-facility",
     "syslog file",
     "syslog user",
     "syslog vrf",
@@ -100,6 +105,7 @@ V15_NODES = {
     "option reboot-on-upgrade-failure",
     "option resource-limits",
     "sflow enable-egress",
+    "sflow vpp",
     "syslog marker disable",
     "syslog remote tls",
     "syslog remote vrf",
@@ -276,10 +282,15 @@ def test_value_lists_per_version(version):
         assert values["conntrack_timeout_udp_states"] == ["other", "stream"]
         assert values["hugepage_sizes"] == [] and values["wireless_country_codes"] == []
         assert values["performance_profiles"] == ["throughput", "latency"]
+        assert values["flow_syslog_facilities"] == [*FACILITIES[:9], "protocols", "security", *FACILITIES[9:]]
+        assert values["netflow_timeouts"] == [
+            "expiry-interval", "flow-generic", "icmp", "max-active-life", "tcp-fin", "tcp-generic", "tcp-rst", "udp",
+        ]  # fmt: skip
     else:
         assert values["lcd_models"] == LCD_MODELS_V1_4 + ["mtc-s16209x"]
         assert values["conntrack_ignore_protocols"] == ["all", "tcp_udp"] + IGNORE_PROTOCOLS_V1_4
         assert values["conntrack_timeout_udp_states"] == []
+        assert values["flow_syslog_facilities"] == [] and values["netflow_timeouts"] == []
         assert values["hugepage_sizes"] == ["2M", "1G"]
         codes = values["wireless_country_codes"]
         assert len(codes) == 174 and codes[:3] == ["00", "ad", "ae"] and codes[-1] == "zw"
@@ -291,6 +302,8 @@ def test_value_lists_per_version(version):
         "lcd_models",
         "conntrack_ignore_protocols",
         "conntrack_timeout_udp_states",
+        "flow_syslog_facilities",
+        "netflow_timeouts",
         "hugepage_sizes",
         "wireless_country_codes",
         "performance_profiles",
@@ -313,6 +326,8 @@ def test_version_value_lists_follow_the_mapper(monkeypatch, version):
     monkeypatch.setattr(builder.mapper, "wireless_country_codes", lambda: ("w1",))
     monkeypatch.setattr(builder.mapper, "conntrack_timeout_udp_states", lambda: ("u1",))
     monkeypatch.setattr(builder.mapper, "performance_profiles", lambda: ("p1",))
+    monkeypatch.setattr(builder.mapper, "flow_syslog_facilities", lambda: ("s1",))
+    monkeypatch.setattr(builder.mapper, "netflow_timeouts", lambda: ("n1",))
     monkeypatch.setattr(builder.mapper, "performance_is_multi", lambda: True)
     monkeypatch.setattr(builder.mapper, "ranges", lambda: {"r1": {"min": 2, "max": 3}})
     caps = builder.get_capabilities()
@@ -320,6 +335,7 @@ def test_version_value_lists_follow_the_mapper(monkeypatch, version):
     assert values["lcd_models"] == ["l1"] and values["hugepage_sizes"] == ["h1"]
     assert values["wireless_country_codes"] == ["w1"] and values["conntrack_timeout_udp_states"] == ["u1"]
     assert values["performance_profiles"] == ["p1"] and caps["performance_multi"] is True
+    assert values["flow_syslog_facilities"] == ["s1"] and values["netflow_timeouts"] == ["n1"]
     assert caps["ranges"] == {"r1": {"min": 2, "max": 3}}
 
 

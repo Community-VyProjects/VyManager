@@ -649,7 +649,7 @@ def _sflow_export(sflow_raw: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _netflow_timeouts(timeout_raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The 1.4 ``netflow timeout`` node (read only; no op writes it)."""
+    """The 1.4 ``netflow timeout`` node; None while no timeout is set."""
     if not timeout_raw:
         return None
     keys = ("expiry-interval", "flow-generic", "icmp", "max-active-life", "tcp-fin", "tcp-generic", "tcp-rst", "udp")
@@ -684,10 +684,15 @@ def parse_flow_accounting(system_config: dict, mapper: "SystemMapper") -> Option
         }
     sflow = None
     if FLOW_ACCOUNTING_SFLOW_NODE in mapper.versioned_nodes() and "sflow" in fa_raw:
-        sflow = _sflow_export(_node(fa_raw, "sflow"))
+        sflow_raw = _node(fa_raw, "sflow")
+        sflow = {**_sflow_export(sflow_raw), "source_address": sflow_raw.get("source-address")}
     return {
         "interfaces": _as_list(_below(fa_raw, mapper.FLOW_INTERFACE_PARENT).get("interface")),
         "enable_egress": "enable-egress" in fa_raw,
+        "buffer_size": _int(fa_raw.get("buffer-size")),
+        "disable_imt": "disable-imt" in fa_raw,
+        "packet_length": _int(fa_raw.get("packet-length")),
+        "syslog_facility": fa_raw.get("syslog-facility"),
         "vrf": fa_raw.get("vrf"),
         "netflow": netflow,
         "sflow": sflow,
@@ -706,6 +711,7 @@ def parse_sflow(system_config: dict) -> Optional[Dict[str, Any]]:
         "enable_egress": "enable-egress" in sflow_raw,
         "interfaces": _as_list(sflow_raw.get("interface")),
         "polling": _int(sflow_raw.get("polling")),
+        "vpp": "vpp" in sflow_raw,
         "vrf": sflow_raw.get("vrf"),
     }
 

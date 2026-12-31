@@ -606,6 +606,7 @@ class FlowAccountingSflow(BaseModel):
     """``flow-accounting sflow`` (1.4): the export leaves the 1.4 sFlow ops write."""
     agent_address: Optional[str] = None
     sampling_rate: Optional[int] = None
+    source_address: Optional[str] = None
     servers: List[SflowServer] = Field(default_factory=list)
 
 
@@ -621,6 +622,7 @@ class SflowConfig(BaseModel):
     vrf: Optional[str] = None
     # 1.5 only
     enable_egress: bool = False
+    vpp: bool = False
 
 
 class FlowAccountingConfig(BaseModel):
@@ -629,6 +631,10 @@ class FlowAccountingConfig(BaseModel):
     vrf: Optional[str] = None
     netflow: Optional[NetflowConfig] = None
     # 1.4 only
+    buffer_size: Optional[int] = None
+    disable_imt: bool = False
+    packet_length: Optional[int] = None
+    syslog_facility: Optional[str] = None
     sflow: Optional[FlowAccountingSflow] = None
 
 
