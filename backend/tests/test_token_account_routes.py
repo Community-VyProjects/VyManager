@@ -18,8 +18,8 @@ from tests.backend_routes import UNSAFE_METHODS, backend_routes
 
 ROUTES = backend_routes()
 
-# The writes outside /vyos, whose routes are about one router, that a token may call or that
-# refuse it another way. A new one is given ``require_browser_login`` or a reason here.
+# The writes that are not about one router, and that a token may call or that refuse it another
+# way. A new one is given ``require_browser_login`` or a reason here.
 NOT_BROWSER_ONLY = {
     ("POST", "/internal/sso-reconcile"): "the frontend's, with a shared secret",
     ("POST", "/session/connect"): "reject_api_token: the browser's connection",
@@ -39,7 +39,16 @@ NOT_BROWSER_ONLY = {
     ("POST", "/dashboard/layout"): "the look of the owner's dashboard",
     ("PUT", "/user/table-layouts/{key}"): "the look of the owner's tables",
     ("DELETE", "/user/table-layouts/{key}"): "the look of the owner's tables",
+    ("POST", "/vyos/bug-report/preview"): "sends nothing",
+    ("POST", "/vyos/bug-report/submit"): "the owner's GitHub connection: #2626",
+    ("POST", "/vyos/bug-report/github/device/start"): "#2626",
+    ("POST", "/vyos/bug-report/github/device/poll"): "#2626",
 }
+
+
+def _about_one_router(path):
+    return path.startswith("/vyos/") and not path.startswith("/vyos/bug-report/")
+
 
 BROWSER_ONLY = {
     key: route for key, route in ROUTES.items()
@@ -52,7 +61,7 @@ def _request(**state):
 
 
 def test_every_write_outside_a_router_takes_a_browser_login_or_says_why_not():
-    writes = {key for key in ROUTES if key[0] in UNSAFE_METHODS and not key[1].startswith("/vyos/")}
+    writes = {key for key in ROUTES if key[0] in UNSAFE_METHODS and not _about_one_router(key[1])}
     assert writes - set(BROWSER_ONLY) == set(NOT_BROWSER_ONLY)
     assert not set(BROWSER_ONLY) & set(NOT_BROWSER_ONLY)
 
