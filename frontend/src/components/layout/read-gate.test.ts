@@ -289,6 +289,7 @@ const SHOWN_WHILE: Record<"PageLoadFailed" | "PaneLoadFailed" | "PaneLoading", R
     "src/components/rip/RipContent.tsx": ["loading && !config"],
     "src/components/ripng/RipngContent.tsx": ["loading && !config"],
     "src/components/rpki/RpkiContent.tsx": ["loading && !config"],
+    "src/components/system/settings/ArchiveRestoreModal.tsx": ["activeFilename && diffLoading"],
     "src/components/traffic-engineering/TrafficEngineeringContent.tsx": ["loading && !config"],
   },
 };
