@@ -8,7 +8,7 @@ signature.
 from typing import List, Tuple
 
 from vyos_builders.value_checks import choice
-from vyos_mappers.dhcp_server.dhcp_server import DDNS_DOMAIN_KINDS
+from vyos_mappers.dhcp_server.dhcp_server import DDNS_DOMAIN_KINDS, relay_agent_value
 
 # Lab-checked 1.5 nodes. A caller-supplied name is not a path segment.
 DHCP_OPTIONS: Tuple[str, ...] = (
@@ -304,10 +304,10 @@ class DhcpExtraLeaves:
         return ['service', 'dhcp-server']
 
     def get_client_class_relay_agent_information_circuit_id(self, client_class, value) -> List[str]:
-        return ['service', 'dhcp-server', 'client-class', client_class, 'relay-agent-information', 'circuit-id', value]
+        return ['service', 'dhcp-server', 'client-class', client_class, 'relay-agent-information', 'circuit-id', relay_agent_value("circuit-id", value)]
 
     def get_client_class_relay_agent_information_remote_id(self, client_class, value) -> List[str]:
-        return ['service', 'dhcp-server', 'client-class', client_class, 'relay-agent-information', 'remote-id', value]
+        return ['service', 'dhcp-server', 'client-class', client_class, 'relay-agent-information', 'remote-id', relay_agent_value("remote-id", value)]
 
     def get_shared_network_ddns_field(self, network_name, field, value) -> List[str]:
         return ['service', 'dhcp-server', 'shared-network-name', network_name, 'dynamic-dns-update', choice("dynamic-dns-update field", field, DDNS_FIELDS), value]

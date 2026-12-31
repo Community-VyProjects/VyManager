@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
+from batch_dispatch import call_comma_batch_op
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
+from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_mappers.dhcp_server.dhcp_server_versions import get_dhcp_server_mapper
 from vyos_mappers.dhcp_server.dhcp_server_catalog import LEAVES, parse_scope
 from vyos_mappers.system.time_zones import TIME_ZONES
@@ -121,12 +123,38 @@ def test_pipe_in_catalog_value_is_rejected_not_truncated():
         )
 
 
-def test_pipe_in_client_class_id_is_rejected():
-    mapper = get_dhcp_server_mapper("1.5")
-    with pytest.raises(ValueError, match="cannot contain"):
-        mapper.get_client_class_circuit_id("LAN", "ge-0|extra")
-    with pytest.raises(ValueError, match="cannot contain"):
-        mapper.get_client_class_remote_id("LAN", "aa|bb")
+RELAY_OPS = [
+    (op.format(leaf=leaf), builder, args, leaf.replace("_", "-"))
+    for leaf in ("circuit_id", "remote_id")
+    for op, builder, args in [
+        ("set_client_class_{leaf}", DHCPServerBatchBuilder, "LAN"),
+        ("set_vrf_dhcp_client_class_relay_agent_information_{leaf}", VrfBatchBuilder, "T-V,LAN"),
+    ]
+]
+
+
+def _relay_value(op, builder_cls, args, value):
+    builder = builder_cls("1.5")
+    if builder_cls is VrfBatchBuilder:
+        call_comma_batch_op(builder, op, f"{args},{value}")
+    else:
+        getattr(builder, op)(args, value)
+    return builder.get_operations()[-1]["path"][-1]
+
+
+@pytest.mark.parametrize("op, builder_cls, args, leaf", RELAY_OPS, ids=[row[0] for row in RELAY_OPS])
+def test_client_class_relay_value_is_what_the_lab_takes(op, builder_cls, args, leaf):
+    """Lab-committed on 1.5, global and below a VRF."""
+    for value in ("ge-0", "0xAB", "0xabc", "0Xzz", "ge 0/1", "a|b", "a,b"):
+        assert _relay_value(op, builder_cls, args, value) == value
+    for value in ("0x", "0xZZ", "0xAG"):
+        with pytest.raises(ValueError, match=f"^{leaf} must be hexadecimal after 0x$"):
+            _relay_value(op, builder_cls, args, value)
+    for value in ("a'b", 'a"b'):
+        with pytest.raises(ValueError, match=f"^{leaf} must not contain a quote character$"):
+            _relay_value(op, builder_cls, args, value)
+    with pytest.raises(ValueError, match=f"^{leaf} requires a value$"):
+        _relay_value(op, builder_cls, args, " ")
 
 
 def test_split_packed_value_keeps_extra_pipes_on_the_last_arg():
@@ -203,36 +231,6 @@ def test_parse_client_classes_reads_relay_ids():
         "circuit_id": "ge-0",
         "remote_id": "aa",
     }]
-
-
-def test_batch_dispatch_rejects_a_pipe_in_circuit_id(monkeypatch):
-    import asyncio
-
-
-    from routers.dhcp_server.dhcp_server import DHCPBatchOperation, DHCPBatchRequest, dhcp_batch_configure
-
-    class _Service:
-        def get_version(self):
-            return "1.5"
-
-        def execute_batch(self, builder):
-            raise AssertionError("a rejected value must not be committed")
-
-    async def _allow(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr("routers.dhcp_server.dhcp_server.get_session_vyos_service", lambda request: _Service())
-    monkeypatch.setattr("routers.dhcp_server.dhcp_server.require_write_permission", _allow)
-
-    request = DHCPBatchRequest(
-        network_name="_global",
-        operations=[
-            DHCPBatchOperation(op="set_client_class_circuit_id", value="LAN|ge-0|extra"),
-        ],
-    )
-
-    with pytest.raises((ValueError, HTTPException), match="cannot contain"):
-        asyncio.run(dhcp_batch_configure(object(), request))  # type: ignore[arg-type]
 
 
 def test_batch_dispatch_sends_range_catalog_to_the_builder(monkeypatch):

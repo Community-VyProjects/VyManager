@@ -1423,6 +1423,7 @@ export function DHCPServerContent() {
                 onOpenChange={setClientClassOpen}
                 onSuccess={reloadConfig}
                 classes={config.client_classes ?? []}
+                networks={config.shared_networks}
               />
             )}
 

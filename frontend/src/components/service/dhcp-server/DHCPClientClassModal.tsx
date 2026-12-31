@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -18,8 +19,16 @@ import { Label } from "@/components/ui/label";
 import {
   dhcpServerService,
   type DHCPClientClass,
+  type DHCPSharedNetwork,
 } from "@/lib/api/dhcp-server";
-import { clientClassOperations, duplicateClassName, type ClientClassDraft } from "./dhcp-client-class";
+import type { ClientClassIssue } from "@/lib/api/dhcp-client-class";
+import {
+  clientClassOperations,
+  draftProblem,
+  duplicateClassName,
+  removeProblem,
+  type ClientClassDraft,
+} from "./dhcp-client-class";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { isTagName } from "@/lib/validators/tag-name";
@@ -29,6 +38,8 @@ interface DHCPClientClassModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   classes: DHCPClientClass[];
+  /** The shared networks, whose subnets and ranges name the classes. */
+  networks: DHCPSharedNetwork[];
 }
 
 type Draft = ClientClassDraft;
@@ -46,6 +57,7 @@ export function DHCPClientClassModal({
   onOpenChange,
   onSuccess,
   classes,
+  networks,
 }: DHCPClientClassModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
@@ -55,6 +67,15 @@ export function DHCPClientClassModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const issueText = ({ problem, params, field }: ClientClassIssue) =>
+    t(problem, {
+      field: field === "remote_id" ? t("clientClass.remoteId") : t("clientClass.circuitId"),
+      name: "",
+      users: "",
+      value: "",
+      ...params,
+    });
+
   const saveDraft = async () => {
     const name = draft.name.trim();
     if (!isTagName(name)) {
@@ -63,6 +84,11 @@ export function DHCPClientClassModal({
     }
     if (duplicateClassName(name, rows, draft.originalName)) {
       setError(t("clientClass.nameTaken"));
+      return;
+    }
+    const problem = draftProblem(draft, rows, networks);
+    if (problem) {
+      setError(issueText(problem));
       return;
     }
     setLoading(true);
@@ -83,13 +109,18 @@ export function DHCPClientClassModal({
     }
   };
 
-  const removeClass = async (name: string) => {
+  const removeClass = async (item: DHCPClientClass) => {
+    const problem = removeProblem(item, rows, networks);
+    if (problem) {
+      setError(issueText(problem));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       await dhcpServerService.batchConfigure({
         network_name: "_global",
-        operations: [{ op: "delete_client_class", value: name }],
+        operations: [{ op: "delete_client_class", value: item.name }],
       });
       onSuccess();
     } catch (err) {
@@ -133,7 +164,10 @@ export function DHCPClientClassModal({
                   })
                 }
               >
-                <p className="font-medium">{item.name}</p>
+                <p className="font-medium">
+                  {item.name}
+                  {item.disable && <Badge variant="outline" className="ml-2">{tc("disabled")}</Badge>}
+                </p>
                 <p className="text-xs text-muted-foreground">
                   {[item.circuit_id && t("clientClass.circuit", { id: item.circuit_id }), item.remote_id && t("clientClass.remote", { id: item.remote_id })]
                     .filter(Boolean)
@@ -144,7 +178,7 @@ export function DHCPClientClassModal({
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={() => removeClass(item.name)}
+                onClick={() => removeClass(item)}
                 disabled={loading}
                 aria-label={tc("removeValue", { value: item.name })}
               >

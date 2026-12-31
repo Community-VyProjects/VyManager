@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { clientClassOperations, duplicateClassName } from "./dhcp-client-class";
+import type { DHCPClientClass, DHCPSharedNetwork } from "@/lib/api/dhcp-server";
+import { clientClassOperations, draftProblem, duplicateClassName, removeProblem } from "./dhcp-client-class";
 
 const stored = {
   name: "LAN",
@@ -46,6 +47,17 @@ describe("clientClassOperations", () => {
     assert.equal(duplicateClassName("NEW", [{ name: "LAN" }], null), false);
   });
 
+  it("the modal shows a refusal and sends nothing", () => {
+    const modal = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "DHCPClientClassModal.tsx"), "utf8");
+    for (const call of ["draftProblem(draft, rows, networks)", "removeProblem(item, rows, networks)"]) {
+      assert.match(
+        modal.slice(modal.indexOf(call)),
+        /^[^;]*;\s*if \(problem\) \{\s*setError\(issueText\(problem\)\);\s*return;\s*\}[\s\S]*?batchConfigure\(/,
+        call,
+      );
+    }
+  });
+
   it("the modal rejects a taken name before it saves", () => {
     const text = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "DHCPClientClassModal.tsx"),
@@ -56,5 +68,63 @@ describe("clientClassOperations", () => {
     assert.notEqual(call, -1);
     assert.ok(call < save);
     assert.ok(text.indexOf("return;", call) < save);
+  });
+});
+
+// Every accepted and refused case below was committed on the 1.5 lab.
+describe("what the commit wants of the client classes", () => {
+  const item = (name: string, disable = false): DHCPClientClass => ({ name, disable, circuit_id: "ge-0" });
+  const draft = (edits = {}) => ({ name: "C", disable: false, circuitId: "ge-0", remoteId: "", originalName: null, ...edits });
+  const network = {
+    name: "LAN",
+    subnets: [
+      { subnet: "10.0.0.0/24", catalog: { "client-class": "C" }, ranges: [{ range_id: "r1", catalog: { "client-class": "D" } }] },
+      { subnet: "10.0.1.0/24", ranges: [{ range_id: "r2", catalog: { "client-class": "C" } }, { range_id: "r3" }] },
+    ],
+  } as unknown as DHCPSharedNetwork;
+  const key = (issue: { problem: string } | null) => issue && issue.problem;
+
+  it("an enabled class needs a match, a disabled one does not", () => {
+    assert.equal(draftProblem(draft(), [], []), null);
+    assert.equal(draftProblem(draft({ circuitId: "", remoteId: "aa" }), [], []), null);
+    assert.equal(key(draftProblem(draft({ circuitId: "  " }), [item("D")], [])), "clientClass.matchRequired");
+    assert.equal(draftProblem(draft({ circuitId: "", disable: true }), [item("D")], []), null);
+  });
+
+  it("one class stays enabled", () => {
+    const disabled = draft({ disable: true });
+    assert.equal(key(draftProblem(disabled, [], [])), "clientClass.lastEnabled");
+    assert.equal(key(draftProblem(disabled, [item("D", true)], [])), "clientClass.lastEnabled");
+    assert.equal(draftProblem(disabled, [item("D", true), item("E")], []), null);
+    // The stored row of the edited class is not one of the others, under its old name too.
+    assert.equal(key(draftProblem({ ...disabled, originalName: "C" }, [item("C")], [])), "clientClass.lastEnabled");
+    assert.equal(key(draftProblem({ ...disabled, name: "N", originalName: "C" }, [item("C")], [])), "clientClass.lastEnabled");
+    assert.equal(removeProblem(item("C"), [item("C")], []), null);
+    assert.equal(removeProblem(item("C"), [item("C"), item("D")], []), null);
+    assert.equal(key(removeProblem(item("C"), [item("C"), item("D", true)], [])), "clientClass.lastEnabled");
+    // A server that is off can hold disabled classes only; each can still be deleted.
+    assert.equal(removeProblem(item("C", true), [item("C", true), item("D", true)], []), null);
+  });
+
+  it("a relay value has no quote, and hex after 0x", () => {
+    for (const value of ["0xAB", "0xabc", "0Xzz", "ge 0/1", "a|b", "a,b", "g\u00e90"]) {
+      assert.equal(draftProblem(draft({ circuitId: value }), [], []), null, value);
+      assert.equal(draftProblem(draft({ remoteId: value }), [], []), null, value);
+    }
+    for (const value of ["0x", "0xZZ", "0x1 ,", "a'b", 'a"b']) {
+      const params = { value };
+      assert.deepEqual(draftProblem(draft({ circuitId: ` ${value} ` }), [], []), { problem: "catalog.valueInvalid", params, field: "circuit_id" });
+      assert.deepEqual(draftProblem(draft({ remoteId: value }), [], []), { problem: "catalog.valueInvalid", params, field: "remote_id" });
+    }
+  });
+
+  it("a class in use is not deleted or renamed", () => {
+    const inUse = { problem: "clientClass.inUse", params: { name: "C", users: "10.0.0.0/24, 10.0.1.0/24 (r2)" } };
+    const classes = [item("C"), item("D"), item("E")];
+    assert.deepEqual(removeProblem(item("C"), classes, [network]), inUse);
+    assert.equal(removeProblem(item("E"), classes, [network]), null);
+    assert.deepEqual(draftProblem(draft({ name: "N", originalName: "C" }), classes, [network]), inUse);
+    assert.equal(draftProblem(draft({ originalName: "C", circuitId: "ge-1" }), classes, [network]), null);
+    assert.equal(draftProblem(draft({ originalName: "C", disable: true }), classes, [network]), null);
   });
 });
