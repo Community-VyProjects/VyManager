@@ -52,6 +52,12 @@ COMMON_CASES = [
     ("delete_conntrack_ignore_rule_protocol", ("ipv4", "10"), "delete", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "protocol"]),
     ("delete_conntrack_ignore_rule_src_address", ("ipv4", "10"), "delete", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "source", "address"]),
     ("delete_conntrack_ignore_rule_src_port", ("ipv4", "10"), "delete", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "source", "port"]),
+    ("delete_conntrack_ignore_rule_dst_group", ("ipv4", "10", "port-group"), "delete", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "destination", "group", "port-group"]),
+    ("delete_conntrack_ignore_rule_src_group", ("ipv6", "10", "mac-group"), "delete", ["system", "conntrack", "ignore", "ipv6", "rule", "10", "source", "group", "mac-group"]),
+    ("delete_conntrack_ignore_rule_tcp_flag", ("ipv4", "10", "syn"), "delete", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "tcp", "flags", "syn"]),
+    ("delete_conntrack_ignore_rule_tcp_flag_not", ("ipv4", "10", "syn"), "delete", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "tcp", "flags", "not", "syn"]),
+    ("delete_conntrack_ignore_rule_tcp_flags", ("ipv4", "10"), "delete", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "tcp", "flags"]),
+    ("delete_conntrack_ignore_rule_tcp_flags_not", ("ipv4", "10"), "delete", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "tcp", "flags", "not"]),
     ("delete_conntrack_log_event", ("_", "new", "tcp"), "delete", ["system", "conntrack", "log", "event", "new", "tcp"]),
     ("delete_conntrack_log_level", ("_",), "delete", ["system", "conntrack", "log", "log-level"]),
     ("delete_conntrack_log_queue_size", ("_",), "delete", ["system", "conntrack", "log", "queue-size"]),
@@ -203,6 +209,10 @@ COMMON_CASES = [
     ("set_conntrack_ignore_rule_protocol", ("ipv4", "10", "tcp"), "set", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "protocol", "tcp"]),
     ("set_conntrack_ignore_rule_src_address", ("ipv4", "10", "192.0.2.0/24"), "set", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "source", "address", "192.0.2.0/24"]),
     ("set_conntrack_ignore_rule_src_port", ("ipv4", "10", "1024"), "set", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "source", "port", "1024"]),
+    ("set_conntrack_ignore_rule_dst_group", ("ipv4", "10", "port-group", "!WEB"), "set", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "destination", "group", "port-group", "!WEB"]),
+    ("set_conntrack_ignore_rule_src_group", ("ipv6", "10", "mac-group", "PHONES"), "set", ["system", "conntrack", "ignore", "ipv6", "rule", "10", "source", "group", "mac-group", "PHONES"]),
+    ("set_conntrack_ignore_rule_tcp_flag", ("ipv4", "10", "syn"), "set", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "tcp", "flags", "syn"]),
+    ("set_conntrack_ignore_rule_tcp_flag_not", ("ipv4", "10", "syn"), "set", ["system", "conntrack", "ignore", "ipv4", "rule", "10", "tcp", "flags", "not", "syn"]),
     ("set_conntrack_log_event", ("_", "new", "tcp"), "set", ["system", "conntrack", "log", "event", "new", "tcp"]),
     ("set_conntrack_log_level", ("_", "debug"), "set", ["system", "conntrack", "log", "log-level", "debug"]),
     ("set_conntrack_log_queue_size", ("_", "1000"), "set", ["system", "conntrack", "log", "queue-size", "1000"]),
@@ -1245,15 +1255,53 @@ def test_every_conntrack_rule_op_names_the_rule_as_the_device_stores_it(version,
 def test_conntrack_ignore_protocol_takes_a_lab_name_or_a_number(version):
     for value in ("tcp", "0", "6", "255"):
         assert _run(version, "set_conntrack_ignore_rule_protocol", ("ipv4", "10", value))[0][1][-1] == value
-    # ``!tcp`` passes the validator but fails the commit on both labs.
-    for value in ("-1", "!tcp", "\u0666", "nope", ""):
-        with pytest.raises(ValueError, match="^conntrack ignore protocol must be one of: "):
-            SystemBatchBuilder(version).set_conntrack_ignore_rule_protocol("ipv4", "10", value)
-    # The protocol number is written: out of range or with a leading zero, it is refused.
-    for value in ("256", "006", "00"):
+    # ``!tcp`` passes the validator but fails the commit on both labs; a number is written, so no leading zero.
+    for value in ("-1", "!tcp", "\u0666", "nope", "", "256", "006", "00"):
         builder = SystemBatchBuilder(version)
-        with pytest.raises(ValueError, match="^conntrack ignore protocol must be a number from 0 to 255$"):
+        with pytest.raises(
+            ValueError, match="^conntrack ignore protocol must be a number from 0 to 255, or a name, one of: .*, tcp, "
+        ):
             builder.set_conntrack_ignore_rule_protocol("ipv4", "10", value)
+        assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("side, node", [("src", "source"), ("dst", "destination")])
+def test_a_conntrack_ignore_group_is_a_lab_leaf_of_the_family(version, side, node):
+    shared = ["address-group", "domain-group", "network-group", "port-group"]
+    for family, leaves in (("ipv4", shared), ("ipv6", shared + ["mac-group"])):
+        root = ["system", "conntrack", "ignore", family, "rule", "10", node, "group"]
+        for leaf in leaves:
+            for name in ("LAN", "!LAN"):
+                args = (family, "10", leaf, name)
+                assert _run(version, f"set_conntrack_ignore_rule_{side}_group", args) == [("set", [*root, leaf, name])]
+            args = (family, "10", leaf)
+            assert _run(version, f"delete_conntrack_ignore_rule_{side}_group", args) == [("delete", [*root, leaf])]
+    for family, leaf in (("ipv4", "mac-group"), ("ipv4", "interface-group"), ("ipv6", "ipv6-address-group")):
+        for verb, name in (("set", ("LAN",)), ("delete", ())):
+            builder = SystemBatchBuilder(version)
+            with pytest.raises(ValueError, match=f"^conntrack ignore {family} group must be one of: address-group, "):
+                getattr(builder, f"{verb}_conntrack_ignore_rule_{side}_group")(family, "10", leaf, *name)
+            assert builder.get_operations() == []
+    for name in ("", "!", "!!LAN", "a b"):
+        builder = SystemBatchBuilder(version)
+        with pytest.raises(ValueError, match="^address-group "):
+            getattr(builder, f"set_conntrack_ignore_rule_{side}_group")("ipv4", "10", "address-group", name)
+        assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("verb", ["set", "delete"])
+@pytest.mark.parametrize("suffix", ["", "_not"])
+def test_a_conntrack_ignore_tcp_flag_is_a_lab_flag(version, verb, suffix):
+    method = f"{verb}_conntrack_ignore_rule_tcp_flag{suffix}"
+    root = ["system", "conntrack", "ignore", "ipv6", "rule", "10", "tcp", "flags"] + (["not"] if suffix else [])
+    for flag in ("ack", "cwr", "ecn", "fin", "psh", "rst", "syn", "urg"):
+        assert _run(version, method, ("ipv6", "10", flag)) == [(verb, [*root, flag])]
+    for flag in ("not", "not ack", "SYN", ""):
+        builder = SystemBatchBuilder(version)
+        with pytest.raises(ValueError, match="^tcp flag must be one of: ack, "):
+            getattr(builder, method)("ipv6", "10", flag)
         assert builder.get_operations() == []
 
 

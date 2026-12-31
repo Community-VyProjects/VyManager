@@ -6,6 +6,7 @@ import {
   configuredCollector,
   engineIdProblem,
   conntrackIgnoreProblem,
+  toggledTcpFlags,
   faSflowProblem,
   flowAccountingProblem,
   nextConntrackRuleNumber,
@@ -152,13 +153,52 @@ describe("log and flow form checks", () => {
   });
 
   it("an ignore rule with a port needs protocol tcp or udp", () => {
-    const rule = { protocol: "", sourcePort: "", destinationPort: "" };
+    const rule = {
+      protocol: "", sourceAddress: "", sourcePort: "", sourceGroups: {}, destinationAddress: "", destinationPort: "",
+      destinationGroups: {}, tcpFlags: [],
+    };
     assert.equal(conntrackIgnoreProblem(rule), null);
     assert.equal(conntrackIgnoreProblem({ ...rule, destinationPort: "22" }), "portNeedsTcpOrUdp");
     assert.equal(conntrackIgnoreProblem({ ...rule, sourcePort: "53", protocol: "icmp" }), "portNeedsTcpOrUdp");
     assert.equal(conntrackIgnoreProblem({ ...rule, destinationPort: "22", protocol: "tcp" }), null);
     assert.equal(conntrackIgnoreProblem({ ...rule, sourcePort: "53", protocol: "udp" }), null);
     assert.equal(conntrackIgnoreProblem({ ...rule, protocol: "icmp" }), null);
+    for (const field of ["sourceGroups", "destinationGroups"]) {
+      const grouped = { ...rule, [field]: { "port-group": "WEB" } };
+      for (const protocol of ["", "tcp_udp", "6"]) assert.equal(conntrackIgnoreProblem({ ...grouped, protocol }), "portNeedsTcpOrUdp");
+      assert.equal(conntrackIgnoreProblem({ ...grouped, protocol: "udp" }), null);
+      assert.equal(conntrackIgnoreProblem({ ...rule, [field]: { "port-group": "" } }), null);
+    }
+  });
+
+  it("an ignore rule with TCP flags needs protocol tcp by name, and a flag goes one way", () => {
+    const rule = {
+      sourceAddress: "", sourcePort: "", sourceGroups: {}, destinationAddress: "", destinationPort: "", destinationGroups: {},
+      tcpFlags: ["not ack"],
+    };
+    for (const protocol of ["", "udp", "6"]) assert.equal(conntrackIgnoreProblem({ ...rule, protocol }), "tcpFlagsNeedTcp");
+    assert.equal(conntrackIgnoreProblem({ ...rule, protocol: "tcp" }), null);
+    assert.deepEqual(toggledTcpFlags(["syn", "not ack"], ["syn", "not ack", "ack"]), ["syn", "ack"]);
+    assert.deepEqual(toggledTcpFlags(["syn", "ack"], ["syn", "ack", "not syn"]), ["ack", "not syn"]);
+    assert.deepEqual(toggledTcpFlags(["syn", "ack"], ["syn"]), ["syn"]);
+  });
+
+  it("an ignore rule side takes one of an address and the address groups", () => {
+    const rule = {
+      protocol: "tcp", sourceAddress: "", sourcePort: "", sourceGroups: {}, destinationAddress: "", destinationPort: "",
+      destinationGroups: {}, tcpFlags: [],
+    };
+    for (const side of ["source", "destination"]) {
+      const groups = `${side}Groups`;
+      const taken = `${side}Exclusive`;
+      for (const group of ["address-group", "network-group", "domain-group"]) {
+        const one = { ...rule, [groups]: { [group]: "A", "port-group": "WEB" } };
+        assert.equal(conntrackIgnoreProblem(one), null, group);
+        assert.equal(conntrackIgnoreProblem({ ...one, [`${side}Address`]: "192.0.2.1" }), taken, group);
+      }
+      assert.equal(conntrackIgnoreProblem({ ...rule, [groups]: { "address-group": "A", "domain-group": "B" } }), taken);
+      assert.equal(conntrackIgnoreProblem({ ...rule, [groups]: { "address-group": "A", "domain-group": "" } }), null);
+    }
   });
 
   it("engine id and tokens", () => {
