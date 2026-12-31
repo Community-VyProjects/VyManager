@@ -217,7 +217,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
                   className="font-mono"
                 />
               </div>
-              <div className="grid grid-cols-3 gap-3 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <NumberField
                   id="user-otp-rate-limit"
                   label={t("userModal.otpRateLimit")}

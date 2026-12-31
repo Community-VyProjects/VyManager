@@ -254,12 +254,12 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                         </dl>
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-normal">
                       <div className="flex flex-wrap gap-1">
                         {user.ssh_keys.map((k) => (
                           <div key={k.key_name} className="flex items-center gap-1">
                             {isReadOnly ? (
-                              <Badge variant="outline" className="font-mono text-xs">
+                              <Badge variant="outline" className="font-mono text-xs whitespace-normal break-all text-left">
                                 {k.key_name}
                                 {k.key_type ? ` (${k.key_type})` : ""}
                               </Badge>
@@ -269,7 +269,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                                 onClick={() => openSshModal(user, k)}
                                 aria-label={t("users.editKey", { key: k.key_name })}
                               >
-                                <Badge variant="outline" className="font-mono text-xs hover:bg-muted">
+                                <Badge variant="outline" className="font-mono text-xs whitespace-normal break-all text-left hover:bg-muted">
                                   {k.key_name}
                                   {k.key_type ? ` (${k.key_type})` : ""}
                                 </Badge>
