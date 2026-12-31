@@ -336,7 +336,7 @@ PASSWORD_REFUSAL = (
     "|not be empty or contain whitespace or control characters)$"
 )
 
-# (what the argument is, values the lab refuses, refusal text). The timer bound differs per version and has its own test.
+# (what the argument is, values the lab refuses, refusal text). The timer bound differs per version: its own test.
 VALUE_CHECKS = [
     (_is_metric, (*NOT_NUMBERS, "0", "17"), number_refusal("metric", 1, 16)),
     (_is_distance, (*NOT_NUMBERS, "0", "256"), number_refusal("distance", 1, 255)),

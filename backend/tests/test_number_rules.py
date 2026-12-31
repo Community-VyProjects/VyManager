@@ -128,6 +128,10 @@ STORED: Dict[Tuple[str, str], str] = {
         "binder: rule number of an as-path, community, extcommunity or large-community list, a tag"
     ),
     ("vyos_builders/prefix_list/prefix_list_batch_builder.py", "PrefixListBatchBuilder._rule"): "prefix-list rule number: a tag",
+    ("vyos_builders/rip/rip_batch_builder.py", "RipBatchBuilder._key_id"): "binder: MD5 key id, a tag",
+    ("vyos_builders/rip/rip_batch_builder.py", "RipBatchBuilder._access_list"): (
+        "binder: distribute-list and network-distance access-list, leaves that pick an access-list by its number (a tag)"
+    ),
     ("vyos_builders/route_map/route_map_batch_builder.py", "_ip_access_list"): (
         "binder: `match ip ... access-list`, a leaf that picks an access-list by its number (a tag)"
     ),
@@ -172,6 +176,17 @@ BOUND: Dict[Tuple[str, str], Dict[str, str]] = {
         "OspfBatchBuilder.set_redistribute_table_metric": "a leaf below the redistribute table tag",
         "OspfBatchBuilder.set_redistribute_table_metric_type": "a leaf below the redistribute table tag",
         "OspfBatchBuilder.set_redistribute_table_route_map": "a leaf below the redistribute table tag",
+    },
+    ("vyos_builders/rip/rip_batch_builder.py", "RipBatchBuilder._key_id"): {
+        "RipBatchBuilder.set_interface_authentication_md5_key": "a leaf below the interface MD5 key id tag",
+        "RipBatchBuilder.delete_interface_authentication_md5": "interface MD5 key id: a tag",
+    },
+    ("vyos_builders/rip/rip_batch_builder.py", "RipBatchBuilder._access_list"): {
+        "RipBatchBuilder.set_distribute_list_access_list_in": "picks an access-list by its number",
+        "RipBatchBuilder.set_distribute_list_access_list_out": "picks an access-list by its number",
+        "RipBatchBuilder.set_distribute_list_interface_access_list_in": "picks an access-list by its number",
+        "RipBatchBuilder.set_distribute_list_interface_access_list_out": "picks an access-list by its number",
+        "RipBatchBuilder.set_network_distance_access_list": "picks an access-list by its number",
     },
     ("vyos_builders/policy_list/policy_list_batch_builder.py", "PolicyListBatchBuilder._rule"): {
         "PolicyListBatchBuilder.set_rule": "rule number: a tag",
