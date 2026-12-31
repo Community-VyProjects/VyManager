@@ -57,6 +57,7 @@ import {
 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
 import { cn, formatBytes } from "@/lib/utils";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
 import { ColumnToggleButton } from "@/components/column-toggle/ColumnToggleButton";
@@ -939,8 +940,10 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                   )}
                   {shownSessionError !== null ? (
                     <FormErrorLine message={shownSessionError} />
+                  ) : !hasSessionData ? (
+                    <PartLoading message={t("sessions.loading")} />
                   ) : sessions.length === 0 ? (
-                    <EmptyState icon={Activity} label={hasSessionData ? t("sessions.empty") : t("sessions.loading")} />
+                    <EmptyState icon={Activity} label={t("sessions.empty")} />
                   ) : filteredSessions.length === 0 ? (
                     <EmptyState icon={Search} label={t("sessions.noMatch")} />
                   ) : (

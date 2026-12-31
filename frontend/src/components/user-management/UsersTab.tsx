@@ -20,6 +20,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { PartLoading } from "@/components/ui/part-loading";
 import {
   Plus,
   Search,
@@ -27,7 +28,6 @@ import {
   UserCog,
   Pencil,
   Trash2,
-  Loader2,
   RefreshCw,
   Shield,
 } from "lucide-react";
@@ -188,9 +188,7 @@ export function UsersTab() {
           // Kept while the retry runs, so the tab does not flash back to the spinner.
           <LoadFailedLine message={error} onRetry={reloadUsers} busy={refreshing} />
         ) : load === null ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
+          <PartLoading />
         ) : (
           <>
             {/* Search */}

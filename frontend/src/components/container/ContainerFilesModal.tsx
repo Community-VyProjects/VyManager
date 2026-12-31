@@ -14,6 +14,7 @@ import { containerService } from "@/lib/api/container";
 import type { AppDef } from "@/lib/apps-catalog";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PartLoading } from "@/components/ui/part-loading";
 
 interface Props {
   open: boolean;
@@ -156,9 +157,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
               <p className="text-xs text-muted-foreground font-mono break-all">{resolvedPath}</p>
 
               {loading ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
+                <PartLoading />
               ) : loaded && (
                 <textarea
                   value={content}

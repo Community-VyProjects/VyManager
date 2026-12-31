@@ -25,7 +25,6 @@ import {
   Shield,
   Plus,
   RefreshCw,
-  Loader2,
   Network,
   Key,
   Users,
@@ -62,6 +61,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { LineLoading } from "@/components/ui/part-loading";
 import { InterfaceModal } from "@/components/vpn/InterfaceModal";
 import { PeerModal } from "@/components/vpn/PeerModal";
 import { GenerateClientConfigModal } from "@/components/vpn/GenerateClientConfigModal";
@@ -683,10 +683,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
                         <div className="flex-1 min-w-0">
                           <p className="text-xs text-muted-foreground mb-1">{t("shared.publicKeyShare")}</p>
                           {loadingPublicKey ? (
-                            <div className="flex items-center gap-2">
-                              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                              <span className="text-sm text-muted-foreground">{tc("loading")}</span>
-                            </div>
+                            <LineLoading />
                           ) : publicKey ? (
                             <div className="flex items-center gap-2">
                               <code className="text-sm font-mono bg-muted px-2 py-1 rounded max-w-[500px] truncate">
@@ -843,7 +840,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
                                 {/* Connection Status */}
                                 <TableCell>
                                   {loadingStatus ? (
-                                    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                                    <LineLoading />
                                   ) : connectionStatus === "connected" ? (
                                     <Badge variant="secondary" className="bg-green-500/10 text-green-600">
                                       {t("page.connected")}
@@ -862,7 +859,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
                                 {/* Latest Handshake */}
                                 <TableCell>
                                   {loadingStatus ? (
-                                    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                                    <LineLoading />
                                   ) : peerStatus?.latest_handshake_seconds !== null && peerStatus?.latest_handshake_seconds !== undefined ? (
                                     <span className="text-sm text-muted-foreground">
                                       {handshakeAge(peerStatus.latest_handshake_seconds, t)}

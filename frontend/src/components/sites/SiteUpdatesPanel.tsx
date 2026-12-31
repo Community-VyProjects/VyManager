@@ -13,8 +13,8 @@ import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { LineLoading } from "@/components/ui/part-loading";
 import {
-  Loader2,
   RefreshCw,
   PackageSearch,
   Search,
@@ -64,12 +64,7 @@ export function SiteUpdatesPanel({
 
   // Nothing to show until we have a first result (avoid layout jump on empty sites).
   if (!summary && loading) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {t("updates.checking")}
-      </div>
-    );
+    return <LineLoading message={t("updates.checking")} />;
   }
 
   if (!summary || summary.total === 0) {

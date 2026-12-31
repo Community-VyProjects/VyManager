@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PartLoading } from "@/components/ui/part-loading";
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
@@ -165,11 +166,7 @@ export function SSHKeySetup({
   ) : null;
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-6">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <PartLoading />;
   }
 
   return (

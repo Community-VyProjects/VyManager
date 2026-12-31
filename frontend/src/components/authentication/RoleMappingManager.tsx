@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
 import {
   Select,
   SelectContent,
@@ -445,9 +446,7 @@ export function RoleMappingManager({
         // Kept while the retry runs, so the view does not flash back to the spinner.
         <LoadFailedLine message={error} onRetry={reloadMappings} busy={refreshing} />
       ) : load === null ? (
-        <div className="flex items-center justify-center py-16">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
+        <PartLoading />
       ) : (
         <div className="flex flex-wrap gap-5">
           {/* Left: groups. The detail goes below it when the section has no room for both. */}

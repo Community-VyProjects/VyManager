@@ -20,11 +20,11 @@ import {
   Pencil,
   Trash2,
   Settings2,
-  Loader2,
   Globe,
 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { LineLoading } from "@/components/ui/part-loading";
 import {
   dnsDynamicService,
   DNSDynamicCapabilities,
@@ -179,7 +179,7 @@ export function DNSDynamicContent() {
   const renderResolvedIp = (entry: DynamicNameEntry) => {
     const rows = resolvedAddresses(entry.hostnames, hosts);
     if (statusPending && rows.length === 0 && !statusUnavailable) {
-      return <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />;
+      return <LineLoading />;
     }
     if (rows.length === 0) {
       return (

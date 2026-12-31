@@ -66,6 +66,7 @@ import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridge
 import { ALL_VPP_SUB_TYPES, vppRemovalHold, type VppRows } from "@/lib/api/vpp-save-ops";
 import { VppModal } from "@/components/vpp/VppModal";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
 import { useInterfaceDeleteActions } from "@/components/interfaces/useInterfaceDeleteActions";
 import { vtiService, type VtiInterface, type VtiCapabilities } from "@/lib/api/vti";
 import { VtiModal } from "@/components/interfaces/VtiModal";
@@ -78,7 +79,6 @@ import { ComprehensiveEthernetModal } from "@/components/network/ComprehensiveEt
 import { ComprehensiveVLANModal, type VlanRow } from "@/components/network/ComprehensiveVLANModal";
 import { TransceiverDiagnosticsDialog } from "@/components/network/TransceiverDiagnosticsDialog";
 import { opticColumnLabel, opticDiagnosticsAvailable, opticSeverity } from "@/lib/optic-status";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { answeredMessage } from "@/lib/api-error";
 import { Loads } from "@/lib/overlapping-reads";
 import { RefusedReads } from "@/lib/refused-reads";
@@ -1457,9 +1457,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
           {/* Interface Type List */}
           <ScrollArea className="flex-1 min-h-0 overflow-hidden px-3">
             {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <LoadingSpinner message="" size="sm" />
-              </div>
+              <PartLoading />
             ) : (
               <div className="space-y-1 py-3">
                 {/* Bonding */}

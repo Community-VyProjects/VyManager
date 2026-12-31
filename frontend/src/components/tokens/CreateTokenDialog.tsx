@@ -17,6 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PartLoading } from "@/components/ui/part-loading";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
@@ -238,7 +239,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
               {limited && (
                 <div className="rounded-md border p-3">
                   {scope === null ? (
-                    <p className="text-sm text-muted-foreground">{tc("loading")}</p>
+                    <PartLoading />
                   ) : scope.error ? (
                     <LoadFailedLine message={scope.error} onRetry={() => setScopeReload((count) => count + 1)} busy={scope.reload !== scopeReload} />
                   ) : scope.rows.length === 0 ? (
