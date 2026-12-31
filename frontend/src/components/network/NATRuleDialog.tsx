@@ -61,7 +61,6 @@ function sideView(side: NATSideFields, groupTypes: readonly string[]): SideView 
   return { ...sideMatch(side, groupTypes), portType: side.groups[PORT_GROUP] ? "group" : "input" };
 }
 
-
 export interface NATRuleDialogProps {
   kind: NATRuleKind;
   open: boolean;
