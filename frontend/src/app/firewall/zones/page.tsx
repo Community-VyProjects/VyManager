@@ -41,13 +41,13 @@ import {
   firewallIPv4Service,
   firewallIPv6Service,
   firewallService,
-  reorderMoves,
   ruleMatches,
   type FirewallCapabilitiesResponse,
   type FirewallConfigResponse,
   type FirewallFamily,
   type FirewallRule,
 } from "@/lib/api/firewall-family";
+import { changedMoves, reorderMoves } from "@/lib/rule-list";
 import { allFirewallGroups } from "@/lib/api/firewall-groups-save-ops";
 import { hasNode, nodeValue } from "@/lib/api/firewall-rule-save-ops";
 import { findFirewallCounter, showService, type FirewallRuleCounter } from "@/lib/api/show";
@@ -690,7 +690,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
   };
 
   const reorderedMoves = reorderMoves(reorderedRows.map((row) => row.rule));
-  const renumbered = reorderedMoves.filter((move) => move.old_number !== move.new_number).length;
+  const renumbered = changedMoves(reorderedMoves).length;
   const handleSaveReorder = async () => {
     if (!canEditRules || !reorderedRows.length) return;
     setSavingReorder(true);

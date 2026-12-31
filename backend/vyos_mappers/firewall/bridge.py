@@ -13,7 +13,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 from vyos_builders.value_checks import interface_names, supported
 
 from ..base import VersionedNodeMapper
-from ..rule_tree import RuleNumber
+from ..rule_tree import RuleNumber, tree_set_paths
 from .family import RULE_NUMBER, RULE_RANGES
 
 # Every base chain name on any version. A name outside this set is a named
@@ -315,6 +315,16 @@ class BridgeFirewallMapper(VersionedNodeMapper):
         from .bridge_config_parse import parse_config as parse_bridge_config
 
         return parse_bridge_config(self, full_config)
+
+    def rule_trees(self, full_config: Dict[str, Any], chain: str) -> Dict[str, Any]:
+        """Raw rule subtrees of one chain keyed by stored number (reorder)."""
+        from .bridge_config_parse import rule_trees
+
+        return rule_trees(full_config, self.get_chain_path(chain))
+
+    def rule_tree_paths(self, chain: str, rule_number: RuleNumber, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.get_rule_path(chain, rule_number), tree)
 
     # ========================================================================
     # Chain Operations

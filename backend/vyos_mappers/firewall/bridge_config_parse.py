@@ -198,3 +198,11 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "total_rules": total_rules,
         "vrf_names": vrf_names,
     }
+
+
+def rule_trees(full_config: Dict[str, Any], chain_path: List[str]) -> Dict[str, Any]:
+    """Raw rule subtrees of one chain keyed by stored number."""
+    node: Any = full_config
+    for part in chain_path:
+        node = _dict(node).get(part)
+    return numbered_trees(_dict(node).get("rule"))

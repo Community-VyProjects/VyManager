@@ -18,15 +18,15 @@ import {
   firewallService,
   type FirewallCapabilitiesResponse,
   type FirewallRule,
-  type ReorderRuleItem,
 } from "@/lib/api/firewall-family";
+import type { RuleMove } from "@/lib/rule-list";
 import { resolveChainName } from "@/lib/api/firewall-zones";
 import type { FirewallZone } from "@/lib/api/types/firewall-zones";
 
 interface ZoneRulePanelProps {
   onOpenChange: (open: boolean) => void;
   /** After a committed save. A delete renumbers the chain: `renumbered` carries the moves for its separators. */
-  onSuccess: (renumbered?: { chain: string; moves: ReorderRuleItem[] }) => void;
+  onSuccess: (renumbered?: { chain: string; moves: RuleMove[] }) => void;
   /** The rule being edited; null adds one. */
   existing: FirewallRule | null;
   /** The rule a new one copies. */

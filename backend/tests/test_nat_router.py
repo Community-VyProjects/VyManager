@@ -258,6 +258,9 @@ def test_batch_missing_id_is_400(client, service, nat_type, op, body):
     assert service.device_threads == []
 
 
+GROUP_TYPE = "nat group type must be one of: address-group, domain-group, mac-group, network-group, port-group"
+
+
 @pytest.mark.parametrize("op, value", [
     ("set_source_rule_source_group", "interface-group|G1"),
     ("set_destination_rule_destination_group", "ipv6-network-group|G1"),
@@ -445,34 +448,19 @@ def test_builder_ops_with_three_or_more_parameters():
 
 SOURCE_RULE = {
     "description": "lan out",
-    "source": {"address": "!192.168.1.0/24", "fqdn": None, "port": "1024-65535",
+    "source": {"address": "!192.168.1.0/24", "port": "1024-65535",
                "group": {"address-group": "T-LAN", "port-group": "T-PORTS"}},
-    "destination": {"address": None, "fqdn": "example.com", "port": "25", "group": {"network-group": "T-NET"}},
-    "outbound_interface": {"name": "eth0"},
+    "destination": {"fqdn": "example.com", "port": "25", "group": {"network-group": "T-NET"}},
+    "outbound-interface": {"name": "eth0"},
     "protocol": "tcp",
-    "packet_type": "host",
+    "packet-type": "host",
     "translation": {"address": "203.0.113.1", "port": "2000",
-                    "options": {"address_mapping": "persistent", "port_mapping": "random"}, "redirect": None},
-    "load_balance": {"hash": ["source-address", "destination-port"],
-                     "backends": [{"name": "203.0.113.2", "weight": "60"}, {"name": "203.0.113.3", "weight": None}]},
-    "disable": True,
-    "exclude": True,
-    "log": True,
-}
-
-DESTINATION_RULE = {
-    "description": "web",
-    "source": {"address": "198.51.100.0/24", "group": {"mac-group": "T-MAC"}},
-    "destination": {"address": "203.0.113.10", "port": "443"},
-    "inbound_interface": {"group": "T-WAN"},
-    "protocol": "tcp",
-    "packet_type": "broadcast",
-    "translation": {"address": "10.0.0.10", "port": "8443",
-                    "options": {"address_mapping": "random", "port_mapping": "none"}, "redirect": {"port": "8080"}},
-    "load_balance": {"hash": ["random"], "backends": [{"name": "10.0.0.11", "weight": "40"}]},
-    "disable": False,
-    "exclude": False,
-    "log": True,
+                    "options": {"address-mapping": "persistent", "port-mapping": "random"}},
+    "load-balance": {"hash": ["source-address", "destination-port"],
+                     "backend": {"203.0.113.2": {"weight": "60"}, "203.0.113.3": {}}},
+    "disable": {},
+    "exclude": {},
+    "log": {},
 }
 
 
@@ -480,11 +468,14 @@ def _reorder(test_client, rules, nat_type="source"):
     return test_client.post("/vyos/nat/reorder", json={"nat_type": nat_type, "rules": rules})
 
 
-def test_reorder_source_recreates_every_leaf(client, service):
-    resp = _reorder(client, [
-        {"old_number": 105, "new_number": None},
-        {"old_number": 110, "new_number": 101, "rule_data": SOURCE_RULE},
-    ])
+def _stored(nat_type, rules):
+    return Service(config={"nat": {nat_type: {"rule": rules}}})
+
+
+def test_reorder_source_recreates_every_leaf(monkeypatch):
+    service = _stored("source", {"105": {}, "110": SOURCE_RULE})
+    test_client, _ = _app(monkeypatch, service)
+    resp = _reorder(test_client, [{"old_number": 105, "new_number": None}, {"old_number": 110, "new_number": 101}])
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": True, "data": {"message": "Reordered 2 source NAT rules"}, "error": None}
     r = S + ["101"]
@@ -509,7 +500,6 @@ def test_reorder_source_recreates_every_leaf(client, service):
         {"op": "set", "path": r + ["translation", "options", "port-mapping", "random"]},
         {"op": "set", "path": r + ["load-balance", "hash", "source-address"]},
         {"op": "set", "path": r + ["load-balance", "hash", "destination-port"]},
-        {"op": "set", "path": r + ["load-balance", "backend", "203.0.113.2"]},
         {"op": "set", "path": r + ["load-balance", "backend", "203.0.113.2", "weight", "60"]},
         {"op": "set", "path": r + ["load-balance", "backend", "203.0.113.3"]},
         {"op": "set", "path": r + ["disable"]},
@@ -518,127 +508,23 @@ def test_reorder_source_recreates_every_leaf(client, service):
     ]]
 
 
-def test_reorder_destination_recreates_every_leaf(client, service):
-    resp = _reorder(client, [{"old_number": 7, "new_number": 20, "rule_data": DESTINATION_RULE}],
-                    nat_type="destination")
-    assert resp.status_code == 200, resp.text
-    r = D + ["20"]
-    assert service.executed == [[
-        {"op": "delete", "path": D + ["7"]},
-        {"op": "set", "path": r},
-        {"op": "set", "path": r + ["description", "web"]},
-        {"op": "set", "path": r + ["source", "address", "198.51.100.0/24"]},
-        {"op": "set", "path": r + ["source", "group", "mac-group", "T-MAC"]},
-        {"op": "set", "path": r + ["destination", "address", "203.0.113.10"]},
-        {"op": "set", "path": r + ["destination", "port", "443"]},
-        {"op": "set", "path": r + ["inbound-interface", "group", "T-WAN"]},
-        {"op": "set", "path": r + ["protocol", "tcp"]},
-        {"op": "set", "path": r + ["packet-type", "broadcast"]},
-        {"op": "set", "path": r + ["translation", "address", "10.0.0.10"]},
-        {"op": "set", "path": r + ["translation", "port", "8443"]},
-        {"op": "set", "path": r + ["translation", "options", "address-mapping", "random"]},
-        {"op": "set", "path": r + ["translation", "options", "port-mapping", "none"]},
-        {"op": "set", "path": r + ["translation", "redirect", "port", "8080"]},
-        {"op": "set", "path": r + ["load-balance", "hash", "random"]},
-        {"op": "set", "path": r + ["load-balance", "backend", "10.0.0.11"]},
-        {"op": "set", "path": r + ["load-balance", "backend", "10.0.0.11", "weight", "40"]},
-        {"op": "set", "path": r + ["log"]},
-    ]]
-
-
-def test_reorder_static_and_cgnat_recreate_every_leaf(monkeypatch):
-    service = Service()
+@pytest.mark.parametrize("nat_type, base, rule, leaves", [
+    ("destination", D, {"inbound-interface": {"group": "T-WAN"}, "translation": {"redirect": {}}},
+     [["inbound-interface", "group", "T-WAN"], ["translation", "redirect"]]),
+    ("static", ST, {"destination": {"address": "203.0.113.50"}, "inbound-interface": "eth1", "log": {}},
+     [["destination", "address", "203.0.113.50"], ["inbound-interface", "eth1"], ["log"]]),
+    ("cgnat", CG + ["rule"], {"source": {"pool": "INT"}, "translation": {"pool": "EXT"}},
+     [["source", "pool", "INT"], ["translation", "pool", "EXT"]]),
+])
+def test_reorder_moves_a_rule_of_each_type(monkeypatch, nat_type, base, rule, leaves):
+    service = _stored(nat_type, {"7": rule})
     test_client, _ = _app(monkeypatch, service)
-    assert _reorder(test_client, [{"old_number": 5, "new_number": 6, "rule_data": {
-        "description": "one to one",
-        "destination": {"address": "203.0.113.50"},
-        "inbound_interface": "eth1",
-        "translation": {"address": "10.0.0.50"},
-        "log": True,
-    }}], nat_type="static").status_code == 200
-    assert _reorder(test_client, [{"old_number": 10, "new_number": 30, "rule_data": {
-        "source_pool": "INT", "translation_pool": "EXT",
-    }}], nat_type="cgnat").status_code == 200
-    s = ST + ["6"]
-    c = CG + ["rule", "30"]
-    assert service.executed == [
-        [
-            {"op": "delete", "path": ST + ["5"]},
-            {"op": "set", "path": s},
-            {"op": "set", "path": s + ["description", "one to one"]},
-            {"op": "set", "path": s + ["destination", "address", "203.0.113.50"]},
-            {"op": "set", "path": s + ["inbound-interface", "eth1"]},
-            {"op": "set", "path": s + ["translation", "address", "10.0.0.50"]},
-            {"op": "set", "path": s + ["log"]},
-        ],
-        [
-            {"op": "delete", "path": CG + ["rule", "10"]},
-            {"op": "set", "path": c},
-            {"op": "set", "path": c + ["source", "pool", "INT"]},
-            {"op": "set", "path": c + ["translation", "pool", "EXT"]},
-        ],
-    ]
-
-
-def test_reorder_accepts_every_group_type(client, service):
-    groups = {t: f"G-{t}" for t in ["address-group", "domain-group", "mac-group", "network-group", "port-group"]}
-    resp = _reorder(client, [{"old_number": 1, "new_number": 2, "rule_data": {"source": {"group": groups}}}])
+    resp = _reorder(test_client, [{"old_number": 7, "new_number": 20}], nat_type=nat_type)
     assert resp.status_code == 200, resp.text
     assert service.executed == [[
-        {"op": "delete", "path": S + ["1"]},
-        {"op": "set", "path": S + ["2"]},
-        *({"op": "set", "path": S + ["2", "source", "group", t, n]} for t, n in groups.items()),
-    ]]
-
-
-def test_reorder_delete_only_item(client, service):
-    resp = _reorder(client, [{"old_number": 3, "new_number": None}], nat_type="static")
-    assert resp.status_code == 200, resp.text
-    assert service.executed == [[{"op": "delete", "path": ST + ["3"]}]]
-
-
-def test_reorder_loaded_rule_round_trips(monkeypatch):
-    """A rule from GET /config, minus rule_number, is a valid reorder rule_data."""
-    service = Service(config={"nat": {"destination": {"rule": {"9": {
-        "inbound-interface": {"name": "eth0"},
-        "translation": {"address": "10.0.0.1", "redirect": {"port": "80"}},
-        "load-balance": {"hash": ["source-address", "random"]},
-    }}}}})
-    test_client, _ = _app(monkeypatch, service)
-    loaded = test_client.get("/vyos/nat/config").json()["destination_rules"][0]
-    loaded.pop("rule_number")
-    resp = _reorder(test_client, [{"old_number": 9, "new_number": 10, "rule_data": loaded}], nat_type="destination")
-    assert resp.status_code == 200, resp.text
-    r = D + ["10"]
-    assert service.executed == [[
-        {"op": "delete", "path": D + ["9"]},
-        {"op": "set", "path": r},
-        {"op": "set", "path": r + ["inbound-interface", "name", "eth0"]},
-        {"op": "set", "path": r + ["translation", "address", "10.0.0.1"]},
-        {"op": "set", "path": r + ["translation", "redirect", "port", "80"]},
-        {"op": "set", "path": r + ["load-balance", "hash", "source-address"]},
-        {"op": "set", "path": r + ["load-balance", "hash", "random"]},
-    ]]
-
-
-def test_reorder_keeps_a_redirect_without_a_port(monkeypatch):
-    """A stored bare `translation redirect` survives a renumber: the node is set again."""
-    service = Service(config={"nat": {"destination": {"rule": {"9": {
-        "inbound-interface": {"name": "eth0"},
-        "translation": {"redirect": {}},
-    }}}}})
-    test_client, _ = _app(monkeypatch, service)
-    loaded = test_client.get("/vyos/nat/config").json()["destination_rules"][0]
-    assert loaded["translation"]["redirect"] == {"port": None}
-    loaded.pop("rule_number")
-    resp = _reorder(test_client, [{"old_number": 9, "new_number": 10, "rule_data": loaded}], nat_type="destination")
-    assert resp.status_code == 200, resp.text
-    r = D + ["10"]
-    assert service.executed == [[
-        {"op": "delete", "path": D + ["9"]},
-        {"op": "set", "path": r},
-        {"op": "set", "path": r + ["inbound-interface", "name", "eth0"]},
-        {"op": "set", "path": r + ["translation", "redirect"]},
+        {"op": "delete", "path": base + ["7"]},
+        {"op": "set", "path": base + ["20"]},
+        *({"op": "set", "path": base + ["20"] + leaf} for leaf in leaves),
     ]]
 
 
@@ -658,83 +544,30 @@ def test_batch_redirect_node_ops(client, service):
     ]]
 
 
-@pytest.mark.parametrize("nat_type, rules", [
-    # duplicate old / new numbers
-    ("source", [{"old_number": 1, "new_number": 3, "rule_data": {}}, {"old_number": 1, "new_number": 4, "rule_data": {}}]),
-    ("source", [{"old_number": 1, "new_number": 3, "rule_data": {}}, {"old_number": 2, "new_number": 3, "rule_data": {}}]),
-    # missing rule_data
-    ("source", [{"old_number": 1, "new_number": 2}]),
-    ("cgnat", [{"old_number": 1, "new_number": 2, "rule_data": None}]),
-    # rule_data of another type / unknown leaves
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"inbound_interface": {"name": "eth1"}}}]),
-    ("destination", [{"old_number": 1, "new_number": 2, "rule_data": {"outbound_interface": {"name": "eth0"}}}]),
-    ("static", [{"old_number": 1, "new_number": 2, "rule_data": {"source_pool": "INT"}}]),
-    ("static", [{"old_number": 1, "new_number": 2, "rule_data": {"inbound_interface": {"name": "eth1"}}}]),
-    ("cgnat", [{"old_number": 1, "new_number": 2, "rule_data": {"description": "x"}}]),
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"translation": {"redirect": {"port": "80"}}}}]),
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"source_address": "10.0.0.1"}}]),
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"outbound_interface": {"vrf": "x"}}}]),
-    # interface needs exactly one of name / group
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"outbound_interface": {}}}]),
-    ("source", [{"old_number": 1, "new_number": 2,
-                 "rule_data": {"outbound_interface": {"name": "eth0", "group": "G"}}}]),
-    ("destination", [{"old_number": 1, "new_number": 2, "rule_data": {"inbound_interface": {}}}]),
-    ("destination", [{"old_number": 1, "new_number": 2,
-                      "rule_data": {"inbound_interface": {"name": "eth0", "group": "G"}}}]),
-    # match group keys are the lab group types
-    ("source", [{"old_number": 1, "new_number": 2,
-                 "rule_data": {"source": {"group": {"interface-group": "G"}}}}]),
-    ("destination", [{"old_number": 1, "new_number": 2,
-                      "rule_data": {"destination": {"group": {"address-group extra": "G"}}}}]),
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"load_balance": {"hash": "random"}}}]),
-    # bad envelope
-    ("source", []),
-    ("nat66", [{"old_number": 1, "new_number": None}]),
-    ("source", [{"old_number": 0, "new_number": None}]),
-    ("source", [{"old_number": 1, "new_number": None, "extra": True}]),
+@pytest.mark.parametrize("body", [
+    {"nat_type": "nat66", "rules": [{"old_number": 1, "new_number": None}]},
+    {"rules": [{"old_number": 1, "new_number": None}]},
+    {"nat_type": "source", "rules": [{"old_number": 1, "new_number": None}], "extra": True},
 ])
-def test_reorder_rejects_untyped_or_mismatched_rule_data(client, service, nat_type, rules):
-    resp = _reorder(client, rules, nat_type=nat_type)
+def test_reorder_rejects_a_bad_envelope(client, service, body):
+    resp = client.post("/vyos/nat/reorder", json=body)
     assert resp.status_code == 422, resp.text
     assert service.device_threads == []
 
 
-GROUP_TYPE = "nat group type must be one of: address-group, domain-group, mac-group, network-group, port-group"
-
-
-@pytest.mark.parametrize("nat_type, side, group", [
-    ("source", "source", {"interface-group": "G"}),
-    ("source", "destination", {"address-group": "G", "zzz": "G"}),
-    ("destination", "destination", {"address-group extra": "G"}),
-    ("destination", "source", {"": "G"}),
-    ("source", "source", {"Address-Group": "G"}),
-])
-def test_reorder_unknown_group_type_is_422_with_the_shared_sentence(client, service, nat_type, side, group):
-    """The reorder body and the batch op answer one sentence for a group type neither lab has."""
-    resp = _reorder(client, [{"old_number": 1, "new_number": 2, "rule_data": {side: {"group": group}}}], nat_type=nat_type)
-    assert resp.status_code == 422, resp.text
-    assert [(error["loc"][-2:], error["msg"]) for error in resp.json()["detail"]] == [
-        ([side, "group"], f"Value error, {GROUP_TYPE}"),
-    ]
-    assert service.device_threads == []
-
-
-@pytest.mark.parametrize("nat_type, rules", [
-    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"source": {"fqdn": "example.com"}}}]),
-    ("cgnat", [{"old_number": 1, "new_number": None}]),
-])
-def test_reorder_1_5_only_leaf_on_1_4_is_400(monkeypatch, nat_type, rules):
+def test_reorder_of_cgnat_on_1_4_is_400(monkeypatch):
     service = Service(version=V1_4)
     test_client, _ = _app(monkeypatch, service)
-    resp = _reorder(test_client, rules, nat_type=nat_type)
+    resp = _reorder(test_client, [{"old_number": 1, "new_number": None}], nat_type="cgnat")
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"].endswith("is not supported on this device")
-    assert service.device_threads == []
+    assert service.executed == []
 
 
-def test_reorder_failed_commit_returns_no_data(client, commit):
-    commit.update(status=400, error="commit failed")
-    resp = _reorder(client, [{"old_number": 1, "new_number": None}])
+def test_reorder_failed_commit_returns_no_data(monkeypatch):
+    service = Service(config={"nat": {"source": {"rule": {"1": {}}}}}, commit={"status": 400, "error": "commit failed"})
+    test_client, _ = _app(monkeypatch, service)
+    resp = _reorder(test_client, [{"old_number": 1, "new_number": None}])
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": False, "data": None, "error": "commit failed"}
 
@@ -769,14 +602,14 @@ def test_config_route_unconfigured_keeps_the_same_shape(monkeypatch):
 
 
 def test_device_calls_run_off_the_event_loop(monkeypatch):
-    service = Service()
+    service = Service(config={"nat": {"source": {"rule": {"1": {}}}}})
     calls = []
     test_client, loop_threads = _app(monkeypatch, service, calls)
     assert test_client.get("/vyos/nat/capabilities").status_code == 200
     assert test_client.get("/vyos/nat/config").status_code == 200
     assert _post(test_client, [{"op": "delete_source_rule"}]).status_code == 200
     assert _reorder(test_client, [{"old_number": 1, "new_number": None}]).status_code == 200
-    assert len(service.device_threads) == 3
+    assert len(service.device_threads) == 4
     assert loop_threads
     assert not set(service.device_threads) & loop_threads
     from rbac_permissions import FeatureGroup

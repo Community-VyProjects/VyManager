@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
-import { FIRST_RULE } from "@/lib/rule-list";
+import { changedMoves, deleteAndRenumberMoves, type RuleMove } from "@/lib/rule-list";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildPoolCreateOps,
@@ -66,22 +66,6 @@ export interface NAT64BatchOperation {
   value?: string | null;
 }
 
-/** A rule's leaves and pools without its number, as the reorder route re-sets them. */
-export type NAT64RuleData = Omit<NAT64SourceRule, "rule_number">;
-
-export interface NAT64ReorderItem {
-  old_number: string;
-  new_number: string | null; // null = delete-only (removed, not recreated)
-  rule_data: NAT64RuleData | null;
-}
-
-/** The rule exactly as `GET /config` returned it, without its number. */
-function ruleData(rule: NAT64SourceRule): NAT64RuleData {
-  const { rule_number: _number, ...data } = rule;
-  void _number;
-  return data;
-}
-
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
 // ==================== Service ====================
@@ -112,11 +96,11 @@ class NAT64Service {
     return throwIfFailed(result);
   }
 
-  async reorderRules(rules: NAT64ReorderItem[]): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/nat64/reorder", {
-      rules,
-    });
-    return throwIfFailed(result);
+  /** Renumbers and deletes rules in one commit; the backend rebuilds each moved rule from the device. */
+  async reorderRules(moves: RuleMove[]): Promise<VyOSResponse> {
+    const rules = changedMoves(moves);
+    if (rules.length === 0) return NO_CHANGES;
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/nat64/reorder", { rules }));
   }
 
   // ==================== Rule Helpers ====================
@@ -162,23 +146,13 @@ class NAT64Service {
 
   // ==================== Delete + Compact ====================
 
+  /**
+   * Delete one rule and renumber the rest from 100 in ONE commit via the
+   * reorder route (commit-confirm allows one un-confirmed change at a time).
+   */
   async deleteAndCompactRules(ruleNumber: string): Promise<VyOSResponse> {
-    // Fetch config BEFORE deleting so the delete + compaction happen in ONE commit
-    // via the reorder endpoint. The deleted rule is sent with new_number=null
-    // (removed, not recreated); remaining rules compact to [100, 101, 102, ...].
-    // Splitting delete and reorder into two requests breaks under commit-confirm,
-    // which only allows one un-confirmed change at a time.
     const config = await this.getConfig(true);
-    const remaining = (config.source_rules ?? []).filter(r => r.rule_number !== ruleNumber);
-    const reorderItems: NAT64ReorderItem[] = [
-      { old_number: ruleNumber, new_number: null, rule_data: null },
-      ...remaining.map((rule, i) => ({
-        old_number: rule.rule_number,
-        new_number: String(FIRST_RULE + i),
-        rule_data: ruleData(rule),
-      })),
-    ];
-    return this.reorderRules(reorderItems);
+    return this.reorderRules(deleteAndRenumberMoves(config.source_rules ?? [], ruleNumber));
   }
 }
 

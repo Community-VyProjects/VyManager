@@ -5,9 +5,10 @@ another rule than ``10`` there), so a config read, an edit, a delete and a
 reorder all name the same node. A request may send a plain JSON number too.
 """
 
-from typing import Annotated, Any, List, Mapping, Union
+from functools import cache
+from typing import Annotated, Any, List, Mapping, Optional, Type, Union
 
-from pydantic import AfterValidator, BeforeValidator, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, create_model
 
 from vyos_builders.value_checks import stored_number
 
@@ -34,3 +35,34 @@ def _no_repeat(numbers: List[str]) -> List[str]:
 def rule_order_field(label: str, bounds: Mapping[str, int]) -> Any:
     """The type of a request's list of rule numbers in their new order, each listed once."""
     return Annotated[List[rule_number_field(label, bounds)], AfterValidator(_no_repeat)]
+
+
+class RuleMove(BaseModel):
+    """A rule's current number and its new one; ``null`` deletes the rule."""
+
+    model_config = ConfigDict(extra="forbid")
+    old_number: str
+    new_number: Optional[str]
+
+
+@cache
+def _rule_move(label: str, low: int, high: int) -> Type[RuleMove]:
+    """``RuleMove`` inside the bounds; one model per bounds, so the schema publishes it once."""
+    number = rule_number_field(label, {"min": low, "max": high})
+    number_or_delete: Any = Optional[number]
+    return create_model("RuleMove", __base__=RuleMove, old_number=(number, ...), new_number=(number_or_delete, ...))
+
+
+def _one_place_each(moves: List[RuleMove]) -> List[RuleMove]:
+    """Two rules on one number would merge their leaves in the commit."""
+    for field in ("old_number", "new_number"):
+        numbers = [number for move in moves if (number := getattr(move, field)) is not None]
+        if len(numbers) != len(set(numbers)):
+            raise ValueError(f"{field} values must be unique")
+    return moves
+
+
+def rule_moves_field(label: str, bounds: Mapping[str, int]) -> Any:
+    """The type of a request's list of rules to renumber or delete; rules left out keep their number."""
+    move = _rule_move(label, bounds["min"], bounds["max"])
+    return Annotated[List[move], Field(min_length=1), AfterValidator(_one_place_each)]

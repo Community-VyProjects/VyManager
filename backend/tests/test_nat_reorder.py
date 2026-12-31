@@ -18,6 +18,9 @@ def test_reorder_reports_rejected_commit(monkeypatch):
         def get_version(self):
             return "1.5"
 
+        def get_full_config(self, refresh=False):
+            return {"nat": {"destination": {"rule": {"10": {"translation": {"redirect": {"port": "8080"}}}}}}}
+
         def execute_batch(self, batch):
             return SimpleNamespace(
                 status=400,
@@ -36,11 +39,7 @@ def test_reorder_reports_rejected_commit(monkeypatch):
         "/vyos/nat/reorder",
         json={
             "nat_type": "destination",
-            "rules": [{
-                "old_number": 10,
-                "new_number": 20,
-                "rule_data": {"translation": {"redirect": {"port": "8080"}}},
-            }],
+            "rules": [{"old_number": 10, "new_number": 20}],
         },
     )
 

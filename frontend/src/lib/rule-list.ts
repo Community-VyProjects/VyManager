@@ -36,6 +36,38 @@ export function firstFreeRuleNumber(rules: readonly { rule_number: string }[], r
   return firstFreeId(rules.map((rule) => rule.rule_number), FIRST_RULE, range) || null;
 }
 
+/** One rule of a reorder request: its stored number and the one it gets, or null to delete the rule. */
+export interface RuleMove {
+  old_number: string;
+  new_number: string | null;
+}
+
+type NumberedRule = { rule_number: string };
+
+/** Give the rules, in their new order, the numbers they already use. */
+export function reorderMoves(ordered: readonly NumberedRule[]): RuleMove[] {
+  const numbers = sortedRuleNumbers(ordered.map((rule) => rule.rule_number));
+  return ordered.map((rule, i) => ({ old_number: rule.rule_number, new_number: numbers[i] }));
+}
+
+/** Number the rules, in their order, from 100 up without gaps. */
+export function renumberMoves(ordered: readonly NumberedRule[]): RuleMove[] {
+  return ordered.map((rule, i) => ({ old_number: rule.rule_number, new_number: String(FIRST_RULE + i) }));
+}
+
+/** Delete one rule and number the others from 100 up, all in one commit. */
+export function deleteAndRenumberMoves(rules: readonly NumberedRule[], ruleNumber: string): RuleMove[] {
+  return [
+    { old_number: ruleNumber, new_number: null },
+    ...renumberMoves(rules.filter((rule) => rule.rule_number !== ruleNumber)),
+  ];
+}
+
+/** The moves that change something; the others are not sent. */
+export function changedMoves(moves: readonly RuleMove[]): RuleMove[] {
+  return moves.filter((move) => move.old_number !== move.new_number);
+}
+
 /** The catalog word of a served rule action, or null for one the catalogs have no text for. */
 export function actionMessageKey(action: string | null): "permit" | "deny" | null {
   return action === "permit" || action === "deny" ? action : null;

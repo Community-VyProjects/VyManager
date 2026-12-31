@@ -361,7 +361,7 @@ describe("op coverage", () => {
       return { success: true };
     }) as typeof apiClient.post;
     try {
-      await natService.deleteAndCompactCGNATRules("100");
+      await natService.deleteAndCompactRules("cgnat", "100");
     } finally {
       apiClient.post = original.post;
       natService.getConfig = original.getConfig;
@@ -413,7 +413,7 @@ describe("service", () => {
     ]);
   });
 
-  it("re-sends the remaining rules compacted from 100 when deleting a rule", async () => {
+  it("renumbers the remaining rules from 100 when deleting a rule", async () => {
     const { apiClient } = await import("./client");
     const original = { post: apiClient.post, getConfig: natService.getConfig };
     let posted: unknown = null;
@@ -425,7 +425,7 @@ describe("service", () => {
       return { success: true };
     }) as typeof apiClient.post;
     try {
-      await natService.deleteAndCompactCGNATRules("100");
+      await natService.deleteAndCompactRules("cgnat", "100");
     } finally {
       apiClient.post = original.post;
       natService.getConfig = original.getConfig;
@@ -435,8 +435,8 @@ describe("service", () => {
       body: {
         nat_type: "cgnat",
         rules: [
-          { old_number: "100", new_number: null, rule_data: null },
-          { old_number: "101", new_number: "100", rule_data: { source_pool: "T-INT2", translation_pool: "T-EXT2" } },
+          { old_number: "100", new_number: null },
+          { old_number: "101", new_number: "100" },
         ],
       },
     });
@@ -455,7 +455,7 @@ describe("service", () => {
         (err: unknown) => !(err instanceof Error) && (err as { message: string }).message === "Rule must be defined!",
       );
       await assert.rejects(
-        natService.deleteAndCompactCGNATRules("101"),
+        natService.deleteAndCompactRules("cgnat", "101"),
         (err: unknown) => !(err instanceof Error) && (err as { message: string }).message === "Rule must be defined!",
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;

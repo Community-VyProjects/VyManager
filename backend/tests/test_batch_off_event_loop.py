@@ -27,6 +27,7 @@ OFFLOADED = [
     ("ntp_batch_configure", "routers/ntp/ntp.py", "execute_batch", 1),
     ("event_handler_batch_configure", "routers/event_handler/event_handler.py", "execute_batch", 1),
     ("batch_configure_nat", "routers/nat/nat.py", "execute_batch", 1),
+    ("reorder_nat_rules", "routers/nat/nat.py", "get_full_config", 1),
     ("reorder_nat_rules", "routers/nat/nat.py", "execute_batch", 1),
     ("batch_configure", "routers/high_availability/high_availability.py", "execute_batch", 1),
 ]
@@ -37,9 +38,11 @@ REMAINING_OFFLOADED = [
     ("get_nat_config", "routers/nat/nat.py", "get_full_config", 1),
     ("get_config", "routers/nat64/nat64.py", "get_full_config", 1),
     ("batch_configure", "routers/nat64/nat64.py", "execute_batch", 1),
+    ("reorder_nat64_rules", "routers/nat64/nat64.py", "get_full_config", 1),
     ("reorder_nat64_rules", "routers/nat64/nat64.py", "execute_batch", 1),
     ("get_config", "routers/nat66/nat66.py", "get_full_config", 1),
     ("batch_configure", "routers/nat66/nat66.py", "execute_batch", 1),
+    ("reorder_nat66_rules", "routers/nat66/nat66.py", "get_full_config", 1),
     ("reorder_nat66_rules", "routers/nat66/nat66.py", "execute_batch", 1),
     ("get_l2tp_config", "routers/l2tp/l2tp.py", "get_full_config", 1),
     ("l2tp_batch_configure", "routers/l2tp/l2tp.py", "execute_batch", 1),
@@ -92,6 +95,7 @@ FIREWALL_ZONES_OFFLOADED = [
 
 FIREWALL_BRIDGE_OFFLOADED = [
     ("configure_bridge_batch", "routers/firewall/bridge.py", "execute_batch", 1),
+    ("reorder_bridge_rules", "routers/firewall/bridge.py", "get_full_config", 1),
     ("reorder_bridge_rules", "routers/firewall/bridge.py", "execute_batch", 1),
     ("get_bridge_config", "routers/firewall/bridge.py", "get_full_config", 1),
 ]

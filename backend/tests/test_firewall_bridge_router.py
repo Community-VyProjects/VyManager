@@ -5,7 +5,7 @@ from fastapi import HTTPException
 
 from routers.firewall.bridge import BridgeChain, BridgeConfigResponse, BridgeRule
 from tests.bridge_firewall_stub import BASE, RULE, Service, batch, client_for
-from vyos_builders.firewall.bridge_batch_builder import RULE_FIELD_OPS, BridgeFirewallBatchBuilder
+from vyos_builders.firewall.bridge_batch_builder import BridgeFirewallBatchBuilder
 from vyos_mappers.firewall.bridge_versions import get_bridge_firewall_mapper
 
 V14 = "1.4.3"
@@ -211,12 +211,11 @@ def test_failed_commit_has_no_data(monkeypatch):
 
 @pytest.mark.parametrize("path, body", [
     ("batch", {"chain": "forward", "rule_number": 10, "operations": [{"op": "set_rule"}]}),
-    ("reorder", {"chain": "forward", "rules": [
-        {"old_number": 10, "new_number": 20, "rule_data": {"rule_number": 10, "action": "accept"}},
-    ]}),
+    ("reorder", {"chain": "forward", "rules": [{"old_number": 10, "new_number": 20}]}),
 ])
 def test_status_200_with_an_error_is_a_failure(monkeypatch, path, body):
-    client, _service, _loop = _client(monkeypatch, status=200, error="Commit failed")
+    config = {"firewall": {"bridge": {"forward": {"filter": {"rule": {"10": {}}}}}}}
+    client, _service, _loop = _client(monkeypatch, status=200, error="Commit failed", config=config)
     resp = client.post(f"{BASE}/{path}", json=body)
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": False, "data": None, "error": "Commit failed"}
@@ -232,9 +231,7 @@ def test_empty_batch_is_500(monkeypatch):
     ("get", f"{BASE}/capabilities", None),
     ("get", f"{BASE}/config", None),
     ("post", f"{BASE}/batch", {"chain": "forward", "operations": [{"op": "set_chain"}]}),
-    ("post", f"{BASE}/reorder", {"chain": "forward", "rules": [
-        {"old_number": 10, "new_number": 20, "rule_data": {"rule_number": 10, "action": "accept"}},
-    ]}),
+    ("post", f"{BASE}/reorder", {"chain": "forward", "rules": [{"old_number": 10, "new_number": 20}]}),
 ])
 def test_session_400_keeps_its_detail(monkeypatch, method, path, body):
     client, _service, _loop = _client(monkeypatch)
@@ -273,110 +270,52 @@ def test_interfaces_route_is_gone(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_restore_rule_covers_every_rule_field():
-    """A BridgeRule field missing here would be dropped silently on reorder."""
-    fields = [field for field, _op, _kind in RULE_FIELD_OPS]
-    assert len(fields) == len(set(fields))
-    assert set(fields) == set(BridgeRule.model_fields) - {"rule_number"}
-    builder = BridgeFirewallBatchBuilder(version="1.5")
-    for _field, op, kind in RULE_FIELD_OPS:
-        assert callable(getattr(builder, op)), op
-        assert kind in ("value", "list", "flag") or kind.split(":", 1)[1] in builder._m().group_types()
-    assert "restore_rule" in BridgeFirewallBatchBuilder._INTERNAL_BUILDER_METHODS
-
-
-def test_reorder_emits_the_exact_ops(monkeypatch):
-    client, service, _loop = _client(monkeypatch)
+@pytest.mark.parametrize("version", [V14, V15])
+def test_reorder_moves_the_stored_leaves(monkeypatch, version):
     rule = {
-        "rule_number": 10,
-        "action": "accept",
-        "description": "web",
-        "disabled": True,
-        "source_mac": "00:11:22:33:44:55",
-        "source_group_ipv4_address": "T-G4",
-        "destination_group_mac": "T-MAC",
-        "inbound_interface": "eth1",
-        "outbound_interface_group": "OUT-G",
-        "tcp_flags": ["syn", "ack"],
-        "tcp_flags_not": ["rst"],
-        "state": ["established", "related"],
-        "connection_status_nat": "destination",
-        "last_used": True,
-        "dscp": ["10"],
-        "packet_length_exclude": ["100", "200-300"],
-        "queue_options": ["bypass", "fanout"],
-        "ipsec_match_ipsec_in": False,
+        "action": "queue", "disable": {}, "source": {"mac-address": "00:11:22:33:44:55"},
+        "inbound-interface": {"name": "eth1"}, "queue": "0", "queue-options": ["bypass", "fanout"],
     }
-    resp = client.post(f"{BASE}/reorder", json={
-        "chain": "forward",
-        "rules": [{"old_number": 10, "new_number": 20, "rule_data": rule}],
-    })
+    config = {"firewall": {"bridge": {"forward": {"filter": {"rule": {"10": rule}}}}}}
+    client, service, loop_threads = _client(monkeypatch, version=version, config=config)
+    resp = client.post(f"{BASE}/reorder", json={"chain": "forward", "rules": [{"old_number": 10, "new_number": 20}]})
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": True, "data": {"message": "Rules reordered"}, "error": None}
     new = ["firewall", "bridge", "forward", "filter", "rule", "20"]
     assert service.executed == [[
         {"op": "delete", "path": RULE},
         {"op": "set", "path": new},
-        {"op": "set", "path": new + ["action", "accept"]},
-        {"op": "set", "path": new + ["description", "web"]},
+        {"op": "set", "path": new + ["action", "queue"]},
         {"op": "set", "path": new + ["disable"]},
         {"op": "set", "path": new + ["source", "mac-address", "00:11:22:33:44:55"]},
-        {"op": "set", "path": new + ["source", "group", "ipv4-address-group", "T-G4"]},
-        {"op": "set", "path": new + ["destination", "group", "mac-group", "T-MAC"]},
         {"op": "set", "path": new + ["inbound-interface", "name", "eth1"]},
-        {"op": "set", "path": new + ["outbound-interface", "group", "OUT-G"]},
-        {"op": "set", "path": new + ["tcp", "flags", "syn"]},
-        {"op": "set", "path": new + ["tcp", "flags", "ack"]},
-        {"op": "set", "path": new + ["tcp", "flags", "not", "rst"]},
-        {"op": "set", "path": new + ["connection-status", "nat", "destination"]},
-        {"op": "set", "path": new + ["state", "established"]},
-        {"op": "set", "path": new + ["state", "related"]},
-        {"op": "set", "path": new + ["last-used"]},
-        {"op": "set", "path": new + ["dscp", "10"]},
-        {"op": "set", "path": new + ["packet-length-exclude", "100"]},
-        {"op": "set", "path": new + ["packet-length-exclude", "200-300"]},
+        {"op": "set", "path": new + ["queue", "0"]},
         {"op": "set", "path": new + ["queue-options", "bypass"]},
         {"op": "set", "path": new + ["queue-options", "fanout"]},
     ]]
+    assert len(service.device_threads) == 2 and not set(service.device_threads) & loop_threads
 
 
-def test_reorder_with_no_rules_is_422_and_never_commits(monkeypatch):
-    client, service, _loop = _client(monkeypatch)
-    resp = client.post(f"{BASE}/reorder", json={"chain": "forward", "rules": []})
-    assert resp.status_code == 422, resp.text
-    assert service.executed == []
+def test_reorder_keeps_every_leaf_of_a_full_rule():
+    """Each leaf 1.5 has, read back from the set paths, is the stored rule."""
+    builder = BridgeFirewallBatchBuilder(version=V15).restore_rule("forward", "20", FULL_RULE)
+    base, *leaves = [op["path"] for op in builder.get_operations()]
+    assert base == ["firewall", "bridge", "forward", "filter", "rule", "20"]
+
+    def paths(node, at=()):
+        if isinstance(node, dict) and node:
+            return [path for key, child in node.items() for path in paths(child, (*at, key))]
+        return [at] if node == {} else [(*at, value) for value in (node if isinstance(node, list) else [node])]
+
+    assert [tuple(path[len(base):]) for path in leaves] == paths(FULL_RULE)
 
 
-def test_reorder_on_1_4_rejects_a_1_5_field(monkeypatch):
+def test_reorder_in_a_chain_the_device_lacks_is_400(monkeypatch):
     client, service, _loop = _client(monkeypatch, version=V14)
-    for field, value in (("ethernet_type", "ipv4"), ("vlan_ethernet_type", "ipv4"), ("state", ["new"])):
-        resp = client.post(f"{BASE}/reorder", json={
-            "chain": "forward",
-            "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"rule_number": 10, field: value}}],
-        })
-        assert resp.status_code == 400, resp.text
-        assert "not supported on this device" in resp.json()["detail"]
+    resp = client.post(f"{BASE}/reorder", json={"chain": "input", "rules": [{"old_number": 10, "new_number": 20}]})
+    assert resp.status_code == 400, resp.text
+    assert "not supported on this device" in resp.json()["detail"]
     assert service.executed == []
-
-
-def test_reorder_on_1_4_keeps_shared_fields(monkeypatch):
-    client, service, _loop = _client(monkeypatch, version=V14)
-    resp = client.post(f"{BASE}/reorder", json={
-        "chain": "forward",
-        "rules": [{"old_number": 10, "new_number": 20, "rule_data": {
-            "rule_number": 10, "action": "queue", "queue": "0", "queue_options": ["bypass"], "log": True,
-        }}],
-    })
-    assert resp.status_code == 200, resp.text
-    new = ["firewall", "bridge", "forward", "filter", "rule", "20"]
-    assert service.executed == [[
-        {"op": "delete", "path": RULE},
-        {"op": "set", "path": new},
-        {"op": "set", "path": new + ["action", "queue"]},
-        {"op": "set", "path": new + ["log"]},
-        {"op": "set", "path": new + ["queue", "0"]},
-        {"op": "set", "path": new + ["queue-options", "bypass"]},
-    ]]
 
 
 # ---------------------------------------------------------------------------

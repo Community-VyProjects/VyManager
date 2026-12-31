@@ -2562,6 +2562,12 @@ CHOICE_EXEMPTIONS: List[Tuple[str, str, str]] = [
         "coherence of two fields of one request body (every visible column id is in the order list); "
         "app shell code, no lab value",
     ),
+    (
+        "vyos_mappers/rule_tree.py",
+        "renumbered_rules",
+        "the numbers of the rules the router holds: a moved rule has to be one of them and its new number none, "
+        "so the membership is the stored config, not a list of allowed values",
+    ),
 ]
 
 

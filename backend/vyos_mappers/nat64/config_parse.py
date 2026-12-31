@@ -33,11 +33,16 @@ def _parse_pools(pools_config: Any) -> List[Dict[str, Any]]:
     return pools
 
 
+def rule_trees(full_config: Dict[str, Any]) -> Dict[str, Any]:
+    """Raw source rule subtrees keyed by stored number."""
+    source = ((full_config or {}).get("nat64") or {}).get("source") or {}
+    return numbered_trees(source.get("rule"))
+
+
 def parse_config(_mapper: "NAT64Mapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Return ``{"source_rules": [...], "total": n}``, the shape the client type declares."""
-    source = (full_config.get("nat64") or {}).get("source") or {}
     source_rules = []
-    for rule_number, rule_data in numbered_trees(source.get("rule")).items():
+    for rule_number, rule_data in rule_trees(full_config).items():
         rule_data = rule_data or {}
         source_rules.append({
             "rule_number": rule_number,

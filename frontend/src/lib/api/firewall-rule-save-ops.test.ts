@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { reorderMoves } from "../rule-list";
 import { apiClient } from "./client";
 import {
   deleteRuleMoves,
   FirewallFamilyService,
-  reorderMoves,
   ruleMatches,
   type FirewallCapabilitiesResponse,
   type FirewallChain,

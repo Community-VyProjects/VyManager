@@ -12,7 +12,7 @@ from vyos_builders.value_checks import interface_name, interface_names
 
 from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
-from ..rule_tree import RuleNumber
+from ..rule_tree import RuleNumber, tree_set_paths
 
 CGNAT_NODE = "nat cgnat"
 FQDN_NODE = "nat rule fqdn"
@@ -73,6 +73,23 @@ class NATMapper(VersionedNodeMapper):
         from .config_parse import parse_config as parse_nat_config
 
         return parse_nat_config(self, full_config)
+
+    def _device_type(self, nat_type: str) -> str:
+        """The NAT type; ValueError for ``cgnat`` on 1.4."""
+        if nat_type == "cgnat":
+            self.require_node(CGNAT_NODE)
+        return nat_type
+
+    def rule_trees(self, full_config: Dict[str, Any], nat_type: str) -> Dict[str, Any]:
+        """Raw rule subtrees of one NAT type keyed by stored number (reorder)."""
+        from .config_parse import rule_trees
+
+        return rule_trees(full_config, self._device_type(nat_type))
+
+    def rule_tree_paths(self, nat_type: str, rule_number: RuleNumber, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        base = getattr(self, f"get_{self._device_type(nat_type)}_rule")(rule_number)
+        return tree_set_paths(base, tree)
 
     # ==================== Allowed values (lab ``allowed:`` lists) ====================
 

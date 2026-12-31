@@ -238,6 +238,36 @@ describe("nat64Service", () => {
     ]);
   });
 
+  it("deletes one rule and renumbers the rest from 100 in one reorder of numbers only", async () => {
+    const { apiClient } = await import("./client");
+    const original = apiClient.post;
+    const posted: unknown[] = [];
+    const service = Object.create(nat64Service) as typeof nat64Service;
+    service.getConfig = async () => ({
+      source_rules: ["100", "101", "105"].map((rule_number) => ({ ...RULE, rule_number })),
+      total: 3,
+    });
+    apiClient.post = (async (path: string, body: unknown) => {
+      posted.push({ path, body });
+      return { success: true };
+    }) as typeof apiClient.post;
+    try {
+      await service.deleteAndCompactRules("100");
+    } finally {
+      apiClient.post = original;
+    }
+    assert.deepEqual(posted, [{
+      path: "/vyos/nat64/reorder",
+      body: {
+        rules: [
+          { old_number: "100", new_number: null },
+          { old_number: "101", new_number: "100" },
+          { old_number: "105", new_number: "101" },
+        ],
+      },
+    }]);
+  });
+
   it("throws the device error of a rejected commit as an ApiError", async () => {
     const { apiClient } = await import("./client");
     const original = apiClient.post;
@@ -249,7 +279,7 @@ describe("nat64Service", () => {
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
       await assert.rejects(
-        nat64Service.reorderRules([]),
+        nat64Service.reorderRules([{ old_number: "100", new_number: null }]),
         (err: unknown) => (err as { message: string }).message === "",
       );
     } finally {

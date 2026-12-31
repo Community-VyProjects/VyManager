@@ -1,6 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionMessageKey, familyLabel, firstFreeRuleNumber, isRuleNumberTaken, nextRuleNumber, reorderMoveCount, sortedRuleNumbers } from "./rule-list";
+import {
+  actionMessageKey,
+  changedMoves,
+  deleteAndRenumberMoves,
+  familyLabel,
+  firstFreeRuleNumber,
+  isRuleNumberTaken,
+  nextRuleNumber,
+  renumberMoves,
+  reorderMoveCount,
+  reorderMoves,
+  sortedRuleNumbers,
+} from "./rule-list";
 
 test("reorderMoveCount counts only the rules whose number changes", () => {
   assert.equal(reorderMoveCount(["10", "20", "30"]), 0);
@@ -67,4 +79,26 @@ test("familyLabel is the family of a list type or a policy type", () => {
   assert.equal(familyLabel("ipv6"), "IPv6");
   assert.equal(familyLabel("route"), "IPv4");
   assert.equal(familyLabel("route6"), "IPv6");
+});
+
+test("a reorder hands out the list's own numbers again, or numbers the list from 100", () => {
+  const ordered = [{ rule_number: "20" }, { rule_number: "010" }, { rule_number: "30" }];
+  const moves = reorderMoves(ordered);
+  assert.deepEqual(moves, [
+    { old_number: "20", new_number: "010" },
+    { old_number: "010", new_number: "20" },
+    { old_number: "30", new_number: "30" },
+  ]);
+  assert.deepEqual(changedMoves(moves), moves.slice(0, 2));
+  assert.equal(changedMoves(moves).length, reorderMoveCount(ordered.map((rule) => rule.rule_number)));
+  assert.deepEqual(renumberMoves(ordered).map((move) => move.new_number), ["100", "101", "102"]);
+});
+
+test("a delete with a renumber removes the one stored text and closes the gaps", () => {
+  const rules = [{ rule_number: "010" }, { rule_number: "10" }, { rule_number: "101" }];
+  assert.deepEqual(deleteAndRenumberMoves(rules, "10"), [
+    { old_number: "10", new_number: null },
+    { old_number: "010", new_number: "100" },
+    { old_number: "101", new_number: "101" },
+  ]);
 });

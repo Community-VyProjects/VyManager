@@ -13,10 +13,19 @@ class NAT64BatchBuilder(BatchBuilder):
     and their translation pools.
     """
 
+    # Reorder helper the router calls itself, not a batch op.
+    _INTERNAL_BUILDER_METHODS = frozenset({"restore_rule"})
+
     def __init__(self, version: str):
         super().__init__(version)
         self.mapper_key = "nat64"
         self.mappers = {self.mapper_key: CommandMapperRegistry.get_mapper(self.mapper_key, version)}
+
+    def restore_rule(self, rule_number: RuleNumber, tree: Any) -> "NAT64BatchBuilder":
+        """Recreate a rule from the config subtree the device returned (reorder)."""
+        for path in cast(NAT64Mapper, self.mappers[self.mapper_key]).rule_tree_paths(rule_number, tree):
+            self.add_set(path)
+        return self
 
     # ==================== Rule operations ====================
 
