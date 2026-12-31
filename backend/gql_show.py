@@ -52,7 +52,7 @@ def _field(alias: str, op: str, key_literal: str, args: Optional[Dict[str, Any]]
 def op_field(
     alias: str, op: str, key_literal: str, args: Optional[Dict[str, Any]] = None, *, op_error: bool = False
 ) -> str:
-    """One aliased typed op field with no path (``ShowSummaryCpu``).
+    """One aliased typed op field with no path (``ShowStorage``).
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``) or
     ``KEY_VARIABLE``: the VyOS schema takes the key inside ``data``. ``args``

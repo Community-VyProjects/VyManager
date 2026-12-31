@@ -195,7 +195,7 @@ export function SystemInfoCard({
                       <div className="w-full bg-muted rounded-full h-1.5">
                         <div
                           className={`h-1.5 rounded-full transition-all ${loadBarColor(value ?? 0)}`}
-                          style={{ width: `${Math.max(value ?? 0, 1)}%` }}
+                          style={{ width: `${Math.min(Math.max(value ?? 0, 1), 100)}%` }}
                         />
                       </div>
                     </div>
