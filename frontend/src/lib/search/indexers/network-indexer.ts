@@ -289,7 +289,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
           id: `nat-cgnat-rule-${rule.rule_number}`,
           title: i18n.t("network.cgnatRule", { number }),
           subtitle: "NAT · CGNAT",
-          description: i18n.t("network.cgnatRule", { number }),
+          description: [rule.source_pool, rule.translation_pool].filter(Boolean).join(" → "),
           kind: "nat-cgnat",
           feature: FEATURE_NETWORK,
           subcategory: "NAT · CGNAT",

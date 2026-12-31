@@ -120,7 +120,6 @@
     "saveFailed": "保存监听地址失败",
     "errors": {
       "addressRequired": "IP 地址不能为空",
-      "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "监听地址“{address}”已存在"
     }
   },
@@ -154,8 +153,6 @@
     "communityKeep": "留空以保留已保存的团体字符串",
     "saveFailed": "保存陷阱目标失败",
     "errors": {
-      "addressRequired": "目标 IP 地址不能为空",
-      "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "陷阱目标“{address}”已存在",
       "communityRequired": "团体字符串不能为空"
     }
@@ -175,6 +172,16 @@
       "scriptRequired": "脚本不能为空",
       "scriptInvalid": "脚本 {value} 必须是 /config/user-data 中的文件名：小写字母、数字和 . - _，且不能以点开头"
     }
+  },
+  "errors": {
+    "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
+    "targetRequired": "目标 IP 地址不能为空",
+    "authRequired": "认证密钥不能为空",
+    "authTooShort": "认证密码至少需要 {min} 个字节",
+    "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",
+    "privacyRequired": "隐私密钥不能为空",
+    "privacyTooShort": "隐私密码至少需要 {min} 个字节",
+    "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字"
   },
   "credential": {
     "authTitle": "认证",
@@ -215,13 +222,7 @@
       "nameExists": "用户“{name}”已存在",
       "engineIdRequired": "添加用户前请先在常规设置中设置 SNMPv3 引擎 ID",
       "groupRequired": "组不能为空",
-      "authTypeNeedsKeys": "更改认证类型需要新的认证密钥和新的隐私密钥",
-      "authRequired": "认证密钥不能为空",
-      "authTooShort": "认证密码至少需要 {min} 个字节",
-      "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",
-      "privacyRequired": "隐私密钥不能为空",
-      "privacyTooShort": "隐私密码至少需要 {min} 个字节",
-      "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字"
+      "authTypeNeedsKeys": "更改认证类型需要新的认证密钥和新的隐私密钥"
     }
   },
   "v3Trap": {
@@ -230,15 +231,7 @@
     "description": "向目标发送经过认证的 inform/trap 通知",
     "saveFailed": "保存 SNMPv3 陷阱目标失败",
     "errors": {
-      "addressRequired": "目标 IP 地址不能为空",
-      "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "SNMPv3 陷阱目标“{address}”已存在",
-      "authRequired": "认证密钥不能为空",
-      "authTooShort": "认证密码至少需要 {min} 个字节",
-      "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",
-      "privacyRequired": "隐私密钥不能为空",
-      "privacyTooShort": "隐私密码至少需要 {min} 个字节",
-      "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字",
       "authRekeyRequired": "认证类型已更改：请重新输入 {address} 的已加密认证密钥",
       "privacyRekeyRequired": "认证类型已更改：请重新输入 {address} 的已加密隐私密钥"
     }

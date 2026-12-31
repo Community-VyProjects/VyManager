@@ -173,7 +173,7 @@ function versionLabels(value: string): string[] {
 function sameText(value: string): string {
   const text = value
     .replaceAll("…", "...")
-    .replace(/\{\w+\}/g, "{}")
+    .replace(/\{\w+(?=[,}])/g, "{")
     .replace(/(?<!\.)\.$/, "");
   return text.slice(0, 1) + text.slice(1).toLowerCase();
 }
@@ -193,19 +193,16 @@ function commonCopy(common: Record<string, string>, value: string): string | und
 
 // Inside one catalog a text has one key, unless a translation tells the keys apart.
 // A table read by a computed name holds one entry per id, so its rows may repeat
-// each other. A key read by its written-out name does not repeat a row: it reads the row.
+// each other. A key outside the tables does not repeat a row: its caller reads the row.
 const REPEATING_TABLES = [
-  "configChanges.commitNotice.", // commit-signal.ts, by what the commit did; a title has no full stop
-  "configChanges.history.", // commit-history.ts, by commit scope
+  "configChanges.history.scope", // commit-history.ts, by commit scope
   "policyList.errors.", // by save-check problem
-  "searchIndex.kinds.", // lib/search/labels.ts, by result kind; labels go by the words of the config path
-  "snmp.listen.errors.", // by save-check problem
-  "snmp.trap.errors.", // by save-check problem
-  "snmp.user.errors.", // by save-check problem
-  "snmp.v3Trap.errors.", // by save-check problem
 ];
 const REPEATS: Record<string, string> = {
   "common.shown.name": "NAME, spelled for its place",
+  "configChanges.commitNotice.restoredTitle": "a toast title, read by what the commit did",
+  "configChanges.commitNotice.restoredBy": "a sentence of the page bar, with its full stop",
+  "configChanges.commitNotice.discardedBy": "a sentence of the page bar, with its full stop",
   "dashboard.wireGuard.connected": "read by the peer's status, stream.status by the stream's",
   "monitoring.traffic.info": "the packet summary column, not the severity",
   "serviceMonitoring.networkEvent.events.addr": "the event named addr, not the address of the Zabbix server",
@@ -571,6 +568,8 @@ describe("message catalogs", () => {
       repeatedTexts("a", [en, zh], ["a.errors.", "a.problems."], ["a.own"]).flatMap(({ keys }) => (keys.length ? [keys] : []));
     assert.deepEqual(found({ x: "No servers", y: "No Servers." }, { x: "无", y: "无。" }), [["a.x", "a.y"]]);
     assert.deepEqual(found({ x: "{name} saved", y: "{facility} saved" }, { x: "{name} 已保存", y: "{facility} 已保存" }), [["a.x", "a.y"]]);
+    const routes = (name: string, one: string, other: string) => `{${name}, plural, one {# ${one}} other {# ${other}}}`;
+    assert.deepEqual(found({ x: routes("count", "route", "routes"), y: routes("total", "route", "routes") }, { x: "{count} 条", y: "{total} 条" }), [["a.x", "a.y"]]);
     assert.deepEqual(found({ x: "Shutdown", y: "Shutdown" }, { x: "关闭", y: "已关闭" }), []);
     assert.deepEqual(found({ "errors.x": "Bad", "problems.x": "Bad" }, { "errors.x": "错", "problems.x": "错" }), []);
     assert.deepEqual(found({ "errors.x": "Bad", y: "Bad" }, { "errors.x": "错", y: "错" }), [["a.errors.x", "a.y"]]);

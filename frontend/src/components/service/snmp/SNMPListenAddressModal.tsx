@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPListenAddress } from "@/lib/api/snmp";
 import {
+  isSnmpSharedProblem,
   normalizeListenAddressDraft,
   snmpListenAddressDraft,
   snmpListenAddressProblem,
@@ -53,7 +54,7 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
 
   const issue = snmpListenAddressProblem(entry, draft, existingAddresses, capabilities);
   const problemText = ({ problem, params }: NonNullable<typeof issue>) =>
-    problem === "portRange" ? tc("rangeError", { field: tc("port"), ...params }) : t(`listen.errors.${problem}`, params);
+    problem === "portRange" ? tc("rangeError", { field: tc("port"), ...params }) : t(isSnmpSharedProblem(problem) ? `errors.${problem}` : `listen.errors.${problem}`, params);
   const hasChanges = snmpListenAddressSaveOps(entry, normalizeListenAddressDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
