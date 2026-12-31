@@ -725,7 +725,7 @@ export function routeRuleProblem(
     const outside = rangeIssue(problem, f[key], caps.ranges[rangeKey]);
     if (outside) return outside;
   }
-  const table = f.set_table === "main" ? null : rangeIssue("setTableRange", f.set_table, caps.ranges.set_table);
+  const table = caps.values.tables.includes(f.set_table) ? null : rangeIssue("setTableRange", f.set_table, caps.ranges.set_table);
   if (table) return table;
   // Lab (1.5): "Cannot set both forwarding route table and VRF".
   if (caps.features.vrf_routing.supported === true && f.set_vrf && f.set_table) {

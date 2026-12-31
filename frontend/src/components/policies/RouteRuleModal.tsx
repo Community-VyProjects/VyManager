@@ -69,8 +69,6 @@ interface RouteRuleModalProps {
   existingRuleNumbers: string[];
 }
 
-type TableMode = "none" | "main" | "custom";
-
 export function RouteRuleModal({
   open,
   onOpenChange,
@@ -107,8 +105,8 @@ export function RouteRuleModal({
   const [destinationGroupKind, setDestinationGroupKind] = useState<GroupKind>(() =>
     groupKindOf(form, "destination"),
   );
-  const [tableMode, setTableMode] = useState<TableMode>(() =>
-    form.set_table === "main" ? "main" : form.set_table ? "custom" : "none",
+  const [tableMode, setTableMode] = useState<string>(() =>
+    caps.values.tables.includes(form.set_table) ? form.set_table : form.set_table ? "custom" : "none",
   );
   const [protocolByNumber, setProtocolByNumber] = useState(() => /^\d+$/.test(form.protocol));
   const [icmpv6ByNumber, setIcmpv6ByNumber] = useState(() => /^\d+$/.test(form.icmpv6_type));
@@ -765,18 +763,21 @@ export function RouteRuleModal({
               <RadioGroup
                 aria-labelledby="rr-set-table-label"
                 value={tableMode}
-                onValueChange={(v) => {
-                  const mode = v as TableMode;
+                onValueChange={(mode) => {
                   setTableMode(mode);
-                  set("set_table", mode === "main" ? "main" : "");
+                  set("set_table", caps.values.tables.includes(mode) ? mode : "");
                 }}
                 disabled={saving}
               >
-                {(["none", "main", "custom"] as const).map((mode) => (
+                {["none", ...caps.values.tables, "custom"].map((mode) => (
                   <div key={mode} className="flex items-center space-x-2">
                     <RadioGroupItem value={mode} id={`rr-table-${mode}`} />
                     <Label htmlFor={`rr-table-${mode}`} className="font-normal cursor-pointer">
-                      {mode === "none" ? tc("none") : t(`actions.${mode}Table`)}
+                      {mode === "none"
+                        ? tc("none")
+                        : mode === "main" || mode === "custom"
+                          ? t(`actions.${mode}Table`)
+                          : mode}
                     </Label>
                   </div>
                 ))}

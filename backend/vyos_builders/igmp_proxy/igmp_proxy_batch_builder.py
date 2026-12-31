@@ -99,5 +99,6 @@ class IgmpProxyBatchBuilder(BatchBuilder):
                 "alt_subnet": {"supported": True, "description": "Alternate source subnets"},
                 "whitelist": {"supported": True, "description": "Multicast group whitelist"},
             },
+            "values": {"role": self.m.role_values()},
             "ranges": self.m.ranges(),
         }

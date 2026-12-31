@@ -621,6 +621,7 @@ export function IgmpProxyContent() {
           existingInterface={editingInterface}
           configuredInterfaces={config?.interfaces ?? []}
           onSubmit={editingInterface ? handleUpdateInterface : handleCreateInterface}
+          roles={capabilities.values.role}
           ranges={capabilities.ranges}
         />
       )}

@@ -37,6 +37,7 @@ export type IgmpProxyRanges = Record<IgmpProxyRangeKey, NumberRange>;
 export interface IgmpProxyCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
+  values: { role: string[] };
   ranges: IgmpProxyRanges;
   instance_name?: string;
   instance_id?: string;

@@ -26,6 +26,7 @@ import type { RipInterface, RipRanges } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
   PASSWORD_MAX_BYTES,
@@ -37,8 +38,6 @@ import {
 } from "@/lib/api/rip-save-ops";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
-const VERSIONS = ["1", "2"];
-
 /** A key row in the editor; ``uid`` is the React key and never changes while the row lives. */
 interface KeyRow extends RipMd5Row {
   uid: number;
@@ -49,6 +48,8 @@ interface RipInterfaceModalProps {
   onOpenChange: (open: boolean) => void;
   onSubmit: (config: RipInterface) => Promise<void>;
   existingInterface?: RipInterface | null;
+  /** Values of `send version` and `receive version`, from capabilities. */
+  versions: string[];
   /** Numeric bounds, from capabilities. */
   ranges: RipRanges;
   /** Interfaces RIP already configures; the Add picker leaves them out. */
@@ -61,12 +62,14 @@ export function RipInterfaceModal({
   onOpenChange,
   onSubmit,
   existingInterface,
+  versions,
   ranges,
   configuredInterfaces,
 }: RipInterfaceModalProps) {
   const t = useTranslations("rip");
   const tc = useTranslations("common");
   const isEditMode = !!existingInterface;
+  const versionLabels = Object.fromEntries(versions.map((v) => [v, t("versionOption", { value: v })]));
 
   const [name, setName] = useState(existingInterface?.name ?? "");
   const [authType, setAuthType] = useState<RipAuthMode>(
@@ -249,39 +252,27 @@ export function RipInterfaceModal({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="rip-iface-send">{t("interfaces.sendVersion")}</Label>
-              <Select
-                value={sendVersion || NONE_SENTINEL}
-                onValueChange={(v) => setSendVersion(v === NONE_SENTINEL ? "" : v)}
+              <NamedListSelect
+                id="rip-iface-send"
+                value={sendVersion}
+                names={versions}
+                labels={versionLabels}
+                noneLabel={tc("default")}
                 disabled={loading}
-              >
-                <SelectTrigger id="rip-iface-send">
-                  <SelectValue placeholder={tc("default")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                  {VERSIONS.map((v) => (
-                    <SelectItem key={v} value={v}>{t("versionOption", { value: v })}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onValueChange={setSendVersion}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="rip-iface-receive">{t("interfaceModal.receiveVersion")}</Label>
-              <Select
-                value={receiveVersion || NONE_SENTINEL}
-                onValueChange={(v) => setReceiveVersion(v === NONE_SENTINEL ? "" : v)}
+              <NamedListSelect
+                id="rip-iface-receive"
+                value={receiveVersion}
+                names={versions}
+                labels={versionLabels}
+                noneLabel={tc("default")}
                 disabled={loading}
-              >
-                <SelectTrigger id="rip-iface-receive">
-                  <SelectValue placeholder={tc("default")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                  {VERSIONS.map((v) => (
-                    <SelectItem key={v} value={v}>{t("versionOption", { value: v })}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onValueChange={setReceiveVersion}
+              />
             </div>
           </div>
 

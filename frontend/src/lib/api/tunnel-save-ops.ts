@@ -20,12 +20,12 @@ import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
-import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
+import { FLOWLABEL_BOUNDS, isFlowlabel } from "@/lib/validators/flowlabel";
 import { withDraftValue } from "../multi-value-drafts";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
-import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import { first, rangeIssue, type SaveIssue, saveIssue, withKeywords } from "../save-issue";
 import { addedValues, flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -596,7 +596,11 @@ export function tunnelProblem(
 ): TunnelProblem | null {
   if (!caps) return saveIssue("capabilitiesMissing");
   const ranges = caps.ranges;
-  const mssKeywords = caps.values.adjust_mss_keywords;
+  const {
+    adjust_mss_keywords: mssKeywords,
+    encaplimit_keywords: encaplimitKeywords,
+    flowlabel_keywords: flowlabelKeywords,
+  } = caps.values;
   const stored = original ? normalize(tunnelForm(original)) : null;
   const n = effectiveForm(stored, form);
   const touched = (...fields: (keyof TunnelForm)[]) => !stored || fields.some((f) => !same(f, stored[f], n[f]));
@@ -664,12 +668,12 @@ export function tunnelProblem(
     touched("parameters_ip_tos") ? rangeIssue("tosRange", n.parameters_ip_tos, ranges.parameters_ip_tos) : null,
     touched("parameters_ip_ttl") ? rangeIssue("ttlRange", n.parameters_ip_ttl, ranges.parameters_ip_ttl) : null,
     touched("parameters_ip_key") ? rangeIssue("keyRange", n.parameters_ip_key, ranges.parameters_ip_key) : null,
-    touched("parameters_ipv6_encaplimit") && n.parameters_ipv6_encaplimit !== ENCAPLIMIT_NONE
-      ? rangeIssue("encaplimitInvalid", n.parameters_ipv6_encaplimit, ranges.parameters_ipv6_encaplimit, { keyword: ENCAPLIMIT_NONE })
+    touched("parameters_ipv6_encaplimit") && !encaplimitKeywords.includes(n.parameters_ipv6_encaplimit)
+      ? withKeywords(rangeIssue("encaplimitInvalid", n.parameters_ipv6_encaplimit, ranges.parameters_ipv6_encaplimit), encaplimitKeywords)
       : null,
     touched("parameters_ipv6_hoplimit") ? rangeIssue("hoplimitRange", n.parameters_ipv6_hoplimit, ranges.parameters_ipv6_hoplimit) : null,
-    touched("parameters_ipv6_flowlabel") && n.parameters_ipv6_flowlabel && !isFlowlabel(n.parameters_ipv6_flowlabel)
-      ? saveIssue("flowlabelInvalid", { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT })
+    touched("parameters_ipv6_flowlabel") && n.parameters_ipv6_flowlabel && !isFlowlabel(n.parameters_ipv6_flowlabel, flowlabelKeywords)
+      ? withKeywords(saveIssue("flowlabelInvalid", FLOWLABEL_BOUNDS), flowlabelKeywords)
       : null,
     touched("parameters_ipv6_tclass") && n.parameters_ipv6_tclass && !TCLASS_RE.test(n.parameters_ipv6_tclass)
       ? saveIssue("tclassInvalid", TCLASS_BOUNDS)

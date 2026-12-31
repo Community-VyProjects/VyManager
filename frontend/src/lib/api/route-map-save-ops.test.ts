@@ -69,6 +69,7 @@ function caps(v15: boolean): RouteMapCapabilities {
       nexthop_types: ["blackhole"],
       evpn_route_types: routeTypes,
       extcommunity_bandwidth_keywords: ["cumulative", "num-multipaths"],
+      ip_nexthop_keywords: ["peer-address", "unchanged"],
       community_well_known: ["local-as", "no-advertise", "no-export", "graceful-shutdown", "blackhole", "no-peer"],
     },
     ranges: {

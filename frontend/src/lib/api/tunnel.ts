@@ -100,6 +100,8 @@ export interface TunnelCapabilities {
     erspan_direction: string[];
     erspan_version: string[];
     adjust_mss_keywords: string[];
+    encaplimit_keywords: string[];
+    flowlabel_keywords: string[];
   };
   /** The value the device uses while a leaf is unset. */
   defaults: {

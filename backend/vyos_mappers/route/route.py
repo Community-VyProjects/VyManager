@@ -27,6 +27,8 @@ STATES = ("established", "invalid", "new", "related")
 FRAGMENTS = ("match-frag", "match-non-frag")
 TCP_FLAGS = ("ack", "cwr", "ecn", "fin", "psh", "rst", "syn", "urg")
 COMPARE_OPS = ("eq", "gt", "lt")
+# ``set table`` names beside the numbers of ``RANGES``.
+TABLE_NAMES = ("main",)
 # `time weekdays` is one comma-separated value; both labs commit full day
 # names (1.4 rejects "Mon").
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -145,6 +147,9 @@ class RouteMapper(VersionedNodeMapper):
     def ipsec_values(self) -> Tuple[str, ...]:
         """1.4 ``ipsec`` children; 1.5 splits them by direction."""
         return IPSEC_LEAVES
+
+    def table_values(self) -> Tuple[str, ...]:
+        return TABLE_NAMES
 
     def limit_rate_units(self) -> Tuple[str, ...]:
         """1.4 ``limit rate`` is a plain number; 1.5 takes ``<n>/<unit>``."""

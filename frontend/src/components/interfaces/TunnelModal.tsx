@@ -171,7 +171,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
       return tc("rowError", { name: t("parameters.erspan"), error });
     }
     if (isFieldRange(rangeLabels, p.problem)) return tc("rangeError", { field: rangeLabels[p.problem], ...p.params });
-    return t(`modal.errors.${p.problem}`, p.params);
+    return t(`modal.errors.${p.problem}`, { ...p.params, ...list(p.lists) });
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -470,7 +470,10 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                     <KeywordValueField
                       id="tunnel-encaplimit"
                       label={t("parameters.encapLimit")}
-                      keywords={[{ value: ENCAPLIMIT_NONE, label: t("parameters.encapLimitNone") }]}
+                      keywords={tunnelValues(capabilities, "encaplimit_keywords").map((k) => ({
+                        value: k,
+                        label: k === ENCAPLIMIT_NONE ? t("parameters.encapLimitNone") : k,
+                      }))}
                       labels={{
                         none: defaultText(tunnelDefault(capabilities, "parameters_ipv6_encaplimit")) ?? tc("default"),
                         custom: t("parameters.encapLimitCustom"),
@@ -487,7 +490,10 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                     <KeywordValueField
                       id="tunnel-flowlabel"
                       label={t("parameters.flowLabel")}
-                      keywords={[{ value: FLOWLABEL_INHERIT, label: t("parameters.flowLabelInherit") }]}
+                      keywords={tunnelValues(capabilities, "flowlabel_keywords").map((k) => ({
+                        value: k,
+                        label: k === FLOWLABEL_INHERIT ? t("parameters.flowLabelInherit") : k,
+                      }))}
                       labels={{
                         none: tc("none"),
                         custom: t("parameters.flowLabelCustom"),

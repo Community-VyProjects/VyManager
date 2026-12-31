@@ -108,6 +108,8 @@ export type LBValueKey =
   | "wan_test_types"
   | "wan_limit_periods"
   | "wan_limit_thresholds"
+  /** What a health check's next hop takes beside an address. */
+  | "wan_nexthop_keywords"
   | "wan_protocols"
   | "wan_port_protocols";
 

@@ -14,7 +14,7 @@ import { Separator } from "@/components/ui/separator";
 import { Plus, Trash2 } from "lucide-react";
 import { lbService, type LBCapabilities, type WANInterfaceHealth } from "@/lib/api/load-balancing";
 import {
-  newWanTest, NEXTHOP_DHCP, wanHealthDraft, wanHealthIssue, wanTestTakes, type WanHealthDraft, type WanTestDraft,
+  newWanTest, wanHealthDraft, wanHealthIssue, wanTestTakes, type WanHealthDraft, type WanTestDraft,
 } from "@/lib/api/load-balancing-wan-ops";
 import { replaceAt } from "@/lib/replace-at";
 import { useWanIssueText } from "./WANFields";
@@ -69,7 +69,7 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
           id="wan-health-nexthop"
           label={t("nexthopGateway")}
           required
-          keywords={[{ value: NEXTHOP_DHCP, label: NEXTHOP_DHCP }]}
+          keywords={capabilities.values.wan_nexthop_keywords.map((value) => ({ value, label: value }))}
           labels={{ none: tc("notSet"), custom: t("interfaceModal.nexthopAddress") }}
           placeholder="203.0.113.1"
           value={form.nexthop}

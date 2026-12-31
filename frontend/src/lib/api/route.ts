@@ -168,6 +168,8 @@ export interface RouteCapabilitiesResponse {
     protocols: string[];
     icmp_type_names: string[];
     icmpv6_types: string[];
+    /** Table names `set table` takes beside a number. */
+    tables: string[];
   };
   ranges: Record<RouteRangeKey, NumberRange> & Partial<Record<RouteV15RangeKey, NumberRange>>;
   /** In UTF-8 bytes, for the policy and the rule description. */

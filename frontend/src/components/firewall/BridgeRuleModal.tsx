@@ -30,7 +30,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RefreshCw } from "lucide-react";
 import { bridgeFirewallService, type BridgeCapabilities, type BridgeRule } from "@/lib/api/firewall-bridge";
 import {
-  LIMIT_RATE_UNITS,
   SPAN_FIELDS,
   bridgeRuleProblem,
   excludedRuleNodes,
@@ -53,14 +52,14 @@ import { caughtMessage } from "@/lib/api-error";
 import { listedNames } from "@/lib/named-list-select-options";
 import { nextRuleNumber as freeRuleNumber } from "@/lib/rule-list";
 import {
-  WEEKDAYS,
   isActionOption,
+  isLabelledRateUnit,
+  isWeekday,
   joinLimitRate,
   splitLimitRate,
   toggleWeekday,
   weekdaySelected,
   useChainLabel,
-  type LimitRateUnit,
   useBridgeProblemText,
 } from "./bridge-firewall-form";
 
@@ -192,7 +191,9 @@ export function BridgeRuleModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Unit picked before an amount exists (an empty amount stores no rate).
-  const [rateUnit, setRateUnit] = useState<LimitRateUnit>(() => splitLimitRate(existing?.limit_rate ?? "").unit ?? "second");
+  const [rateUnit, setRateUnit] = useState(
+    () => splitLimitRate(existing?.limit_rate ?? "", capabilities.limit_rate_units).unit ?? capabilities.limit_rate_units[0] ?? "",
+  );
   const chainLabel = useChainLabel();
 
   // Blank when every number is taken: the save check refuses it.
@@ -266,7 +267,7 @@ export function BridgeRuleModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const fields = withDrafts(draft, drafts);
-    const problem = bridgeRuleProblem(fields, capabilities.ranges, existing ? { excluded, original: existing } : { ruleNumber: nextRuleNumber, excluded });
+    const problem = bridgeRuleProblem(fields, capabilities, existing ? { excluded, original: existing } : { ruleNumber: nextRuleNumber, excluded });
     if (problem) {
       setError(problemMessage(problem));
       setTab(tabOf(problem.field));
@@ -514,7 +515,7 @@ export function BridgeRuleModal({
   );
 
   const fragment = draft.fragment_match_frag ? "match-frag" : draft.fragment_match_non_frag ? "match-non-frag" : "";
-  const rate = splitLimitRate(draft.limit_rate);
+  const rate = splitLimitRate(draft.limit_rate, capabilities.limit_rate_units);
   const unit = rate.unit ?? rateUnit;
   const ruleNumberChunk = (chunks: ReactNode) => (
     <span className="font-mono font-semibold text-foreground">{chunks}</span>
@@ -745,17 +746,17 @@ export function BridgeRuleModal({
                               disabled={saving}
                               value={unit}
                               onValueChange={(next) => {
-                                setRateUnit(next as LimitRateUnit);
-                                set("limit_rate", joinLimitRate(rate.amount, next as LimitRateUnit));
+                                setRateUnit(next);
+                                set("limit_rate", joinLimitRate(rate.amount, next));
                               }}
                             >
                               <SelectTrigger className="w-[120px]" aria-label={t("ruleModal.rateUnit")}>
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
-                                {LIMIT_RATE_UNITS.map((option) => (
+                                {capabilities.limit_rate_units.map((option) => (
                                   <SelectItem key={option} value={option}>
-                                    {t(`ruleModal.rateUnits.${option}`)}
+                                    {isLabelledRateUnit(option) ? t(`ruleModal.rateUnits.${option}`) : `/${option}`}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
@@ -780,7 +781,7 @@ export function BridgeRuleModal({
                           {t("ruleModal.activeDays")}
                         </p>
                         <div className="flex flex-wrap gap-2">
-                          {WEEKDAYS.map((day) => (
+                          {capabilities.weekdays.map((day) => (
                             <Button
                               key={day}
                               type="button"
@@ -788,9 +789,9 @@ export function BridgeRuleModal({
                               size="sm"
                               className="w-12"
                               aria-pressed={weekdaySelected(draft.time_weekdays, day)}
-                              onClick={() => set("time_weekdays", toggleWeekday(draft.time_weekdays, day))}
+                              onClick={() => set("time_weekdays", toggleWeekday(draft.time_weekdays, day, capabilities.weekdays))}
                             >
-                              {t(`ruleModal.weekdays.${day}`)}
+                              {isWeekday(day) ? t(`ruleModal.weekdays.${day}`) : day}
                             </Button>
                           ))}
                         </div>

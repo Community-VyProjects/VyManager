@@ -34,6 +34,7 @@ PROTOCOLS: Tuple[str, ...] = (
 )
 NEXTHOP_TYPES: Tuple[str, ...] = ("blackhole",)
 EXTCOMMUNITY_BANDWIDTH_KEYWORDS: Tuple[str, ...] = ("cumulative", "num-multipaths")
+IP_NEXTHOP_KEYWORDS: Tuple[str, ...] = ("peer-address", "unchanged")
 # ``set community add|replace`` well-known names. ``internet`` is left out:
 # the 1.4 validator takes it but the commit fails, and 1.5 rejects it.
 COMMUNITY_WELL_KNOWN: Tuple[str, ...] = (
@@ -121,6 +122,10 @@ class RouteMapMapper(VersionedNodeMapper):
 
     def extcommunity_bandwidth_keywords(self) -> Tuple[str, ...]:
         return EXTCOMMUNITY_BANDWIDTH_KEYWORDS
+
+    def ip_nexthop_keywords(self) -> Tuple[str, ...]:
+        """Keywords ``set ip-next-hop`` takes beside an address."""
+        return IP_NEXTHOP_KEYWORDS
 
     def community_well_known(self) -> Tuple[str, ...]:
         return COMMUNITY_WELL_KNOWN

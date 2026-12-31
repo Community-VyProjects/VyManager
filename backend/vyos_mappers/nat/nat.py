@@ -105,6 +105,10 @@ class NATMapper(VersionedNodeMapper):
         """Source and destination rule ``load-balance hash`` values on both labs (``multi:``)."""
         return ["source-address", "destination-address", "source-port", "destination-port", "random"]
 
+    def source_translation_keywords(self) -> List[str]:
+        """What a source rule's ``translation address`` takes beside an address, on both labs."""
+        return ["masquerade"]
+
     def address_mappings(self) -> List[str]:
         """``translation options address-mapping`` values on both labs."""
         return ["persistent", "random"]

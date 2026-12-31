@@ -1,6 +1,7 @@
 import type {
   DestinationNATRule,
   NATBatchOperation,
+  NATCapabilities,
   NATRanges,
   NATRuleDestination,
   NATRuleSource,
@@ -83,9 +84,18 @@ export interface StaticRuleFields {
   log: boolean;
 }
 
+/** The `translation address` a new source rule starts with. */
+export const NAT_MASQUERADE = "masquerade";
+
 /** What the version offers: `fqdn` matches exist only where the capability says so. */
 export interface NATRuleOptions {
   fqdnSupported: boolean;
+}
+
+/** What the rule check reads of the capabilities. */
+export interface NATRuleCaps {
+  ranges: NATRanges;
+  values: Pick<NATCapabilities["values"], "source_translation_keywords">;
 }
 
 export type NATProblem =
@@ -150,7 +160,7 @@ export function ruleFields(kind: NATRuleKind, rule: SourceNATRule | DestinationN
     interfaceGroup: iface?.group ?? "",
     source: sideFields(rule?.source),
     destination: sideFields(rule?.destination),
-    translationAddress: rule ? rule.translation?.address ?? "" : kind === "source" ? "masquerade" : "",
+    translationAddress: rule ? rule.translation?.address ?? "" : kind === "source" ? NAT_MASQUERADE : "",
     translationPort: rule?.translation?.port ?? "",
     redirect: kind === "destination" && rule?.translation?.redirect != null,
     redirectPort: rule?.translation?.redirect?.port ?? "",
@@ -227,9 +237,9 @@ export function isNATMatchAddress(value: string): boolean {
   return isIPv4AddressPrefixOrRange(bare);
 }
 
-/** A `translation address`: an IPv4 address, prefix or range; `masquerade` on source rules. */
-function isTranslationAddress(kind: NATRuleKind, value: string): boolean {
-  if (kind === "source" && value === "masquerade") return true;
+/** A `translation address`: an IPv4 address, prefix or range; a served keyword on source rules. */
+function isTranslationAddress(kind: NATRuleKind, value: string, keywords: readonly string[]): boolean {
+  if (kind === "source" && keywords.includes(value)) return true;
   return isIPv4AddressPrefixOrRange(value);
 }
 
@@ -294,7 +304,7 @@ export function natRuleProblem(
   original: SourceNATRule | DestinationNATRule | null,
   fields: NATRuleFields,
   options: NATRuleOptions,
-  ranges: NATRanges,
+  { ranges, values }: NATRuleCaps,
 ): NATIssue | null {
   const description = changed(original?.description, fields.description);
   const described = description === null ? null : descriptionIssue(description);
@@ -304,7 +314,7 @@ export function natRuleProblem(
     if (issue) return issue;
   }
   const translation = changed(original?.translation?.address, fields.translationAddress);
-  if (translation !== null && !isTranslationAddress(kind, translation)) {
+  if (translation !== null && !isTranslationAddress(kind, translation, values.source_translation_keywords)) {
     return saveIssue("translationAddressInvalid", { value: translation });
   }
   const port = portIssue(original?.translation?.port, effectivePort(fields, fields.translationPort));

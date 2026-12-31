@@ -47,6 +47,10 @@ class RipMapper(BaseFeatureMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
+    def version_values(self) -> List[str]:
+        """Values of ``version`` and of an interface's ``send version`` and ``receive version``."""
+        return list(RIP_VERSIONS)
+
     def _redistribute(self, protocol: str) -> List[str]:
         supported("redistribute", protocol, self.redistribute_protocol_list())
         return self._rip() + ["redistribute", protocol]

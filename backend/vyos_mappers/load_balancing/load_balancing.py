@@ -139,10 +139,6 @@ def _url_path_or_root(label: str, value: str) -> str:
     return value if value == "/" else _url_path(label, value)
 
 
-def _nexthop(label: str, value: str) -> str:
-    return value if value == "dhcp" else ipv4_address(label, value)
-
-
 class LoadBalancingMapper(VersionedNodeMapper):
     """Shared load-balancing commands.
 
@@ -293,6 +289,10 @@ class LoadBalancingMapper(VersionedNodeMapper):
 
     def wan_limit_thresholds(self) -> List[str]:
         return ["above", "below"]
+
+    def wan_nexthop_keywords(self) -> List[str]:
+        """Keywords an interface health check's ``nexthop`` takes beside an address."""
+        return ["dhcp"]
 
     def wan_protocols(self) -> List[str]:
         return [*PROTOCOL_KEYWORDS, *IP_PROTOCOLS]
@@ -757,7 +757,8 @@ class LoadBalancingMapper(VersionedNodeMapper):
         return self.get_wan_base() + ["interface-health", interface_name("interface-health", name)]
 
     def get_wan_interface_health_nexthop_path(self, name: str, value: str) -> List[str]:
-        return self.get_wan_interface_health_path(name) + ["nexthop", _nexthop("nexthop", value)]
+        nexthop = value if value in self.wan_nexthop_keywords() else ipv4_address("nexthop", value)
+        return self.get_wan_interface_health_path(name) + ["nexthop", nexthop]
 
     def get_wan_interface_health_nexthop_delete_path(self, name: str) -> List[str]:
         return self.get_wan_interface_health_path(name) + ["nexthop"]

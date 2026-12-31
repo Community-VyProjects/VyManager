@@ -41,6 +41,7 @@ function capabilities(v15: boolean): LBCapabilities {
   return {
     features: { wan_rule_groups: { supported: v15 }, wan_only_default_route: { supported: v15 } },
     values: {
+      wan_nexthop_keywords: ["dhcp"],
       wan_test_types: ["ping", "ttl", "user-defined"], wan_protocols: ["all", "tcp_udp", "icmp", "tcp", "udp"],
       wan_port_protocols: v15 ? ["tcp", "udp", "tcp_udp"] : ["tcp", "udp"],
     },

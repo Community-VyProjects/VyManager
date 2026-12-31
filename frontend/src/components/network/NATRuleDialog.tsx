@@ -31,6 +31,7 @@ import {
   PORT_GROUP,
   inverted,
   matchGroupTypes,
+  NAT_MASQUERADE,
   natRuleProblem,
   plain,
   ruleFields,
@@ -60,8 +61,6 @@ function sideView(side: NATSideFields, groupTypes: readonly string[]): SideView 
   return { ...sideMatch(side, groupTypes), portType: side.groups[PORT_GROUP] ? "group" : "input" };
 }
 
-/** A source rule translates to the outbound interface address (masquerade) or to an address. */
-type TranslationType = "masquerade" | "address";
 
 export interface NATRuleDialogProps {
   kind: NATRuleKind;
@@ -303,8 +302,8 @@ export function NATRuleDialog({
     source: sideView(fields.source, groupTypes),
     destination: sideView(fields.destination, groupTypes),
   }));
-  const [translation, setTranslation] = useState<TranslationType>(() =>
-    fields.translationAddress === "masquerade" ? "masquerade" : "address",
+  const [translation, setTranslation] = useState<string>(() =>
+    values.source_translation_keywords.includes(fields.translationAddress) ? fields.translationAddress : "address",
   );
   const [backendNameDraft, setBackendNameDraft] = useState("");
   const [backendWeightDraft, setBackendWeightDraft] = useState("");
@@ -329,7 +328,7 @@ export function NATRuleDialog({
       setError(t("problems.ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
-    const issue = natRuleProblem(kind, existing, submitted, { fqdnSupported }, ranges);
+    const issue = natRuleProblem(kind, existing, submitted, { fqdnSupported }, capabilities);
     if (issue) {
       setError(isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params) : t(`problems.${issue.problem}`, issue.params));
       return;
@@ -459,16 +458,19 @@ export function NATRuleDialog({
                       <RadioGroup
                         aria-labelledby="nat-translation-type"
                         value={translation}
-                        onValueChange={(v) => {
-                          const next = v as TranslationType;
+                        onValueChange={(next) => {
                           setTranslation(next);
-                          update({ translationAddress: next === "masquerade" ? "masquerade" : "" });
+                          update({ translationAddress: next === "address" ? "" : next });
                         }}
                       >
-                        <div className="flex items-center space-x-2">
-                          <RadioGroupItem value="masquerade" id="trans-masquerade" />
-                          <Label htmlFor="trans-masquerade">{t("sourceModal.masqueradeOption")}</Label>
-                        </div>
+                        {values.source_translation_keywords.map((keyword) => (
+                          <div key={keyword} className="flex items-center space-x-2">
+                            <RadioGroupItem value={keyword} id={`trans-${keyword}`} />
+                            <Label htmlFor={`trans-${keyword}`}>
+                              {keyword === NAT_MASQUERADE ? t("sourceModal.masqueradeOption") : keyword}
+                            </Label>
+                          </div>
+                        ))}
                         <div className="flex items-center space-x-2">
                           <RadioGroupItem value="address" id="trans-address" />
                           <Label htmlFor="trans-address">{t("fields.translationAddress")}</Label>
@@ -477,7 +479,7 @@ export function NATRuleDialog({
                     </div>
                   )}
 
-                  {(!isSource || translation !== "masquerade") && (
+                  {(!isSource || translation === "address") && (
                     <div className="space-y-2">
                       <Label htmlFor="translation-address">{t("fields.translationAddress")}</Label>
                       <Input

@@ -18,13 +18,13 @@ import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-ra
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
-import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
+import { FLOWLABEL_BOUNDS, isFlowlabel } from "@/lib/validators/flowlabel";
 import { withDraftValue } from "../multi-value-drafts";
 import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-address";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
-import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { first, rangeIssue, saveIssue, type SaveIssue, withKeywords } from "../save-issue";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -608,7 +608,7 @@ export function vxlanProblem(
 ): VxlanProblem | null {
   if (!caps) return saveIssue("capabilitiesMissing");
   const ranges = caps.ranges;
-  const mssKeywords = caps.values.adjust_mss_keywords;
+  const { adjust_mss_keywords: mssKeywords, flowlabel_keywords: flowlabelKeywords } = caps.values;
   const n = normalize(form, caps);
   // A value already stored was committed on this device; only added values get the
   // checks one version's validator is stricter about.
@@ -647,8 +647,8 @@ export function vxlanProblem(
     rangeIssue("ttlRange", p.ip_ttl, ranges.parameters_ip_ttl),
   );
   if (params) return params;
-  if (p.ipv6_flowlabel && !isFlowlabel(p.ipv6_flowlabel)) {
-    return saveIssue("flowlabelInvalid", { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT });
+  if (p.ipv6_flowlabel && !isFlowlabel(p.ipv6_flowlabel, flowlabelKeywords)) {
+    return withKeywords(saveIssue("flowlabelInvalid", FLOWLABEL_BOUNDS), flowlabelKeywords);
   }
 
   const ip = first(

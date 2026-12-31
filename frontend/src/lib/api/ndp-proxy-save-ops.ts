@@ -9,13 +9,10 @@ import { parseWhole, type NumberRange } from "../validators/number-range";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, text, textOrNull } from "../save-ops";
 
-/** `prefix <p> mode` allowed: on both labs; static is the lab default. */
-export const PREFIX_MODES = ["static", "auto", "interface"] as const;
-export type PrefixMode = (typeof PREFIX_MODES)[number];
-
-function isPrefixMode(value: string | null): value is PrefixMode {
-  return (PREFIX_MODES as readonly string[]).includes(value ?? "");
-}
+/** The `prefix <p> mode` the router applies while the leaf is unset. */
+const DEFAULT_PREFIX_MODE = "static";
+/** The mode that needs a forwarding interface. */
+export const INTERFACE_PREFIX_MODE = "interface";
 
 // ---------------------------------------------------------------------------
 // Drafts (the modals' raw field values) and the one normalizer
@@ -24,7 +21,7 @@ function isPrefixMode(value: string | null): value is PrefixMode {
 export interface PrefixDraft {
   prefix: string;
   disabled: boolean;
-  mode: PrefixMode;
+  mode: string;
   interface: string;
 }
 
@@ -41,8 +38,7 @@ export function prefixDraft(prefix: NdpProxyPrefix | null): PrefixDraft {
   return {
     prefix: prefix?.prefix ?? "",
     disabled: prefix?.disabled ?? false,
-    // An unset mode is the lab default.
-    mode: isPrefixMode(prefix?.mode ?? null) ? (prefix?.mode as PrefixMode) : "static",
+    mode: prefix?.mode || DEFAULT_PREFIX_MODE,
     interface: prefix?.interface ?? "",
   };
 }
@@ -58,19 +54,19 @@ export function interfaceDraft(iface: NdpProxyInterface | null): InterfaceDraft 
   };
 }
 
-/** Trimmed prefix; static (the default) is stored as unset. The forwarding interface is kept as loaded: `withPrefixMode` clears it when the user leaves interface mode. */
+/** Trimmed prefix; the default mode is stored as unset. The forwarding interface is kept as loaded: `withPrefixMode` clears it when the user leaves interface mode. */
 export function normalizePrefixDraft(draft: PrefixDraft): NdpProxyPrefix {
   return {
     prefix: text(draft.prefix),
     disabled: draft.disabled,
-    mode: draft.mode === "static" ? null : draft.mode,
+    mode: draft.mode === DEFAULT_PREFIX_MODE ? null : draft.mode,
     interface: textOrNull(draft.interface),
   };
 }
 
 /** The row after the user picks `mode`: leaving interface mode drops the forwarding interface; any other change keeps it. */
-export function withPrefixMode(draft: PrefixDraft, mode: PrefixMode): PrefixDraft {
-  const leavingInterface = draft.mode === "interface" && mode !== "interface";
+export function withPrefixMode(draft: PrefixDraft, mode: string): PrefixDraft {
+  const leavingInterface = draft.mode === INTERFACE_PREFIX_MODE && mode !== INTERFACE_PREFIX_MODE;
   return { ...draft, mode, interface: leavingInterface ? "" : draft.interface };
 }
 
@@ -116,7 +112,7 @@ export function prefixProblem(draft: PrefixDraft, otherPrefixes: readonly string
   if (otherPrefixes.some((other) => canonicalPrefix(text(other)) === canonicalPrefix(prefix.prefix))) {
     return saveIssue("prefixDuplicate", { prefix: prefix.prefix });
   }
-  if (draft.mode === "interface" && !prefix.interface) {
+  if (draft.mode === INTERFACE_PREFIX_MODE && !prefix.interface) {
     return saveIssue("fwdInterfaceRequired", { prefix: prefix.prefix });
   }
   return null;
@@ -171,7 +167,7 @@ function prefixOps(before: NdpProxyPrefix | null, after: NdpProxyPrefix): BatchO
   if (!before) ops.push({ op: "set_prefix" });
   flag(ops, "set_prefix_disable", "delete_prefix_disable", before?.disabled ?? false, after.disabled);
   // A loaded explicit `static` and an unset mode are the same lab default.
-  const beforeMode = before?.mode && before.mode !== "static" ? before.mode : null;
+  const beforeMode = before?.mode && before.mode !== DEFAULT_PREFIX_MODE ? before.mode : null;
   leaf(ops, "set_prefix_mode", "delete_prefix_mode", beforeMode, after.mode);
   leaf(ops, "set_prefix_interface", "delete_prefix_interface", before?.interface, after.interface);
   return ops;

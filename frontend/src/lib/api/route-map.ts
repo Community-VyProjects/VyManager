@@ -202,6 +202,8 @@ export interface RouteMapCapabilities {
     nexthop_types: string[];
     evpn_route_types: string[];
     extcommunity_bandwidth_keywords: string[];
+    /** What `set ip-next-hop` takes beside an address. */
+    ip_nexthop_keywords: string[];
     community_well_known: string[];
   };
   ranges: Record<RouteMapRangeKey, NumberRange>;

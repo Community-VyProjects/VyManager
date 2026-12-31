@@ -419,6 +419,7 @@ class VxlanInterfaceBuilderMixin(BatchBuilder):
                 "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
                 "parameters_ip_df": mapper.parameters_ip_df_values(),
                 "adjust_mss_keywords": mapper.adjust_mss_keywords(),
+                "flowlabel_keywords": mapper.flowlabel_keywords(),
             },
             "defaults": mapper.default_values(),
             "ranges": mapper.ranges(),

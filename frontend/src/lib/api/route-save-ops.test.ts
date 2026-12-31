@@ -69,6 +69,7 @@ const VALUES = {
   protocols: ["all", "tcp_udp", "icmpv6", "icmp", "tcp", "udp", "gre", "ipv6-icmp"],
   icmp_type_names: ["echo-reply", "echo-request"],
   icmpv6_types: ["echo-request", "packet-too-big"],
+  tables: ["main"],
 };
 
 const CAPS14: RouteCapabilitiesResponse = {

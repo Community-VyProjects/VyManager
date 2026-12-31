@@ -580,6 +580,7 @@ class RouteBatchBuilder(BatchBuilder):
                 "protocols": list(mapper.protocol_values()),
                 "icmp_type_names": list(mapper.icmp_type_name_values()),
                 "icmpv6_types": list(mapper.icmpv6_type_values()),
+                "tables": list(mapper.table_values()),
             },
             "ranges": mapper.ranges(),
             "description_max_length": DESCRIPTION_MAX_LENGTH,

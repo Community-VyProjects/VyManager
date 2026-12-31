@@ -93,6 +93,10 @@ class NAT66Mapper(VersionedNodeMapper):
         """``protocol`` values on both labs: ``all tcp_udp`` plus the shared IP protocol names."""
         return [*PROTOCOL_KEYWORDS, *IP_PROTOCOLS]
 
+    def source_translation_keywords(self) -> List[str]:
+        """What a source rule's ``translation address`` takes beside an address, on both labs."""
+        return ["masquerade"]
+
     def group_types(self) -> List[str]:
         """Children of a rule's ``source group`` / ``destination group`` (none on 1.4)."""
         return []

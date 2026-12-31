@@ -81,9 +81,6 @@ function changedScriptIssue(before: string, after: string): WanIssue | null {
 // Interface health
 // ============================================================================
 
-/** The `nexthop` that is not an address: the router takes the gateway from the DHCP lease. */
-export const NEXTHOP_DHCP = "dhcp";
-
 export interface WanTestDraft {
   test_id: string;
   /** Blank is the router's default type. */
@@ -215,7 +212,7 @@ export function wanHealthIssue(
     () => {
       if (after.nexthop === CUSTOM_UNTYPED || (!after.nexthop && (!original || before.nexthop))) return saveIssue("nexthopRequired");
       const nexthop = changedValue(before.nexthop, after.nexthop);
-      return nexthop && nexthop !== NEXTHOP_DHCP && !isIPv4Address(nexthop) ? saveIssue("nexthopInvalid", { value: nexthop }) : null;
+      return nexthop && !caps.values.wan_nexthop_keywords.includes(nexthop) && !isIPv4Address(nexthop) ? saveIssue("nexthopInvalid", { value: nexthop }) : null;
     },
     () => changedNumberIssue<"failure_count" | "success_count">(before, after, {
       failure_count: caps.ranges.wan_failure_count, success_count: caps.ranges.wan_success_count,

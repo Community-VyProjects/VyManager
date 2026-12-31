@@ -12,13 +12,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import {
@@ -53,7 +46,6 @@ import {
   RipDistributeListGlobal,
   RipDistributeListInterface,
 } from "@/lib/api/rip";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { RipInterfaceModal } from "./RipInterfaceModal";
@@ -77,8 +69,6 @@ import {
 import { Loads } from "@/lib/overlapping-reads";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { RIP_TABS } from "@/lib/query-tabs";
-
-const VERSIONS = ["1", "2"];
 
 /** The label of each overview field a range error names. */
 const OVERVIEW_LABELS = {
@@ -113,6 +103,8 @@ export function RipContent() {
 
   const [config, setConfig] = useState<RipConfig | null>(null);
   const [capabilities, setCapabilities] = useState<RipCapabilities | null>(null);
+  const versions = capabilities?.values.version ?? [];
+  const versionLabels = Object.fromEntries(versions.map((v) => [v, t("versionOption", { value: v })]));
   const [loading, setLoading] = useState(true);
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
@@ -774,21 +766,15 @@ export function RipContent() {
                       {/* Version */}
                       <div className="space-y-2">
                         <Label htmlFor="rip-version">{t("overview.version")}</Label>
-                        <Select
-                          value={(overviewEditing ? ovVersion : config?.version) || NONE_SENTINEL}
-                          onValueChange={(v) => setOvVersion(v === NONE_SENTINEL ? "" : v)}
+                        <NamedListSelect
+                          id="rip-version"
+                          value={(overviewEditing ? ovVersion : config?.version) ?? ""}
+                          names={versions}
+                          labels={versionLabels}
+                          noneLabel={tc("default")}
                           disabled={!overviewEditing || overviewSaving}
-                        >
-                          <SelectTrigger id="rip-version">
-                            <SelectValue placeholder={tc("default")} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                            {VERSIONS.map((v) => (
-                              <SelectItem key={v} value={v}>{t("versionOption", { value: v })}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          onValueChange={setOvVersion}
+                        />
                       </div>
 
                       {/* Default Distance */}
@@ -1353,6 +1339,7 @@ export function RipContent() {
           open={ifaceModalOpen}
           onOpenChange={setIfaceModalOpen}
           existingInterface={editingIface}
+          versions={capabilities.values.version}
           ranges={capabilities.ranges}
           configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
           onSubmit={submitIface}

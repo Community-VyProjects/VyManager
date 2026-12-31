@@ -870,7 +870,7 @@ export function routeMapRuleProblem(
     checkRange("set_local_preference", "local_preference", "setLocalPreferenceRange"),
     checkValue("set_originator_id", isIPv4Address, "originatorIdInvalid"),
     checkRange("set_weight", "weight", "weightRange"),
-    nexthop && nexthop !== IP_NEXTHOP_PEER_ADDRESS && nexthop !== IP_NEXTHOP_UNCHANGED && !isIPv4Address(nexthop)
+    nexthop && !caps.values.ip_nexthop_keywords.includes(nexthop) && !isIPv4Address(nexthop)
       ? problem("ipNexthopInvalid")
       : null,
     checkValue("set_ipv6_nexthop_global", isIPv6Address, "ipv6NexthopGlobalInvalid"),

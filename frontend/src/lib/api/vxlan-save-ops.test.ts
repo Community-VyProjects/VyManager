@@ -65,6 +65,7 @@ function caps(v15: boolean): VxlanCapabilities {
       ipv6_accept_dad: ["0", "1", "2"],
       parameters_ip_df: ["set", "unset", "inherit"],
       adjust_mss_keywords: [CLAMP_MSS_TO_PMTU],
+      flowlabel_keywords: ["inherit"],
     },
     defaults: { port: "4789" },
     ranges: RANGES,
@@ -779,7 +780,7 @@ describe("save checks", () => {
       assert.equal(key(null, f), null, label);
     }
     f.parameters.ipv6_flowlabel = CUSTOM_UNTYPED;
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "flowlabelInvalid", params: { min: "0x0", max: "0xfffff", keyword: "inherit" } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "flowlabelInvalid", params: { min: "0x0", max: "0xfffff" }, lists: { keywords: ["inherit"] } });
   });
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
@@ -1142,7 +1143,7 @@ describe("screen", () => {
     for (const locale of ["en", "zh-CN"]) {
       const source = readFileSync(new URL(`../../../messages/${locale}/vxlan.json`, import.meta.url), "utf8");
       const text: string = messageCatalog(locale, "vxlan").modal.errors.flowlabelInvalid;
-      for (const slot of ["{keyword}", "{min}", "{max}"]) assert.equal(text.includes(slot), true, `${locale} ${slot}`);
+      for (const slot of ["{keywords}", "{min}", "{max}"]) assert.equal(text.includes(slot), true, `${locale} ${slot}`);
       assert.equal(/0xfffff/.test(source), false, locale);
     }
   });

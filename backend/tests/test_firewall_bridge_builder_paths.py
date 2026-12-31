@@ -451,6 +451,7 @@ CAPABILITY_KEYS = {
     "tcp_flag_names", "packet_type_values", "ethernet_type_values", "icmp_type_names",
     "icmpv6_type_names", "log_level_values", "queue_option_values", "state_values",
     "connection_status_nat_values", "group_types", "protocol_values", "ranges",
+    "limit_rate_units", "weekdays",
 }
 
 
@@ -504,6 +505,9 @@ def test_bridge_capability_flags_follow_the_device_tree():
     assert caps14["state_values"] == []
     assert caps14["connection_status_nat_values"] == []
     assert caps14["group_types"] == []
+    assert caps14["limit_rate_units"] == caps14["weekdays"] == []
+    assert caps15["limit_rate_units"] == ["second", "minute", "hour", "day"]
+    assert caps15["weekdays"] == ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
     assert caps15["state_values"] == ["established", "invalid", "new", "related"]
     assert caps15["connection_status_nat_values"] == ["destination", "source"]
 

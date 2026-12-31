@@ -291,6 +291,14 @@ class BridgeFirewallMapper(VersionedNodeMapper):
         """protocol completion values. 1.4 has no protocol node."""
         return []
 
+    def limit_rate_units(self) -> List[str]:
+        """Units of ``limit rate <n>/<unit>``. 1.4 has no limit node."""
+        return []
+
+    def weekday_values(self) -> List[str]:
+        """Day names ``time weekdays`` takes, in week order. 1.4 has no time node."""
+        return []
+
     def log_level_values(self) -> List[str]:
         """log-options level allowed values. Both labs use the same list."""
         return list(LOG_LEVEL_VALUES)
