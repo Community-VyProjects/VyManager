@@ -11,7 +11,7 @@ import logging
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 import asyncpg
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 from session_cookie import get_session_cookie, verify_session_cookie
 import device_keys
 
@@ -42,6 +42,19 @@ class _SecureStr:
         return "[REDACTED]"
 
 
+def _token_limits(request: Request) -> Tuple[Sequence[str], Sequence[str]]:
+    """The instance ids and the site ids the request's API token is limited to; both empty without a limit."""
+    return (
+        getattr(request.state, "api_token_allowed_instance_ids", None) or [],
+        getattr(request.state, "api_token_allowed_site_ids", None) or [],
+    )
+
+
+def token_is_limited(request: Request) -> bool:
+    """Whether the request signed in with an API token limited to some instances or sites."""
+    return any(_token_limits(request))
+
+
 def token_allows_instance(request: Request, instance_id: str, site_id: str) -> bool:
     """
     Apply a scoped token's instance/site restriction.
@@ -50,10 +63,9 @@ def token_allows_instance(request: Request, instance_id: str, site_id: str) -> b
     Otherwise the instance must be explicitly allowed, or belong to an allowed
     site. (The user-grant check has already run separately.)
     """
-    allowed_instances = getattr(request.state, "api_token_allowed_instance_ids", None) or []
-    allowed_sites = getattr(request.state, "api_token_allowed_site_ids", None) or []
-    if not allowed_instances and not allowed_sites:
+    if not token_is_limited(request):
         return True
+    allowed_instances, allowed_sites = _token_limits(request)
     return instance_id in allowed_instances or site_id in allowed_sites
 
 

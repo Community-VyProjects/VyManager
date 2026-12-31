@@ -114,7 +114,7 @@ def _get_user_id(request: Request) -> str:
 
 
 def _require_writable_user(request: Request) -> str:
-    """Auth plus the read-only-token write gate (same class as /tokens)."""
+    """The signed-in user's id; 403 for a read-only API token."""
     user_id = _get_user_id(request)
     reject_read_only_token(request)
     return user_id

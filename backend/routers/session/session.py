@@ -37,7 +37,13 @@ from utils.ssh import forget_replaced_router_pin
 import appliance_mode
 import commit_confirm_state
 import device_keys
-from fastapi_permissions import reject_api_token, reject_read_only_token, require_super_admin
+from fastapi_permissions import (
+    reject_api_token,
+    reject_limited_token,
+    reject_read_only_token,
+    require_browser_login,
+    require_super_admin,
+)
 from managed_instance import UNCHANGED, managed_instance, write_ssh_key
 from user_emails import lower_case_emails_once_committed
 from rbac_permissions import highest_grant_role, is_super_admin
@@ -1692,6 +1698,7 @@ async def create_backup(request: Request, body: BackupRequest, conn: asyncpg.Con
     """Create an encrypted full backup of all VyManager configuration."""
     # The backup holds every router's API key under a passphrase the caller picks.
     reject_read_only_token(request, "This API token is read-only and cannot export a backup.")
+    reject_limited_token(request, "This API token is limited to some instances or sites and cannot export a backup.")
     try:
         await _require_backup_admin(conn, request)
 
@@ -1736,7 +1743,7 @@ def _decode_and_validate(payload: Dict[str, Any]) -> None:
         )
 
 
-@router.post("/restore/preview", response_model=ApiResponse)
+@router.post("/restore/preview", response_model=ApiResponse, dependencies=[Depends(require_browser_login)])
 async def preview_restore(
     request: Request,
     file: UploadFile = File(...),
@@ -1776,7 +1783,7 @@ async def preview_restore(
     )
 
 
-@router.post("/restore", response_model=ApiResponse)
+@router.post("/restore", response_model=ApiResponse, dependencies=[Depends(require_browser_login)])
 async def restore_backup(
     request: Request,
     file: UploadFile = File(...),
@@ -1786,7 +1793,6 @@ async def restore_backup(
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
     """Restore a backup in "replace" (wipe + restore) or "merge" (upsert) mode."""
-    reject_read_only_token(request)
     if mode not in ("replace", "merge"):
         raise HTTPException(status_code=400, detail="mode must be 'replace' or 'merge'")
 
@@ -1962,7 +1968,7 @@ class RevokeSessionRequest(BaseModel):
     session_token: str = Field(..., description="Session token to revoke")
 
 
-@router.get("/auth-sessions", response_model=ActiveSessionsResponse)
+@router.get("/auth-sessions", response_model=ActiveSessionsResponse, dependencies=[Depends(require_browser_login)])
 async def get_active_auth_sessions(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Get all active authentication sessions for the current user.
@@ -2028,7 +2034,7 @@ async def get_active_auth_sessions(request: Request, conn: asyncpg.Connection = 
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-@router.post("/revoke-session", response_model=ApiResponse)
+@router.post("/revoke-session", response_model=ApiResponse, dependencies=[Depends(require_browser_login)])
 async def revoke_auth_session(request: Request, body: RevokeSessionRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Revoke a specific authentication session.
@@ -2037,7 +2043,6 @@ async def revoke_auth_session(request: Request, body: RevokeSessionRequest, conn
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -2094,7 +2099,7 @@ async def revoke_auth_session(request: Request, body: RevokeSessionRequest, conn
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-@router.post("/logout-auth", response_model=ApiResponse)
+@router.post("/logout-auth", response_model=ApiResponse, dependencies=[Depends(require_browser_login)])
 async def logout_auth_session(
     request: Request, conn: asyncpg.Connection = Depends(org_conn_self)
 ):
@@ -2239,7 +2244,7 @@ async def get_two_factor_policy(
     )
 
 
-@router.patch("/two-factor-policy", response_model=TwoFactorPolicyResponse)
+@router.patch("/two-factor-policy", response_model=TwoFactorPolicyResponse, dependencies=[Depends(require_browser_login)])
 async def set_two_factor_policy(
     body: TwoFactorPolicyUpdate,
     request: Request,

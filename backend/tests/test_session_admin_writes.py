@@ -43,7 +43,10 @@ def _request(scopes=None) -> Request:
 
 
 def _writes(request: Request, conn: Any) -> dict:
-    """Every route of the router that changes sites, instances, sessions or policy, or exports their secrets, ready to await."""
+    """Every route of the router that changes sites or instances, or exports their secrets, ready to await.
+
+    The routes that take a browser login (``require_browser_login``) are in ``test_token_account_routes``.
+    """
     router = session_router
     return {
         "create_site": lambda: router.create_site(request, router.SiteCreateRequest.model_validate({"name": "HQ"}), conn),
@@ -57,17 +60,8 @@ def _writes(request: Request, conn: Any) -> dict:
         ),
         "delete_instance": lambda: router.delete_instance(request, "inst-1", conn),
         "reset_api_certificate": lambda: router.reset_api_certificate(request, "inst-1", conn),
-        "revoke_auth_session": lambda: router.revoke_auth_session(
-            request, router.RevokeSessionRequest(session_token="t"), conn
-        ),
         "create_backup": lambda: router.create_backup(
             request, router.BackupRequest.model_validate({"passphrase": "a long passphrase"}), conn
-        ),
-        "restore_backup": lambda: router.restore_backup(
-            request, file=cast(Any, None), passphrase="p", mode="replace", confirm="replace", conn=conn
-        ),
-        "set_two_factor_policy": lambda: router.set_two_factor_policy(
-            router.TwoFactorPolicyUpdate(require_two_factor=True), request, conn
         ),
     }
 

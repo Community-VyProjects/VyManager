@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FileJson, Loader2, Search } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, formatBytes } from "@/lib/utils";
 import { systemSettingsService, type ArchiveFile } from "@/lib/api/system-settings";
 import type { ConfigDiff } from "@/lib/api/config";
 import { ConfigDiffView } from "@/components/config/ConfigDiffView";
@@ -253,7 +253,7 @@ export function ArchiveRestoreModal({
                             <div className="text-xs text-muted-foreground mt-0.5">
                               {f.modified && new Date(f.modified).toLocaleString()}
                               {f.modified && f.size != null && " · "}
-                              {f.size != null && `${(f.size / 1024).toFixed(1)} KB`}
+                              {f.size != null && formatBytes(f.size)}
                             </div>
                           )}
                         </button>

@@ -12,7 +12,7 @@ from fastapi import Request, HTTPException
 from typing import Any, Dict, Optional, Sequence
 
 import candidate_state
-from middleware.session import active_instance, no_instance_hint, uses_api_token
+from middleware.session import active_instance, no_instance_hint, token_is_limited, uses_api_token
 from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import is_admin as _is_admin
 from rbac_permissions import (
@@ -60,6 +60,29 @@ def require_instance(request: Request) -> Dict[str, Any]:
     if not instance:
         raise HTTPException(status_code=404, detail=f"No active VyOS instance. {no_instance_hint(request)}")
     return instance
+
+
+def require_browser_login(request: Request) -> None:
+    """403 for an API token on a route that changes who can sign in or what they may do.
+
+    A token can be limited to some instances, expire and be revoked. A user, a grant, a
+    login provider, a restored database or another token has none of those limits, so a
+    token that could make one would leave its owner something that outlives them.
+
+    A route takes it as a decorator dependency, which FastAPI runs before the connection
+    the handler depends on is opened.
+    """
+    if uses_api_token(request):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot do this. Sign in to VyManager in a browser.",
+        )
+
+
+def reject_limited_token(request: Request, detail: str) -> None:
+    """403 for an API token limited to some instances or sites, on a route that covers all of them."""
+    if token_is_limited(request):
+        raise HTTPException(status_code=403, detail=detail)
 
 
 def reject_api_token(request: Request) -> None:

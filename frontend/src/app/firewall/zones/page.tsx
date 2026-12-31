@@ -68,7 +68,7 @@ import { useFirewallSeparators } from "@/components/firewall/use-firewall-separa
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import type { FirewallSeparator, RuleRenumber, SeparatorFamily } from "@/lib/api/firewall-separators";
-import { chainSeparators, droppedPosition, withSeparators, type OrderedEntry } from "@/lib/firewall-separator-order";
+import { chainSeparators, droppedPosition, positionPastRules, withSeparators, type OrderedEntry } from "@/lib/firewall-separator-order";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
@@ -787,7 +787,6 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
     const colSpan = POLICY_COLUMNS;
 
     if (showFocusedSeparators) {
-      let lastRuleNumber: number | null = null;
       for (const item of buildFocusedOrder(displayRows)) {
         if (item.kind === "separator") {
           out.push(
@@ -832,14 +831,13 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
             ) ?? null}
           />
         );
-        lastRuleNumber = row.rule.rule_number;
       }
-      if (canEditSeparators && lastRuleNumber !== null) {
+      if (canEditSeparators && displayRows.length > 0) {
         out.push(
           <SeparatorInsertZone
             key="insert-bottom"
             colSpan={colSpan}
-            onInsert={() => openCreateSeparator(lastRuleNumber! + 1)}
+            onInsert={() => openCreateSeparator(positionPastRules(displayRows.map(ruleNumberOf)))}
           />
         );
       }

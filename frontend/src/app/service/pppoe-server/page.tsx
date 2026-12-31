@@ -57,7 +57,7 @@ import {
 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { cn } from "@/lib/utils";
+import { cn, formatBytes } from "@/lib/utils";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
 import { ColumnToggleButton } from "@/components/column-toggle/ColumnToggleButton";
 import {
@@ -1780,13 +1780,6 @@ function sessionValue(session: SessionWithRates, field: SessionSortField): strin
     default:
       return "";
   }
-}
-
-function formatBytes(value: number): string {
-  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GiB`;
-  if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} MiB`;
-  if (value >= 1024) return `${(value / 1024).toFixed(1)} KiB`;
-  return `${value} B`;
 }
 
 function formatRate(value?: number): string {
