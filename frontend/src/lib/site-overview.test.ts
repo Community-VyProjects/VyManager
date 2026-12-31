@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import {
   FOLD_ABOVE,
   HOLD_SECONDS,
-  VRRP_HOLD_SECONDS,
   latestRate,
   minutesSilent,
   namedProblem,
@@ -193,7 +192,7 @@ describe("what cannot be read", () => {
   it("becomes a problem once it has lasted", () => {
     const missing = system("1", { memory: null });
     assert.deepEqual(kinds(only(run(...told, 15, missing))), []);
-    assert.deepEqual(problemsOf(only(run(...told, 15, missing, 40, missing))), [{ kind: "noData", level: "warn", partly: true }]);
+    assert.deepEqual(problemsOf(only(run(...told, 15, missing, 40, missing))), [{ kind: "unread", level: "warn" }]);
   });
 
   it("asks only for the kinds the user may see", () => {
@@ -288,7 +287,32 @@ describe("VRRP across the site", () => {
   it("shows a failover only if it stays wrong", () => {
     const steps = [...pair, 0, vrrp("1", group("MASTER")), vrrp("2", group("BACKUP")), 15, vrrp("2", group("MASTER"))];
     assert.deepEqual(run(...steps, 15 + 33, vrrp("1", group("BACKUP")), 100, counters("1", 1, 1)).routers.map(kinds), [[], []]);
-    assert.deepEqual(run(...steps, 15 + VRRP_HOLD_SECONDS, counters("1", 1, 1)).routers.map(kinds), [["vrrp"], ["vrrp"]]);
+    assert.deepEqual(run(...steps, 15 + 45, counters("1", 1, 1)).routers.map(kinds), [["vrrp"], ["vrrp"]]);
+  });
+
+  it("raises no two masters over a failback, whatever was seen of the outage", () => {
+    const master = [online("2"), system("2"), vrrp("2", group("MASTER")), 130, counters("1", 1, 1)];
+    const seen = {
+      "lost while watched": [...pair, vrrp("1", group("BACKUP")), vrrp("2", group("MASTER")), 10, lost("2"), 60, vrrp("1", group("MASTER")), 100],
+      "lost before the page was opened": [site(instance("1"), instance("2")), online("1"), lost("2"), vrrp("1", group("MASTER")), 100],
+      "lost when the stream opened again": [
+        ...pair, vrrp("1", group("MASTER")), vrrp("2", group("BACKUP")), lost("2"),
+        site(instance("1"), instance("2")), online("1"), vrrp("1", group("MASTER")), 100,
+      ],
+    };
+    for (const [name, steps] of Object.entries(seen)) {
+      const back = run(...steps, ...master);
+      const bad = (state: SiteOverviewState) => state.routers.flatMap(problemsOf).filter((p) => p.level === "bad");
+      assert.deepEqual(bad(back), [], name);
+      assert.equal(bad(run(...steps, ...master, 146, counters("1", 2, 2))).length, 2, `${name}: it stays wrong`);
+    }
+  });
+
+  it("does not say that nobody is master beside a router that is not asked", () => {
+    const backups = [online("1"), online("2"), vrrp("1", group("BACKUP")), vrrp("2", group("BACKUP"))];
+    for (const other of [{ is_active: false }, { shows: ["system"] }]) {
+      assert.deepEqual(reasons(site(instance("1"), instance("2"), instance("3", other)), ...backups), { 1: null, 2: null });
+    }
   });
 
   it("names the worst of several groups", () => {

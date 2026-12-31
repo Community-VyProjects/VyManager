@@ -17,7 +17,7 @@ import asyncpg
 from fastapi import Request
 
 from middleware.session import SERVICE_SELECT, token_allows_instance
-from org_scope import org_enforcement_enabled, org_id_from_state
+from org_scope import org_enforcement_enabled, site_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, get_user_permissions
 
 
@@ -29,9 +29,16 @@ class SiteInstance(NamedTuple):
 
 
 async def readable_site_instances(
-    conn: asyncpg.Connection, request: Request, site_id: str, user_id: str, features: Collection[FeatureGroup]
+    request: Request, site_id: str, user_id: str, features: Collection[FeatureGroup]
 ) -> List[SiteInstance]:
     """The site's instances of which this user may read at least one of ``features``, by name."""
+    async with site_conn(request, site_id) as conn:
+        return await _readable(conn, request, site_id, user_id, features)
+
+
+async def _readable(
+    conn: asyncpg.Connection, request: Request, site_id: str, user_id: str, features: Collection[FeatureGroup]
+) -> List[SiteInstance]:
     role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
     org_admin = org_enforcement_enabled() and await conn.fetchval(
         """
@@ -74,7 +81,7 @@ async def readable_site_instances(
         # A role on the instance or its site is not a feature grant: those decide per
         # instance, as require_read_permission does for the active one.
         for row in rows:
-            granted = await get_user_permissions(conn, user_id, row["instance_id"], org_id=org_id_from_state(request))
+            granted = await get_user_permissions(conn, user_id, row["instance_id"], org_id=row["org_id"])
             readable = frozenset(f for f in features if granted.get(f, PermissionLevel.NONE) != PermissionLevel.NONE)
             if readable:
                 found.append(SiteInstance(row, readable))

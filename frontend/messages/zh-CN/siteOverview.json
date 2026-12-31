@@ -18,7 +18,8 @@
     "disk": "磁盘",
     "memory": "内存",
     "cpu": "CPU",
-    "noData": "无实时数据"
+    "noData": "无实时数据",
+    "unread": "数值缺失"
   },
   "columns": {
     "router": "路由器",
@@ -58,7 +59,7 @@
     "FAULT": "故障",
     "stopped": "未运行"
   },
-  "wanInterface": "{name} 的 WAN 接口",
+  "wanInterface": "{name} 的 WAN 接口：{shown}",
   "noWan": "选择 WAN",
   "defaultRoute": "默认路由（{name}）",
   "defaultRouteNone": "默认路由",

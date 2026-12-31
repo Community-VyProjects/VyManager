@@ -208,6 +208,10 @@ class RouterSummaryPump(DeviceDataBroadcaster):
     each first, so it does not wait for the next slow poll.
     """
 
+    def __init__(self, key: str, service) -> None:
+        self._vrrp_task: Optional[asyncio.Task] = None
+        super().__init__(key, service)
+
     def _start_over(self) -> None:
         super()._start_over()
         self._latest: Dict[str, dict] = {}
@@ -237,6 +241,8 @@ class RouterSummaryPump(DeviceDataBroadcaster):
     def _set_state(self, state: str, *, repeat: bool) -> None:
         if state != self._state or repeat:
             self._state = state
+            if state != ONLINE:  # what it said before is not told to whoever comes now
+                self._latest.clear()
             self._send("state", {"state": state, "last_answer": self._last_answer})
 
     async def _poll(self) -> bool:
@@ -263,32 +269,51 @@ class RouterSummaryPump(DeviceDataBroadcaster):
             version = service.get_version() or ""
             self._broadcast(gql, version, slow)
             if slow:
-                return await self._poll_vrrp(service, virtual_addresses(gql, version))
+                self._handle_vrrp(service, virtual_addresses(gql, version))
         except Exception:
             logger.exception("Site overview: unreadable summary of instance %s", self._key)
             if slow:  # the page waits for every router's groups before it compares them
                 self._send("vrrp", {"groups": None})
         return True
 
-    async def _poll_vrrp(self, service, addresses: Optional[Dict[str, List[str]]]) -> bool:
-        """Sends the groups when it is their turn or their configuration changed; False when the service retired."""
+    def _handle_vrrp(self, service, addresses: Optional[Dict[str, List[str]]]) -> None:
+        """Sends the groups when it is their turn or their configuration changed.
+
+        ``show vrrp`` runs as a task of its own, so the counters do not wait for it.
+        """
         due = self._slow_polls % _VRRP_EVERY == 0
         self._slow_polls += 1
         if addresses is not None and addresses != self._virtual_addresses:
             self._virtual_addresses = addresses
             due = True
         if not due:
-            return True
+            return
         # An unread configuration leaves the last one; without any it is unknown whether there is VRRP.
         addresses = self._virtual_addresses
-        groups: Optional[List[dict]] = [] if addresses == {} else None
+        self._cancel_vrrp()
         if addresses:
-            gql = await fetch_vrrp(service)
-            if service.retired:
-                return False
-            groups = build_vrrp(gql, addresses)
-        self._send("vrrp", {"groups": groups})
-        return True
+            self._vrrp_task = asyncio.create_task(self._read_vrrp(service, addresses))
+        else:
+            self._send("vrrp", {"groups": None if addresses is None else []})
+
+    async def _read_vrrp(self, service, addresses: Dict[str, List[str]]) -> None:
+        groups: Optional[List[dict]] = None
+        try:
+            groups = build_vrrp(await fetch_vrrp(service), addresses)
+        except Exception:
+            logger.exception("Site overview: unreadable VRRP state of instance %s", self._key)
+        # An answer from before an edit or an outage says nothing about now.
+        if service is self._service and not service.retired and self._state == ONLINE:
+            self._send("vrrp", {"groups": groups})
+
+    def _cancel_vrrp(self) -> None:
+        if self._vrrp_task is not None:
+            self._vrrp_task.cancel()
+            self._vrrp_task = None
+
+    def _cancel_fetches(self) -> None:
+        super()._cancel_fetches()
+        self._cancel_vrrp()
 
     def _broadcast(self, gql: dict, version: str, slow: bool) -> None:
         if slow:

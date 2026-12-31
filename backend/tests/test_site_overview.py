@@ -67,7 +67,7 @@ def env(monkeypatch):
     async def scoped(_request):
         yield object()
 
-    async def readable(_conn, _request, _site, _user, _features):
+    async def readable(_request, _site, _user, _features):
         return state.site
 
     async def login(_conn, _request):
@@ -371,8 +371,15 @@ def _readable(monkeypatch, role, grants, **limits):
     monkeypatch.setattr("org_scope.ORG_ENFORCEMENT", False)
     request = SimpleNamespace(state=SimpleNamespace(**limits))
     conn = Conn(role)
+
+    @asynccontextmanager
+    async def opened(_request, site_id):
+        assert site_id == "s1"
+        yield conn
+
+    monkeypatch.setattr("site_access.site_conn", opened)
     found = asyncio.run(readable_site_instances(
-        cast(Any, conn), cast(Any, request), "s1", "u1", (FeatureGroup.SYSTEM, FeatureGroup.INTERFACES)
+        cast(Any, request), "s1", "u1", (FeatureGroup.SYSTEM, FeatureGroup.INTERFACES)
     ))
     return {one.row["instance_id"]: set(one.features) for one in found}, conn
 

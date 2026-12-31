@@ -29,7 +29,6 @@ from starlette.concurrency import run_in_threadpool
 import device_keys
 from fastapi_permissions import require_read_permission
 from middleware.session import service_instance
-from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup
 from session_vyos_service import instance_service
 from site_access import readable_site_instances
@@ -170,11 +169,7 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
     user_id = request.state.user["id"]
 
     row_read = device_keys.read_time()
-    async with request_scoped_conn(request) as conn:
-        instances = [
-            one.row
-            for one in await readable_site_instances(conn, request, site_id, user_id, (FeatureGroup.SYSTEM,))
-        ]
+    instances = [one.row for one in await readable_site_instances(request, site_id, user_id, (FeatureGroup.SYSTEM,))]
 
     now = time.monotonic()
     to_fetch: List[Mapping[str, Any]] = []

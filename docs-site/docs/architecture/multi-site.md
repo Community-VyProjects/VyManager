@@ -26,7 +26,13 @@ There is no fleet-wide configuration push. Each instance is configured individua
 
 ## Fleet update visibility
 
-The one fleet-level read is `GET /vyos/sites/{site_id}/updates`: it fans out `show system updates` across all instances in a site the caller can see (for an API token limited to sites or instances, only those it is limited to) and returns a per-instance rollup. It is strictly read-only, bounded to 8 concurrent router calls, and caches per-instance results for 60 seconds (`?refresh=true` forces a re-poll). It never applies an update.
+`GET /vyos/sites/{site_id}/updates` fans out `show system updates` across all instances in a site the caller can see (for an API token limited to sites or instances, only those it is limited to) and returns a per-instance rollup. It is strictly read-only, bounded to 8 concurrent router calls, and caches per-instance results for 60 seconds (`?refresh=true` forces a re-poll). It never applies an update.
+
+## Site overview
+
+`GET /vyos/sites/{site_id}/overview/stream` is a server-sent event stream with the live state of every router in a site. Each router is read over GraphQL by one shared poll, however many people watch, and only while somebody does. Every kind of data is sent only for the routers on which the user may read it, and the login and the grants are checked again every 30 seconds. It is for the web UI: an API token is refused.
+
+Both reads take the organization from the site, not from the router the browser is connected to.
 
 ## Config-sync
 

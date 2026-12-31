@@ -373,7 +373,7 @@ def fan_out(monkeypatch, site, holder):
     state = {"role": "VIEWER", "readable": {"i1"}, "checks": []}
 
     @asynccontextmanager
-    async def scoped(_request):
+    async def scoped(_request, _site_id):
         yield SiteConn(state["role"])
 
     async def allow(_request, _feature):
@@ -385,7 +385,7 @@ def fan_out(monkeypatch, site, holder):
         return {FeatureGroup.SYSTEM: level}
 
     monkeypatch.setattr(site_updates, "_cache", {})
-    monkeypatch.setattr(site_updates, "request_scoped_conn", scoped)
+    monkeypatch.setattr("site_access.site_conn", scoped)
     monkeypatch.setattr(site_updates, "require_read_permission", allow)
     monkeypatch.setattr("site_access.get_user_permissions", get_user_permissions)
     monkeypatch.setattr("org_scope.ORG_ENFORCEMENT", False)

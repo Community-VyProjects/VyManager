@@ -189,7 +189,7 @@ def test_the_levels_of_a_request_are_read_in_one_place():
     assert callers == {
         "fastapi_permissions.py:instance_permissions",
         # Every instance of a site, not the one a request acts on.
-        "site_access.py:readable_site_instances",
+        "site_access.py:_readable",
     }
 
 

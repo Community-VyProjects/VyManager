@@ -18,7 +18,8 @@
     "disk": "Disk",
     "memory": "Memory",
     "cpu": "CPU",
-    "noData": "No live data"
+    "noData": "No live data",
+    "unread": "Values missing"
   },
   "columns": {
     "router": "Router",
@@ -58,7 +59,7 @@
     "FAULT": "Fault",
     "stopped": "Not running"
   },
-  "wanInterface": "WAN interface of {name}",
+  "wanInterface": "WAN interface of {name}: {shown}",
   "noWan": "Pick WAN",
   "defaultRoute": "Default route ({name})",
   "defaultRouteNone": "Default route",

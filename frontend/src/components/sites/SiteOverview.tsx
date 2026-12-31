@@ -299,7 +299,9 @@ function StatusText({ router, problems, filter, serverNow }: {
         return minutes === null ? t("problems.down") : t("problems.downFor", { minutes });
       }
       case "noData":
-        return "partly" in problem ? t("problems.partly") : t("problems.noData");
+        return t("problems.noData");
+      case "unread":
+        return t("problems.partly");
       case "vrrp":
         return "missing" in problem.vrrp
           ? t(`problems.${problem.vrrp.reason}`, { group: problem.vrrp.group, missing: problem.vrrp.missing })
@@ -384,7 +386,7 @@ function WanTraffic({ router }: { router: SiteRouter }) {
         </p>
         <DropdownMenu>
           <DropdownMenuTrigger
-            aria-label={t("wanInterface", { name: router.name })}
+            aria-label={t("wanInterface", { name: router.name, shown: shown ?? t("noWan") })}
             className="relative z-10 flex max-w-24 items-center gap-0.5 rounded text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="truncate font-mono">{shown ?? t("noWan")}</span>

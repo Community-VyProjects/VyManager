@@ -70,8 +70,7 @@ def _described(one: SiteInstance) -> Dict[str, Any]:
 async def _read_site(request: Request, site_id: str, user_id: str) -> Tuple[List[SiteInstance], int]:
     """The site's readable instances, and when their rows were read (``device_keys.read_time``)."""
     row_read = device_keys.read_time()
-    async with request_scoped_conn(request) as conn:
-        return await readable_site_instances(conn, request, site_id, user_id, _FEATURES.values()), row_read
+    return await readable_site_instances(request, site_id, user_id, _FEATURES.values()), row_read
 
 
 async def _login_is_good(request: Request) -> bool:

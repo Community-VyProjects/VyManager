@@ -284,8 +284,17 @@ def _poll(pump, *answers):
     pump.script.extend(answers)
     pump.sent.clear()
     for _ in answers:
-        assert asyncio.run(pump._poll()) is True
+        assert asyncio.run(_poll_once(pump)) is True
     return pump.sent
+
+
+async def _poll_once(pump):
+    """One poll and the ``show vrrp`` it started."""
+    went_on = await pump._poll()
+    if pump._vrrp_task is not None:
+        await pump._vrrp_task
+        pump._vrrp_task = None
+    return went_on
 
 
 def _states(sent):
@@ -406,8 +415,36 @@ def test_a_service_retired_during_show_vrrp_sends_no_groups(pump, monkeypatch):
 
     monkeypatch.setattr(rs, "fetch_vrrp", fetch_vrrp)
     pump.script.append((GOOD, rs.ONLINE))
-    assert asyncio.run(pump._poll()) is False
+    asyncio.run(_poll_once(pump))
     assert [e["type"] for e in pump.sent] == ["state", "system", "interfaces"]
+
+
+def test_the_counters_do_not_wait_for_show_vrrp(pump, monkeypatch):
+    async def never(_service):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(rs, "fetch_vrrp", never)
+    pump.script.extend([(GOOD, rs.ONLINE), (FAST, rs.ONLINE)])
+
+    async def run():
+        assert await pump._poll() and await pump._poll()
+        hanging = pump._vrrp_task
+        pump._cancel_fetches()
+        await asyncio.wait({hanging}, timeout=1)
+        return hanging.cancelled()
+
+    assert asyncio.run(run()) is True
+    assert [e["type"] for e in pump.sent] == ["state", "system", "interfaces", "interfaces"]
+
+
+def test_a_vrrp_state_that_cannot_be_parsed_is_unknown(pump, monkeypatch):
+    monkeypatch.setattr(rs, "build_vrrp", lambda *_args: 1 / 0)
+    assert _slow_polls(pump, GOOD) == [None]
+
+
+def test_nothing_from_before_an_outage_is_told_to_a_late_subscriber(pump):
+    _poll(pump, (GOOD, rs.ONLINE), (None, rs.NO_ANSWER), (None, rs.NO_ANSWER))
+    assert list(pump._latest) == ["state"]
 
 
 def test_a_retired_service_sends_nothing(pump):
