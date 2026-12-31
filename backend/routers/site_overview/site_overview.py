@@ -81,10 +81,16 @@ async def _login_is_good(request: Request) -> bool:
 
 
 def _pump_of(row: Mapping[str, Any], row_read: int) -> Optional[RouterSummaryPump]:
-    """The row's pump, or None while the instance is being edited: the next recheck tries again."""
+    """The row's pump, or None when there is none to be had: the next recheck tries again.
+
+    One instance must not end the stream of all the others.
+    """
     try:
         return summary_pump(instance_service(service_instance(row, row_read), row["org_id"]))
-    except HTTPException:
+    except HTTPException:  # being edited, or logged where it was raised
+        return None
+    except Exception:
+        logger.exception("Site overview: no service for instance %s", row["instance_id"])
         return None
 
 
@@ -102,8 +108,11 @@ class _Overview:
                 continue
             instance_id = one.row["instance_id"]
             pump = _pump_of(one.row, row_read)
-            if pump is None or instance_id in self._joined:
+            joined = self._joined.get(instance_id)
+            if pump is None or (joined and joined[0] is pump):
                 continue
+            if joined:  # that pump crashed, and this one took its place
+                self._leave(*joined)
             kinds = {"state", *_described(one)["shows"]}
             queue = pump.subscribe()
             task = asyncio.create_task(self._forward(instance_id, queue, kinds))
@@ -116,10 +125,14 @@ class _Overview:
                 await self.events.put((instance_id, event))
 
     def leave(self) -> None:
-        for pump, queue, task in self._joined.values():
-            task.cancel()
-            pump.unsubscribe(queue)
+        for joined in self._joined.values():
+            self._leave(*joined)
         self._joined.clear()
+
+    @staticmethod
+    def _leave(pump: RouterSummaryPump, queue: asyncio.Queue, task: asyncio.Task) -> None:
+        task.cancel()
+        pump.unsubscribe(queue)
 
 
 @router.get("/{site_id}/overview/stream", dependencies=[Depends(reject_api_token)])
@@ -127,22 +140,21 @@ async def stream_site_overview(request: Request, site_id: str) -> StreamingRespo
     """
     Server-Sent Events with the live state of every router in a site.
 
-    - ``site``: the routers of the stream and the time here, once, first.
-    - ``state``: ``online``, ``no-answer`` or ``no-data`` with the time of the last answer, when it changes.
+    - ``site``: the routers of the stream and the time here, once, first. No router for a site that is
+      unknown, of another organization, or that the user may read nothing of: the three look alike.
+    - ``state``: ``online``, ``no-answer`` or ``no-data`` with the time of the last answer.
     - ``system``: version, uptime, and load, memory and disk in percent.
     - ``interfaces``: byte counters per interface, the time they were read, and the default route's interface.
     - ``vrrp``: the running groups with their state and virtual addresses.
 
-    Every event but ``site`` is ``{"instance_id", "data"}``.
+    Every event but ``site`` is ``{"instance_id", "data"}``. A value that was not read is null; a VRRP
+    group that is configured and not running has the state null.
     """
     user = getattr(request.state, "user", None)
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id: str = user["id"]
     instances, row_read = await _read_site(request, site_id, user_id)
-    if not instances:
-        # An unknown site, one of another organization, or one this user may read nothing of.
-        raise HTTPException(status_code=404, detail="Site not found")
     described = [_described(one) for one in instances]
     ids = {one["instance_id"] for one in described}
 

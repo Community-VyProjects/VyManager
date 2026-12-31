@@ -73,7 +73,7 @@ Deleting a site that has such instances offers the same for all of them, ticked 
 
 A selected site has two tabs, **Overview** and **Instances**; the browser remembers which one you used last. Overview shows every router of the site live, one row each: CPU load, memory, disk, WAN traffic with a graph of the last two minutes, and the state of its VRRP groups. Clicking a row connects to that router.
 
-Routers with a problem come first, and each row names its worst one. The buttons above the list count the routers per kind of problem and limit the list to that kind. On a site with more than 10 routers, those without a problem are folded away while others have one. High CPU, memory or disk use has to last 20 seconds before it counts, and a VRRP problem 45 seconds, so a short spike or a normal failover raises nothing.
+Routers with a problem come first, and each row names its worst one. The buttons above the list count the routers per kind of problem and limit the list to that kind. On a site with more than 10 routers, those without a problem are folded away while others have one. Once the page is open, high CPU, memory or disk use has to last 20 seconds before it counts, and a VRRP problem 45 seconds, so a short spike or a normal failover raises nothing. What is already wrong when the page opens shows at once. A value that cannot be read shows as a dash, and the row says so; it is never taken for healthy.
 
 WAN traffic is that of the interface the default route leaves by. Pick another one under the numbers; the choice is kept in this browser. The same VRRP group on two routers is recognised by its VRID and virtual addresses, whatever each router calls it.
 

@@ -971,8 +971,8 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                                 if (column.id === "mtu") return <TableCell key={column.id}>{session.mtu || "-"}</TableCell>;
                                 if (column.id === "calling_sid") return <TableCell key={column.id} className="font-mono text-xs">{session.calling_sid || "-"}</TableCell>;
                                 if (column.id === "uptime") return <TableCell key={column.id}>{session.uptime || "-"}</TableCell>;
-                                if (column.id === "rxRate") return <TableCell key={column.id}>{formatBitRate(session.rxRate)} <span className="text-xs text-muted-foreground">/ {formatPps(session.rxPps)}</span></TableCell>;
-                                if (column.id === "txRate") return <TableCell key={column.id}>{formatBitRate(session.txRate)} <span className="text-xs text-muted-foreground">/ {formatPps(session.txPps)}</span></TableCell>;
+                                if (column.id === "rxRate") return <TableCell key={column.id}>{session.rxRate === undefined ? "-" : <>{formatBitRate(session.rxRate)} <span className="text-xs text-muted-foreground">/ {formatPps(session.rxPps)}</span></>}</TableCell>;
+                                if (column.id === "txRate") return <TableCell key={column.id}>{session.txRate === undefined ? "-" : <>{formatBitRate(session.txRate)} <span className="text-xs text-muted-foreground">/ {formatPps(session.txPps)}</span></>}</TableCell>;
                                 if (column.id === "rx_bytes") return <TableCell key={column.id} className="text-right whitespace-nowrap">{t("sessions.rxValue", { value: formatBytes(session.rx_bytes) })}</TableCell>;
                                 if (column.id === "tx_bytes") return <TableCell key={column.id} className="text-right whitespace-nowrap">{t("sessions.txValue", { value: formatBytes(session.tx_bytes) })}</TableCell>;
                                 return (

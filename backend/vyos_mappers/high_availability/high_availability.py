@@ -121,9 +121,23 @@ class HighAvailabilityMapper(VersionedNodeMapper):
         """Op path of ``show vrrp`` (both labs)."""
         return ["vrrp"]
 
-    def get_vrrp_config_path(self) -> List[str]:
-        """Config path of the whole VRRP section (both labs)."""
-        return BASE + ["vrrp"]
+    def get_ha_config_path(self) -> List[str]:
+        """Config path of the whole section: its own ``disable`` stops VRRP too."""
+        return list(BASE)
+
+    def enabled_vrrp_addresses(self, section: Dict[str, Any]) -> Dict[str, List[str]]:
+        """Each VRRP group that should be running -> its virtual addresses, sorted.
+
+        ``section`` is the configuration below ``high-availability``.
+        """
+        if "disable" in section:
+            return {}
+        raw = (section.get("vrrp") or {}).get("group") or {}
+        return {
+            group["name"]: sorted(entry["address"] for entry in group["addresses"])
+            for group in self.parse_config({"high-availability": section})["vrrp"]["groups"]
+            if "disable" not in (raw.get(group["name"]) or {})
+        }
 
     # ========================================================================
     # VRRP global parameters

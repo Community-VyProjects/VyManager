@@ -32,7 +32,8 @@
     "connecting": "Connecting...",
     "inactive": "Inactive",
     "healthy": "Healthy",
-    "unseen": "Online"
+    "unseen": "Online",
+    "reading": "Reading..."
   },
   "problems": {
     "down": "No answer",
@@ -44,14 +45,18 @@
     "masters": "VRRP {group} has two masters",
     "noMaster": "VRRP {group} has no master",
     "fault": "VRRP {group} is in fault",
-    "noBackup": "VRRP {group} has no backup: {missing} does not answer"
+    "noBackup": "VRRP {group} has no backup: {missing} does not answer",
+    "partly": "Some values could not be read",
+    "stopped": "VRRP {group} is not running",
+    "masterUnknown": "VRRP {group}: master unknown, {missing} does not answer"
   },
   "more": "+{count} more",
   "uptime": "up {value}",
   "vrrpStates": {
     "MASTER": "Master",
     "BACKUP": "Backup",
-    "FAULT": "Fault"
+    "FAULT": "Fault",
+    "stopped": "Not running"
   },
   "wanInterface": "WAN interface of {name}",
   "noWan": "Pick WAN",
@@ -61,5 +66,6 @@
   "upload": "Upload {rate}",
   "open": "Open {name}",
   "showHealthy": "{count, plural, one {Show # other router} other {Show # other routers}}",
-  "hideHealthy": "{count, plural, one {Hide # other router} other {Hide # other routers}}"
+  "hideHealthy": "{count, plural, one {Hide # other router} other {Hide # other routers}}",
+  "nothingReadable": "You have no permission to see live data of this site's routers."
 }

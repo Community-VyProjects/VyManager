@@ -36,7 +36,7 @@ _SLOW_EVERY = 3  # every third poll also reads load, memory, disk, route and VRR
 _VRRP_EVERY = 2  # every second slow poll also runs ``show vrrp``, where VRRP is configured
 # A router that is off must be told from a slow one: connecting is quick, an answer may take a while.
 _TIMEOUT = httpx.Timeout(15.0, connect=5.0)
-# An answered router counts as lost after this many polls in a row without an answer.
+# An online router stops being so after this many polls in a row without live data.
 _MISSES_TO_LOSE = 2
 
 ONLINE = "online"
@@ -52,7 +52,7 @@ def _default_route(version: str) -> DefaultRouteMapper:
     return cast(DefaultRouteMapper, CommandMapperRegistry.get_mapper("default_route", version))
 
 
-_VRRP_CONFIG = "VrrpConfig"
+_HA_CONFIG = "HaConfig"
 # What ``ShowConfig`` answers for a path without configuration (both labs).
 _EMPTY_CONFIG = "Configuration under specified path is empty"
 
@@ -72,7 +72,7 @@ def build_summary_query(api_key: str, version: str, *, slow: bool) -> dict:
             op_field("Version", "ShowVersion", k),
             op_field("Storage", "ShowStorage", k),
             *_default_route(version).gql_fields(k),
-            op_field(_VRRP_CONFIG, "ShowConfig", k, {"path": _high_availability(version).get_vrrp_config_path()}),
+            op_field(_HA_CONFIG, "ShowConfig", k, {"path": _high_availability(version).get_ha_config_path()}),
         ]
     return _document(fields)
 
@@ -83,11 +83,11 @@ def build_vrrp_query(api_key: str, version: str) -> dict:
 
 
 async def _ask(service, payload: dict) -> Tuple[Optional[dict], str]:
-    """One request: the answered fields with ``ONLINE``, or None with why there are none."""
+    """One request: its fields, read or not, with ``ONLINE``, or None with why there are none."""
     config = service.config
     url = f"{config.protocol}://{config.hostname}:{config.port}/graphql"
     try:
-        async with httpx.AsyncClient(verify=config.verify, timeout=_TIMEOUT) as client:
+        async with httpx.AsyncClient(verify=service.config.verify, timeout=_TIMEOUT) as client:
             resp = await client.post(url, json=payload, auth=("vyos", str(config.apikey)))
         data = resp.json().get("data") if resp.status_code == 200 else None
     except Exception as exc:
@@ -96,15 +96,24 @@ async def _ask(service, payload: dict) -> Tuple[Optional[dict], str]:
             return None, NO_ANSWER
         logger.warning("Site overview: unreadable answer from %s (%s)", config.hostname, type(exc).__name__)
         return None, NO_DATA
-    if not isinstance(data, dict) or not any(gql_succeeded(data, alias) for alias in data):
+    if not isinstance(data, dict):
         logger.debug("Site overview: no live data from %s (HTTP %d)", config.hostname, resp.status_code)
         return None, NO_DATA
     return data, ONLINE
 
 
 async def fetch_summary(service, *, slow: bool) -> Tuple[Optional[dict], str]:
-    """One poll."""
-    return await _ask(service, build_summary_query(str(service.config.apikey), service.get_version() or "", slow=slow))
+    """One poll.
+
+    A refused key fails every field. Only a slow poll, with its several
+    fields, can tell that from one op that failed.
+    """
+    gql, outcome = await _ask(
+        service, build_summary_query(str(service.config.apikey), service.get_version() or "", slow=slow)
+    )
+    if gql is not None and slow and not any(gql_succeeded(gql, alias) for alias in gql):
+        return None, NO_DATA
+    return gql, outcome
 
 
 async def fetch_vrrp(service) -> Optional[dict]:
@@ -119,14 +128,12 @@ def _percent(part: Any, whole: Any) -> Optional[float]:
     return round(part / whole * 100, 1)
 
 
-def build_system(gql: dict) -> Optional[dict]:
-    """Version, uptime, load, memory and disk as percentages; None when none of them was read."""
+def build_system(gql: dict) -> dict:
+    """Version, uptime, load, memory and disk as percentages; None for each that was not read."""
     uptime, memory, version, storage = (
         result if isinstance(result, dict) else None
         for result in (gql_result(gql, alias) for alias in ("Uptime", "Memory", "Version", "Storage"))
     )
-    if uptime is None and memory is None and version is None and storage is None:
-        return None
     load = parse_gql_load(uptime or {})
     memory = memory or {}
     try:
@@ -143,51 +150,62 @@ def build_system(gql: dict) -> Optional[dict]:
 
 
 def build_interfaces(gql: dict) -> Optional[List[dict]]:
-    """The byte counters of every interface but the loopback; None when the read failed."""
+    """The byte counters of every interface but the loopback; None when the read failed.
+
+    An interface without both counters is left out: not read is not zero.
+    """
     rows = gql_result(gql, "InterfaceCounters")
     if not isinstance(rows, list):
         return None
     return [
-        {"name": row["ifname"], "rx_bytes": row.get("rx_bytes") or 0, "tx_bytes": row.get("tx_bytes") or 0}
+        {"name": row["ifname"], "rx_bytes": row["rx_bytes"], "tx_bytes": row["tx_bytes"]}
         for row in rows
         if row.get("ifname") and row["ifname"] != "lo"
+        and row.get("rx_bytes") is not None and row.get("tx_bytes") is not None
     ]
 
 
 def virtual_addresses(gql: dict, version: str) -> Optional[Dict[str, List[str]]]:
-    """Configured group name -> its virtual addresses, which ``show vrrp`` does not name.
+    """Each VRRP group that should be running -> its virtual addresses, which ``show vrrp`` does not name.
 
     Empty without VRRP, None when the read failed. ``ShowConfig`` answers in
     config text whatever format it is asked for (both labs).
     """
-    text = gql_text(gql, _VRRP_CONFIG)
+    text = gql_text(gql, _HA_CONFIG)
     if text is None:
-        return {} if _EMPTY_CONFIG in gql_errors(gql, _VRRP_CONFIG) else None
-    parsed = _high_availability(version).parse_config({"high-availability": {"vrrp": parse_vyos_config(text)}})
-    return {
-        group["name"]: sorted(entry["address"] for entry in group["addresses"])
-        for group in parsed["vrrp"]["groups"]
-    }
+        return {} if _EMPTY_CONFIG in gql_errors(gql, _HA_CONFIG) else None
+    return _high_availability(version).enabled_vrrp_addresses(parse_vyos_config(text))
 
 
-def build_vrrp(gql: dict, addresses: Dict[str, List[str]]) -> Optional[List[dict]]:
-    """The running groups with their virtual addresses; None when ``show vrrp`` failed."""
-    status = build_vrrp_status(gql)
+def build_vrrp(gql: Optional[dict], addresses: Dict[str, List[str]]) -> Optional[List[dict]]:
+    """The groups with their virtual addresses; None when ``show vrrp`` failed.
+
+    A configured group that is not among the running ones has the state None.
+    """
+    status = build_vrrp_status(gql or {})
     if status is None:
         return None
+    running = {g["name"]: g for g in status["groups"]}
     return [
-        {"name": g["name"], "vrid": g["vrid"], "state": g["state"], "addresses": addresses.get(g["name"], [])}
-        for g in status["groups"]
+        {
+            "name": name,
+            "vrid": running.get(name, {}).get("vrid"),
+            "state": running.get(name, {}).get("state"),
+            "addresses": addresses.get(name, []),
+        }
+        for name in [*running, *(name for name in addresses if name not in running)]
     ]
 
 
 class RouterSummaryPump(DeviceDataBroadcaster):
     """The dashboard pump's lifecycle with a small poll.
 
-    Events: ``state`` (``ONLINE``, ``NO_ANSWER`` or ``NO_DATA``) when it changes,
-    ``interfaces`` on every poll, ``system`` on the slow ones, ``vrrp`` on some of those. A
-    failed part keeps what was last sent. A new subscriber is sent the latest
-    of each first, so it does not wait for the next slow poll.
+    Events: ``state`` (``ONLINE``, ``NO_ANSWER`` or ``NO_DATA``) when it changes
+    and with every slow poll, so a viewer that lost one gets it again;
+    ``interfaces`` on every poll, ``system`` on the slow ones, ``vrrp`` on some
+    of those. A part that was not read is sent as None: the page must not show
+    the last value as the present one. A new subscriber is sent the latest of
+    each first, so it does not wait for the next slow poll.
     """
 
     def _start_over(self) -> None:
@@ -197,7 +215,7 @@ class RouterSummaryPump(DeviceDataBroadcaster):
         self._misses = 0
         self._last_answer: Optional[float] = None
         self._default_interface: Optional[str] = None
-        self._virtual_addresses: Dict[str, List[str]] = {}
+        self._virtual_addresses: Optional[Dict[str, List[str]]] = None  # None: never read
         self._slow_polls = 0
 
     def _registry(self) -> Dict[str, Any]:
@@ -216,8 +234,8 @@ class RouterSummaryPump(DeviceDataBroadcaster):
         self._latest[kind] = {"type": kind, "data": data}
         self._push_to_all(self._latest[kind])
 
-    def _set_state(self, state: str) -> None:
-        if state != self._state:
+    def _set_state(self, state: str, *, repeat: bool) -> None:
+        if state != self._state or repeat:
             self._state = state
             self._send("state", {"state": state, "last_answer": self._last_answer})
 
@@ -232,12 +250,14 @@ class RouterSummaryPump(DeviceDataBroadcaster):
             self._cycle = 0
             self._slow_polls = 0
             self._misses += 1
-            if outcome != NO_ANSWER or self._state != ONLINE or self._misses >= _MISSES_TO_LOSE:
-                self._set_state(outcome)
+            if outcome != NO_ANSWER:
+                self._last_answer = time.time()
+            if self._state != ONLINE or self._misses >= _MISSES_TO_LOSE:
+                self._set_state(outcome, repeat=slow)
             return True
         self._misses = 0
         self._last_answer = time.time()
-        self._set_state(ONLINE)
+        self._set_state(ONLINE, repeat=slow)
         self._cycle += 1
         try:
             version = service.get_version() or ""
@@ -246,44 +266,40 @@ class RouterSummaryPump(DeviceDataBroadcaster):
                 return await self._poll_vrrp(service, virtual_addresses(gql, version))
         except Exception:
             logger.exception("Site overview: unreadable summary of instance %s", self._key)
+            if slow:  # the page waits for every router's groups before it compares them
+                self._send("vrrp", {"groups": None})
         return True
 
     async def _poll_vrrp(self, service, addresses: Optional[Dict[str, List[str]]]) -> bool:
         """Sends the groups when it is their turn or their configuration changed; False when the service retired."""
         due = self._slow_polls % _VRRP_EVERY == 0
         self._slow_polls += 1
-        if addresses is None:  # unread: the last ones hold
-            addresses = self._virtual_addresses
-        elif addresses != self._virtual_addresses:
+        if addresses is not None and addresses != self._virtual_addresses:
             self._virtual_addresses = addresses
             due = True
         if not due:
             return True
-        if not addresses:
-            self._send("vrrp", {"groups": []})
-            return True
-        gql = await fetch_vrrp(service)
-        if service.retired:
-            return False
-        groups = build_vrrp(gql, addresses) if gql is not None else None
-        if groups is not None:
-            self._send("vrrp", {"groups": groups})
+        # An unread configuration leaves the last one; without any it is unknown whether there is VRRP.
+        addresses = self._virtual_addresses
+        groups: Optional[List[dict]] = [] if addresses == {} else None
+        if addresses:
+            gql = await fetch_vrrp(service)
+            if service.retired:
+                return False
+            groups = build_vrrp(gql, addresses)
+        self._send("vrrp", {"groups": groups})
         return True
 
     def _broadcast(self, gql: dict, version: str, slow: bool) -> None:
         if slow:
-            system = build_system(gql)
-            if system is not None:
-                self._send("system", system)
+            self._send("system", build_system(gql))
             routes = _default_route(version)
             if routes.answered(gql):
                 self._default_interface = routes.interface(gql)
-        interfaces = build_interfaces(gql)
-        if interfaces is not None:
-            self._send(
-                "interfaces",
-                {"at": self._last_answer, "default": self._default_interface, "interfaces": interfaces},
-            )
+        self._send(
+            "interfaces",
+            {"at": self._last_answer, "default": self._default_interface, "interfaces": build_interfaces(gql)},
+        )
 
 
 # instance_id -> its running pump; added on first use, removed with the last subscriber.

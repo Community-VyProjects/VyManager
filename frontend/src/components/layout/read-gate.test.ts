@@ -266,6 +266,7 @@ const SHOWN_WHILE: Record<"PageLoadFailed" | "PaneLoadFailed" | "PaneLoading", R
     "src/components/rip/RipContent.tsx": ["error && !config"],
     "src/components/ripng/RipngContent.tsx": ["error && !config"],
     "src/components/rpki/RpkiContent.tsx": ["error && !config"],
+    "src/components/sites/SiteOverview.tsx": ["!overview", "stream === \"failed\""],
     "src/components/traffic-engineering/TrafficEngineeringContent.tsx": ["error && !config"],
   },
   PaneLoading: {
@@ -289,6 +290,7 @@ const SHOWN_WHILE: Record<"PageLoadFailed" | "PaneLoadFailed" | "PaneLoading", R
     "src/components/rip/RipContent.tsx": ["loading && !config"],
     "src/components/ripng/RipngContent.tsx": ["loading && !config"],
     "src/components/rpki/RpkiContent.tsx": ["loading && !config"],
+    "src/components/sites/SiteOverview.tsx": ["!overview", "!(stream === \"failed\")"],
     "src/components/system/settings/ArchiveRestoreModal.tsx": ["activeFilename && diffLoading"],
     "src/components/traffic-engineering/TrafficEngineeringContent.tsx": ["loading && !config"],
   },

@@ -124,11 +124,17 @@ def _everything_released(env):
 # ---------------------------------------------------------------------------
 
 
-def test_a_site_nobody_may_read_is_not_found(env):
+def test_a_site_nobody_may_read_has_no_routers(env):
     env.site = []
-    with pytest.raises(HTTPException) as refused:
-        asyncio.run(so.stream_site_overview(cast(Any, StreamRequest()), "s1"))
-    assert refused.value.status_code == 404
+
+    async def run():
+        stream = await _open(StreamRequest())
+        first = await _next(stream)
+        await stream.aclose()
+        return first
+
+    kind, site = asyncio.run(run())
+    assert (kind, site["instances"], env.pumps) == ("site", [], {})
 
 
 def test_a_request_without_a_user_is_refused(env):
@@ -299,6 +305,44 @@ def test_a_router_that_is_being_edited_joins_at_the_next_recheck(env):
 
     asyncio.run(run())
     _everything_released(env)
+
+
+def test_a_pump_that_crashed_is_replaced_at_the_next_recheck(env):
+    async def run():
+        stream = await _open(StreamRequest())
+        await _next(stream)
+        await stream.__anext__()
+        crashed = env.pumps.pop("i1")
+        env.time = 31.0
+        await stream.__anext__()
+        assert crashed.left == crashed.queues
+        env.pumps["i1"].send("state", {"state": "online"})
+        kind, data = await _next(stream)
+        await stream.aclose()
+        return kind, data["instance_id"]
+
+    assert asyncio.run(run()) == ("state", "i1")
+    _everything_released(env)
+
+
+def test_one_instance_without_a_service_leaves_the_others(env, monkeypatch):
+    build = so.instance_service
+
+    def service(instance, org_id):
+        if instance["id"] == "i1":
+            raise RuntimeError("bad row")
+        return build(instance, org_id)
+
+    monkeypatch.setattr(so, "instance_service", service)
+
+    async def run():
+        stream = await _open(StreamRequest())
+        await _next(stream)
+        await stream.__anext__()
+        await stream.aclose()
+
+    asyncio.run(run())
+    assert set(env.pumps) == {"i2"}
 
 
 # ---------------------------------------------------------------------------

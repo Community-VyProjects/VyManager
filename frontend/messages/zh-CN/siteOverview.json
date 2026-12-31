@@ -32,7 +32,8 @@
     "connecting": "正在连接...",
     "inactive": "未启用",
     "healthy": "正常",
-    "unseen": "在线"
+    "unseen": "在线",
+    "reading": "正在读取..."
   },
   "problems": {
     "down": "无响应",
@@ -44,14 +45,18 @@
     "masters": "VRRP {group} 有两个主路由器",
     "noMaster": "VRRP {group} 没有主路由器",
     "fault": "VRRP {group} 处于故障状态",
-    "noBackup": "VRRP {group} 没有备份：{missing} 无响应"
+    "noBackup": "VRRP {group} 没有备份：{missing} 无响应",
+    "partly": "部分数值无法读取",
+    "stopped": "VRRP {group} 未运行",
+    "masterUnknown": "VRRP {group}：主路由器未知，{missing} 无响应"
   },
   "more": "另有 {count} 项",
   "uptime": "已运行 {value}",
   "vrrpStates": {
     "MASTER": "主",
     "BACKUP": "备份",
-    "FAULT": "故障"
+    "FAULT": "故障",
+    "stopped": "未运行"
   },
   "wanInterface": "{name} 的 WAN 接口",
   "noWan": "选择 WAN",
@@ -61,5 +66,6 @@
   "upload": "上传 {rate}",
   "open": "打开 {name}",
   "showHealthy": "{count, plural, other {显示其他 # 台路由器}}",
-  "hideHealthy": "{count, plural, other {隐藏其他 # 台路由器}}"
+  "hideHealthy": "{count, plural, other {隐藏其他 # 台路由器}}",
+  "nothingReadable": "您没有权限查看此站点路由器的实时数据。"
 }

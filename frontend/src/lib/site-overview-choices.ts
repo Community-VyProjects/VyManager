@@ -5,7 +5,9 @@ const WAN_PREFIX = "site-overview-wan:";
 
 export type SitesView = "overview" | "instances";
 
-/** Null where storage is missing or refused (private windows): the choice then lasts as long as the page. */
+/** The choices made since the page was loaded: all there is where storage is refused (private windows). */
+const chosen = new Map<string, string | null>();
+
 function storage(): Storage | null {
   try {
     return typeof window === "undefined" ? null : window.localStorage;
@@ -15,6 +17,8 @@ function storage(): Storage | null {
 }
 
 function read(key: string): string | null {
+  const own = chosen.get(key);
+  if (own !== undefined) return own;
   try {
     return storage()?.getItem(key) ?? null;
   } catch {
@@ -23,6 +27,7 @@ function read(key: string): string | null {
 }
 
 function write(key: string, value: string | null): void {
+  chosen.set(key, value);
   try {
     if (value === null) storage()?.removeItem(key);
     else storage()?.setItem(key, value);

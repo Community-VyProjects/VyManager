@@ -4,12 +4,14 @@ import {
   FOLD_ABOVE,
   HOLD_SECONDS,
   VRRP_HOLD_SECONDS,
+  latestRate,
   minutesSilent,
   namedProblem,
   overviewAfter,
   overviewView,
   percentLevel,
   problemsOf,
+  readingOf,
   settle,
   shortUptime,
   shownInterface,
@@ -17,6 +19,7 @@ import {
   vrrpProblems,
   type OverviewEvent,
   type SiteOverviewState,
+  type Settled,
   type SiteRouter,
   type VrrpGroup,
 } from "./site-overview";
@@ -62,12 +65,17 @@ describe("the routers of the stream", () => {
     assert.equal(state.clockOffset, 10);
   });
 
-  it("keep what was known when the stream opens again, and follow the new list", () => {
-    const state = run(site(instance("1"), instance("2")), online("1"), system("1"), site(instance("3"), instance("1", { name: "new" })));
-    assert.deepEqual(state.routers.map((r) => [r.id, r.name, r.state, r.system?.cpu ?? null]), [
-      ["3", "r3", "connecting", null],
-      ["1", "new", "online", 5],
+  it("start over when the stream opens again, with their state and the graph kept", () => {
+    const state = run(
+      site(instance("1"), instance("2")), online("1"), system("1", { disk: 95 }), counters("1", 100, 0), counters("1", 105, 100),
+      site(instance("3"), instance("1", { name: "new" })),
+    );
+    assert.deepEqual(state.routers.map((r) => [r.id, r.name, r.state, r.system, r.rates.eth0?.length ?? 0]), [
+      ["3", "r3", "connecting", null, 0],
+      ["1", "new", "online", null, 1],
     ]);
+    assert.deepEqual(kinds(state.routers[1]), []);
+    assert.equal(readingOf(state.routers[1]), "waiting");
   });
 
   it("connect again when an inactive one is activated", () => {
@@ -109,31 +117,35 @@ describe("a limit", () => {
 });
 
 describe("a finding", () => {
-  it("counts at once on the first reading", () => assert.deepEqual(settle(undefined, "bad", 0), { shown: "bad" }));
+  type Found = { level: "warn" | "bad"; percent: number };
+  const warn = (percent = 75): Found => ({ level: "warn", percent });
+  const bad = (percent = 95): Found => ({ level: "bad", percent });
+  /** What is shown after readings five seconds apart. */
+  const after = (before: Settled<Found> | undefined, ...findings: (Found | null)[]) =>
+    findings.reduce<Settled<Found> | undefined>((state, finding, i) => settle(state, finding, i * 5), before)!.shown;
+  const readings = HOLD_SECONDS / 5;
+
+  it("counts at once on the first reading", () => assert.deepEqual(after(undefined, bad()), bad()));
 
   it("appears, and goes, only once it has lasted", () => {
-    let state = settle({ shown: null }, "warn", 100);
-    assert.equal(state.shown, null);
-    state = settle(state, "warn", 100 + HOLD_SECONDS - 1);
-    assert.equal(state.shown, null);
-    state = settle(state, "warn", 100 + HOLD_SECONDS);
-    assert.deepEqual(state, { shown: "warn" });
-    state = settle(state, null, 200);
-    assert.equal(state.shown, "warn");
-    assert.equal(settle(state, null, 200 + HOLD_SECONDS).shown, null);
+    assert.equal(after({ shown: null }, ...Array(readings).fill(warn())), null);
+    assert.deepEqual(after({ shown: null }, ...Array(readings + 1).fill(warn())), warn());
+    assert.deepEqual(after({ shown: warn() }, ...Array(readings).fill(null)), warn());
+    assert.equal(after({ shown: warn() }, ...Array(readings + 1).fill(null)), null);
   });
 
-  it("starts its wait again after a break, and when it is another one", () => {
-    let state = settle({ shown: null }, "warn", 0);
-    state = settle(state, null, 10);
-    assert.deepEqual(state, { shown: null });
-    state = settle(settle(state, "warn", 15), "bad", 30);
-    assert.equal(settle(state, "bad", 36).shown, null);
+  it("starts its wait again after a break", () => {
+    assert.equal(after({ shown: null }, warn(), warn(), warn(), null, warn(), warn(), warn(), warn()), null);
   });
 
-  it("keeps the same object while nothing changes", () => {
-    const before = { shown: null };
-    assert.equal(settle(before, null, 5), before);
+  it("has lasted however its level changed meanwhile", () => {
+    assert.deepEqual(after({ shown: null }, warn(89), bad(), warn(89), bad(), warn(89)), warn(89));
+  });
+
+  it("gets worse at once and milder after the wait, with the reading that made it so", () => {
+    assert.deepEqual(after({ shown: warn() }, bad()), bad());
+    assert.deepEqual(after({ shown: bad() }, bad(97), warn(), null), bad(97));
+    assert.deepEqual(after({ shown: bad() }, ...Array(readings + 1).fill(warn())), warn());
   });
 
   it("of a short spike never reaches the row", () => {
@@ -142,7 +154,7 @@ describe("a finding", () => {
   });
 
   it("is not dropped by a reading that is missing", () => {
-    const state = run(site(instance("1")), online("1"), 0, system("1", { disk: 95 }), 100, system("1", { disk: null }), 200, system("1", { disk: 95 }));
+    const state = run(site(instance("1")), online("1"), 0, system("1", { disk: 95 }), counters("1", 1, 1), vrrp("1"), 100, system("1", { disk: null }));
     assert.deepEqual(kinds(only(state)), ["disk"]);
   });
 });
@@ -161,6 +173,50 @@ describe("the problems of a router", () => {
 
   it("are none while it connects or is inactive", () => {
     assert.deepEqual(run(site(instance("1"), instance("2", { is_active: false }))).routers.map(kinds), [[], []]);
+  });
+});
+
+describe("what cannot be read", () => {
+  const told = [site(instance("1")), online("1"), 0, system("1"), counters("1", 1, 1), vrrp("1")];
+
+  it("is not healthy: waited for, then said", () => {
+    assert.equal(readingOf(only(run(...told.slice(0, 4)))), "waiting");
+    assert.equal(readingOf(only(run(...told))), "all");
+    const unread: OverviewEvent[] = [
+      system("1", { cpu: null }),
+      { type: "interfaces", id: "1", data: { at: 2, default: null, interfaces: null } },
+      { type: "vrrp", id: "1", data: { groups: null } },
+    ];
+    for (const event of unread) assert.equal(readingOf(only(run(...told, event))), "partly", event.type);
+  });
+
+  it("becomes a problem once it has lasted", () => {
+    const missing = system("1", { memory: null });
+    assert.deepEqual(kinds(only(run(...told, 15, missing))), []);
+    assert.deepEqual(problemsOf(only(run(...told, 15, missing, 40, missing))), [{ kind: "noData", level: "warn", partly: true }]);
+  });
+
+  it("asks only for the kinds the user may see", () => {
+    assert.equal(readingOf(only(run(site(instance("1", { shows: ["system"] })), online("1"), system("1")))), "all");
+  });
+
+  it("gives no rate, and none across the gap", () => {
+    const gap: OverviewEvent = { type: "interfaces", id: "1", data: { at: 110, default: "eth0", interfaces: null } };
+    const before = [site(instance("1")), counters("1", 100, 0), counters("1", 105, 100)];
+    assert.equal(latestRate(only(run(...before)), "eth0")?.at, 105);
+    assert.equal(latestRate(only(run(...before, gap)), "eth0"), null);
+    const later = only(run(...before, gap, counters("1", 115, 900)));
+    assert.equal(latestRate(later, "eth0"), null);
+    assert.equal(later.rates.eth0.length, 1);
+    assert.equal(latestRate(later, null), null);
+  });
+});
+
+describe("an outage", () => {
+  it("ends what was found before it, and the waits", () => {
+    const state = run(site(instance("1")), online("1"), 0, system("1"), 10, system("1", { cpu: 95 }), 15, lost("1"), 7200, online("1"));
+    assert.equal(readingOf(only(state)), "waiting");
+    assert.deepEqual(only(state).settled, { vrrp: { shown: null } });
   });
 });
 
@@ -193,18 +249,40 @@ describe("VRRP across the site", () => {
     assert.deepEqual(reasons(site(instance("1")), online("1"), vrrp("1", group("BACKUP"))), { 1: null });
   });
 
-  it("warns the router that is left when its partner is lost, and blames no missing master on it", () => {
-    for (const state of ["MASTER", "BACKUP"]) {
-      const state2 = run(...pair, vrrp("1", group(state)), vrrp("2", group("BACKUP")), lost("2"));
-      assert.deepEqual(vrrpProblems(state2.routers)?.get("1"), { reason: "noBackup", group: "LAN", missing: "r2" });
+  it("warns the router that is left when its partner is lost, by what it is itself", () => {
+    for (const [state, reason] of [["MASTER", "noBackup"], ["BACKUP", "masterUnknown"]]) {
+      const after = run(...pair, vrrp("1", group(state)), vrrp("2", group("BACKUP")), lost("2"));
+      assert.deepEqual(vrrpProblems(after.routers)?.get("1"), { reason, group: "LAN", missing: "r2" });
     }
+  });
+
+  it("does not call a partner lost that replies without live data", () => {
+    const silent: OverviewEvent = { type: "state", id: "2", data: { state: "no-data", last_answer: 1 } };
+    assert.deepEqual(reasons(...pair, vrrp("1", group("MASTER")), vrrp("2", group("BACKUP")), silent), { 1: null });
+  });
+
+  it("finds a configured group that does not run, though its id is unknown", () => {
+    const stopped = group("", { state: null, vrid: null });
+    assert.deepEqual(reasons(...pair, vrrp("1", group("MASTER")), vrrp("2", stopped)), { 1: null, 2: "stopped" });
   });
 
   it("waits until every router that can tell has told", () => {
     assert.equal(reasons(...pair, vrrp("1", group("BACKUP"))), null);
-    assert.deepEqual(reasons(...pair, lost("2"), vrrp("1", group("BACKUP"))), { 1: null, 2: null });
+    assert.deepEqual(reasons(...pair, lost("2"), vrrp("1", group("BACKUP"))), { 1: null });
     const hidden = [site(instance("1"), instance("2", { shows: ["system"] })), online("1"), online("2")];
     assert.deepEqual(reasons(...hidden, vrrp("1", group("BACKUP"))), { 1: null });
+  });
+
+  it("goes on for the others when one router's groups cannot be read", () => {
+    const unread: OverviewEvent = { type: "vrrp", id: "3", data: { groups: null } };
+    const three = [site(instance("1"), instance("2"), instance("3")), online("1"), online("2"), online("3")];
+    assert.deepEqual(reasons(...three, vrrp("1", group("MASTER")), vrrp("2", group("MASTER")), unread), { 1: "masters", 2: "masters" });
+    // The unread one may be the master, unless it is known to be in another group.
+    const backups = [vrrp("1", group("BACKUP")), vrrp("2", group("BACKUP"))];
+    assert.deepEqual(reasons(...three, ...backups, unread), { 1: null, 2: null });
+    assert.deepEqual(reasons(...three, ...backups, vrrp("3", group("MASTER")), unread), { 1: null, 2: null });
+    const elsewhere = vrrp("3", group("MASTER", { addresses: ["10.9.9.1/24"] }));
+    assert.deepEqual(reasons(...three, ...backups, elsewhere, unread), { 1: "noMaster", 2: "noMaster" });
   });
 
   it("shows a failover only if it stays wrong", () => {

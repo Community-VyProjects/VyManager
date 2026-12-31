@@ -2,6 +2,7 @@
 
 import asyncio
 from typing import Any, cast
+from unittest.mock import ANY
 
 import httpx
 import pytest
@@ -41,9 +42,9 @@ GOOD = {
     "Storage": _ok({"filesystem": "/dev/xvda3", "use_percentage": "81"}),
     "DefaultRoute4": _ok([_route("eth0")]),
     "DefaultRoute6": _ok([]),
-    "VrrpConfig": _ok(
-        " group LAN {\n     address 10.0.0.2/24 {\n     }\n     address 10.0.0.1/24 {\n     }\n"
-        "     authentication {\n         password hunter2\n         type ah\n     }\n     vrid 10\n }\n"
+    "HaConfig": _ok(
+        " vrrp {\n group LAN {\n     address 10.0.0.2/24 {\n     }\n     address 10.0.0.1/24 {\n     }\n"
+        "     authentication {\n         password hunter2\n         type ah\n     }\n     vrid 10\n }\n }\n"
     ),
 }
 VRRP = {"Vrrp": _ok(VRRP_TEXT)}
@@ -89,7 +90,7 @@ def test_slow_poll_reads_what_a_row_shows(version):
         'ShowRoute(data: {key: "k\\"1", family: inet, net: "0.0.0.0/0"})',
         'ShowRoute(data: {key: "k\\"1", family: inet6, net: "::/0"})',
         "ShowUptime(", "ShowMemory(", "ShowVersion(", "ShowStorage(",
-        'ShowConfig(data: {key: "k\\"1", path: ["high-availability", "vrrp"]})',
+        'ShowConfig(data: {key: "k\\"1", path: ["high-availability"]})',
     ):
         assert part in query
     assert query.count("(data:") == 8
@@ -121,10 +122,11 @@ def test_an_unread_disk_is_unknown_and_the_rest_is_kept(storage):
     assert (system["disk"], system["memory"]) == (None, 25.0)
 
 
-def test_each_unread_part_is_unknown_and_nothing_read_is_no_system():
+def test_each_unread_part_is_unknown():
     system = cast(dict, rs.build_system({**GOOD, "Uptime": FAILED, "Memory": FAILED}))
     assert system == {"version": "1.4.3", "uptime": None, "cpu": None, "memory": None, "disk": 81.0}
-    assert rs.build_system({"Uptime": FAILED, "Memory": FAILED, "Version": FAILED, "Storage": FAILED}) is None
+    unread = rs.build_system({"Uptime": FAILED, "Memory": FAILED, "Version": FAILED, "Storage": FAILED})
+    assert set(unread.values()) == {None}
 
 
 def test_interfaces_leave_out_the_loopback_and_are_not_added_up():
@@ -133,6 +135,7 @@ def test_interfaces_leave_out_the_loopback_and_are_not_added_up():
         {"name": "eth0.20", "rx_bytes": 40, "tx_bytes": 4},
     ]
     assert rs.build_interfaces({**GOOD, "InterfaceCounters": FAILED}) is None
+    assert rs.build_interfaces({"InterfaceCounters": _ok([{"ifname": "eth0", "rx_bytes": None, "tx_bytes": 1}])}) == []
 
 
 @pytest.mark.parametrize("version", VERSIONS)
@@ -145,13 +148,31 @@ def test_vrrp_groups_carry_their_virtual_addresses_and_no_secret(version):
 
 
 def test_no_vrrp_is_told_from_an_unread_configuration():
-    assert rs.virtual_addresses({"VrrpConfig": NO_VRRP}, "1.4") == {}
-    assert rs.virtual_addresses({"VrrpConfig": FAILED}, "1.4") is None
+    assert rs.virtual_addresses({"HaConfig": NO_VRRP}, "1.4") == {}
+    assert rs.virtual_addresses({"HaConfig": FAILED}, "1.4") is None
     assert rs.virtual_addresses({}, "1.4") is None
 
 
 def test_an_unread_state_is_unknown():
     assert rs.build_vrrp({"Vrrp": FAILED}, ADDRESSES) is None
+    assert rs.build_vrrp(None, ADDRESSES) is None
+
+
+def test_a_configured_group_that_does_not_run_has_no_state():
+    silent = {"Vrrp": _ok("VRRP data is not available (wait time exceeded)")}
+    assert rs.build_vrrp(silent, ADDRESSES) == [
+        {"name": "LAN", "vrid": None, "state": None, "addresses": ["10.0.0.1/24", "10.0.0.2/24"]}
+    ]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("text,expected", [
+    ("disable\nvrrp {\n group LAN {\n address 10.0.0.1/24 {\n }\n vrid 10\n }\n}\n", {}),
+    ("vrrp {\n group LAN {\n disable\n vrid 10\n }\n group B {\n vrid 11\n }\n}\n", {"B": []}),
+    ("virtual-server a {\n port 80\n}\n", {}),
+])
+def test_a_disabled_group_is_not_expected_to_run(version, text, expected):
+    assert rs.virtual_addresses({"HaConfig": _ok(text)}, version) == expected
 
 
 @pytest.mark.parametrize("version", VERSIONS)
@@ -177,7 +198,7 @@ def test_the_default_route_names_its_interface(version, v4, v6, expected):
 # ---------------------------------------------------------------------------
 
 
-def _answering(monkeypatch, answer):
+def _answering(monkeypatch, answer, slow=True):
     class Client:
         def __init__(self, **_kwargs):
             pass
@@ -194,25 +215,33 @@ def _answering(monkeypatch, answer):
             return answer
 
     monkeypatch.setattr(rs.httpx, "AsyncClient", Client)
-    return asyncio.run(rs.fetch_summary(Service(), slow=False))
+    return asyncio.run(rs.fetch_summary(Service(), slow=slow))
 
 
 def test_an_answer_with_one_good_field_is_online(monkeypatch):
-    data = {"InterfaceCounters": _ok([]), "Vrrp": FAILED}
+    data = {"InterfaceCounters": _ok([]), "Storage": FAILED}
     assert _answering(monkeypatch, httpx.Response(200, json={"data": data})) == (data, rs.ONLINE)
+
+
+def test_only_a_slow_poll_tells_a_refused_key_from_one_failed_op(monkeypatch):
+    data = {"InterfaceCounters": FAILED}
+    answer = httpx.Response(200, json={"data": data})
+    assert _answering(monkeypatch, answer, slow=False) == (data, rs.ONLINE)
+    assert _answering(monkeypatch, answer) == (None, rs.NO_DATA)
 
 
 @pytest.mark.parametrize(
     "answer",
     [
         httpx.Response(404, json={"detail": "Not Found"}),  # GraphQL is off
-        httpx.Response(200, json={"data": {"InterfaceCounters": FAILED}}),  # the key is refused
+        httpx.Response(502, text="Bad Gateway"),
         httpx.Response(200, json={"errors": [{"message": "x"}]}),
         httpx.Response(200, text="<html>"),
     ],
 )
-def test_a_reply_without_live_data_is_not_an_unreachable_router(monkeypatch, answer):
-    assert _answering(monkeypatch, answer) == (None, rs.NO_DATA)
+@pytest.mark.parametrize("slow", [True, False])
+def test_a_reply_without_live_data_is_not_an_unreachable_router(monkeypatch, answer, slow):
+    assert _answering(monkeypatch, answer, slow=slow) == (None, rs.NO_DATA)
 
 
 @pytest.mark.parametrize("error", [httpx.ConnectError("no"), httpx.ConnectTimeout("no"), httpx.ReadTimeout("no")])
@@ -266,7 +295,7 @@ def _states(sent):
 def test_the_first_poll_sends_everything_and_every_third_is_slow(pump):
     sent = _poll(pump, *[(GOOD, rs.ONLINE)] * 4)
     assert [e["type"] for e in sent] == [
-        "state", "system", "interfaces", "vrrp", "interfaces", "interfaces", "system", "interfaces"
+        "state", "system", "interfaces", "vrrp", "interfaces", "interfaces", "state", "system", "interfaces"
     ]
     assert pump.asked == [True, False, False, True]
     counters = [e["data"] for e in sent if e["type"] == "interfaces"]
@@ -290,14 +319,32 @@ def test_a_router_that_never_answered_is_lost_at_once(pump):
 def test_one_missed_poll_does_not_lose_a_router_and_two_do(pump):
     _poll(pump, (GOOD, rs.ONLINE))
     assert _states(_poll(pump, (None, rs.NO_ANSWER))) == []
-    assert _states(_poll(pump, (GOOD, rs.ONLINE), (None, rs.NO_ANSWER))) == []
+    assert _states(_poll(pump, (GOOD, rs.ONLINE), (None, rs.NO_ANSWER))) == ["online"]
     sent = _poll(pump, (None, rs.NO_ANSWER))
     assert _states(sent) == ["no-answer"]
     assert isinstance(sent[0]["data"]["last_answer"], float)
 
 
-def test_a_reply_without_data_shows_at_once(pump):
-    assert _states(_poll(pump, (GOOD, rs.ONLINE), (None, rs.NO_DATA))) == ["online", "no-data"]
+def test_one_reply_without_data_is_not_shown_and_two_are(pump):
+    _poll(pump, (GOOD, rs.ONLINE))
+    assert _states(_poll(pump, (None, rs.NO_DATA), (GOOD, rs.ONLINE))) == ["online"]
+    assert _states(_poll(pump, (None, rs.NO_DATA), (None, rs.NO_DATA))) == ["no-data"]
+
+
+def test_a_router_lost_after_replies_without_data_answered_then(pump):
+    _poll(pump, (GOOD, rs.ONLINE))
+    pump._last_answer = 1.0
+    _poll(pump, (None, rs.NO_DATA), (None, rs.NO_DATA))
+    sent = _poll(pump, (None, rs.NO_ANSWER))
+    assert _states(sent) == ["no-answer"] and sent[0]["data"]["last_answer"] > 1.0
+
+
+def test_a_failed_counter_read_is_unknown_and_the_router_stays_online(pump):
+    failed = {"InterfaceCounters": FAILED}
+    sent = _poll(pump, (GOOD, rs.ONLINE), (failed, rs.ONLINE), (failed, rs.ONLINE))
+    assert _states(sent) == ["online"]
+    assert [e["data"]["interfaces"] is None for e in sent if e["type"] == "interfaces"] == [False, True, True]
+    assert pump.asked == [True, False, False]
 
 
 def test_a_router_that_comes_back_is_read_whole(pump):
@@ -329,23 +376,27 @@ def test_show_vrrp_runs_on_every_second_slow_poll(pump):
 
 
 def test_a_router_without_vrrp_is_never_asked_for_its_state(pump):
-    assert _slow_polls(pump, *[{**GOOD, "VrrpConfig": NO_VRRP}] * 3) == [[], []]
+    assert _slow_polls(pump, *[{**GOOD, "HaConfig": NO_VRRP}] * 3) == [[], []]
     assert pump.vrrp_asked == []
 
 
 def test_a_changed_vrrp_configuration_is_read_at_once(pump):
-    none = {**GOOD, "VrrpConfig": NO_VRRP}
+    none = {**GOOD, "HaConfig": NO_VRRP}
     groups = _slow_polls(pump, none, GOOD, none, none)
     assert [len(g) for g in groups] == [0, 1, 0]
     assert pump.vrrp_asked == [4]
 
 
-def test_an_unread_configuration_keeps_the_addresses_and_an_unread_state_the_groups(pump):
-    unread = {**GOOD, "VrrpConfig": FAILED}
-    assert [g[0]["addresses"] for g in _slow_polls(pump, GOOD, GOOD, unread)] == [ADDRESSES["LAN"]] * 2
+def test_an_unread_configuration_keeps_the_addresses_and_an_unread_state_is_sent_as_unknown(pump):
+    unread = {**GOOD, "HaConfig": FAILED}
+    assert [g[0]["addresses"] for g in _slow_polls(pump, GOOD, GOOD, unread, unread)] == [ADDRESSES["LAN"]] * 2
     for answer in (None, {"Vrrp": FAILED}):
         pump.vrrp[0] = answer
-        assert _slow_polls(pump, GOOD, GOOD) == []
+        assert _slow_polls(pump, GOOD, GOOD) == [None]
+
+
+def test_a_configuration_that_was_never_read_is_not_no_vrrp(pump):
+    assert _slow_polls(pump, {**GOOD, "HaConfig": FAILED}, GOOD) == [None, [ANY]]
 
 
 def test_a_service_retired_during_show_vrrp_sends_no_groups(pump, monkeypatch):

@@ -169,7 +169,7 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
     assert.equal(sent.length, 4);
   });
 
-  it("all go through the one client, beside two event streams", () => {
+  it("all go through the one client, beside at most two event streams a page", () => {
     const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(
       (file) => /\.tsx?$/.test(file) && !file.endsWith(".test.ts") && !file.startsWith(join("app", "api")),
     );
@@ -182,7 +182,9 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
       "lib/auth.ts", "lib/backend-proxy.ts",
     ]);
     assert.deepEqual(having(/new ApiClient\(|extends ApiClient/), ["lib/api/client.ts"]);
-    // Each keeps a connection for as long as it is open: a third leaves none beside three reads.
-    assert.deepEqual(having(/new EventSource\(/), ["hooks/useBannerEvents.ts", "hooks/useDashboardSSE.ts"]);
+    // Each keeps a connection for as long as it is open: a third leaves none beside three reads. The banner's is
+    // open on every page, and the other two never together: one belongs to the dashboard, one to the site manager.
+    assert.deepEqual(having(/new EventSource\(/), ["hooks/useBannerEvents.ts", "hooks/useDashboardSSE.ts", "hooks/useSiteOverview.ts"]);
+    assert.deepEqual(having(/<SiteOverview\b/), ["app/sites/page.tsx"]);
   });
 });

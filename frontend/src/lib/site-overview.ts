@@ -29,6 +29,8 @@ export interface RatePoint {
   tx: number;
 }
 
+type DataKind = "system" | "interfaces" | "vrrp";
+
 interface Counter {
   name: string;
   rx_bytes: number;
@@ -45,13 +47,18 @@ export interface SiteRouter {
   state: RouterState;
   /** The server's clock, in seconds. */
   lastAnswer: number | null;
+  /** Null until it is told, as are `vrrp` and `counters`; those two also while they cannot be read. */
   system: RouterSystem | null;
   vrrp: VrrpGroup[] | null;
+  /** The groups it last told of: where it belongs while it does not answer. */
+  knownVrrp: VrrpGroup[] | null;
+  /** Of each kind of data that arrived, whether all of it was read. */
+  read: Partial<Record<DataKind, boolean>>;
   /** Leaves by the default route. */
   defaultInterface: string | null;
   counters: { at: number; interfaces: Counter[] } | null;
   rates: Record<string, RatePoint[]>;
-  settled: Partial<Record<SettledKind, Settled>>;
+  settled: SettledFindings;
 }
 
 export interface SiteOverviewState {
@@ -71,8 +78,8 @@ export type OverviewEvent =
     }
   | { type: "state"; id: string; data: { state: "online" | "no-answer" | "no-data"; last_answer: number | null } }
   | { type: "system"; id: string; data: RouterSystem }
-  | { type: "interfaces"; id: string; data: { at: number; default: string | null; interfaces: Counter[] } }
-  | { type: "vrrp"; id: string; data: { groups: VrrpGroup[] } };
+  | { type: "interfaces"; id: string; data: { at: number; default: string | null; interfaces: Counter[] | null } }
+  | { type: "vrrp"; id: string; data: { groups: VrrpGroup[] | null } };
 
 /** The graph shows this much. */
 export const WINDOW_SECONDS = 120;
@@ -89,10 +96,14 @@ export type VrrpProblem =
   | { reason: "masters"; group: string }
   | { reason: "noMaster"; group: string }
   | { reason: "fault"; group: string }
-  | { reason: "noBackup"; group: string; missing: string };
+  | { reason: "stopped"; group: string }
+  /** The one router left is the master, or a backup that cannot tell who is. */
+  | { reason: "noBackup" | "masterUnknown"; group: string; missing: string };
 
 export type Problem =
   | { kind: "down" | "noData"; level: Level }
+  /** Online, but some of what the row shows cannot be read. */
+  | { kind: "noData"; level: Level; partly: true }
   | { kind: "disk" | "memory" | "cpu"; level: Level; percent: number }
   | { kind: "vrrp"; level: Level; vrrp: VrrpProblem };
 
@@ -109,8 +120,9 @@ export function percentLevel(kind: "cpu" | "memory" | "disk", percent: number | 
 }
 
 /**
- * A finding that comes and goes is shown, or dropped, only once it has lasted this long, so a
- * short spike does not move rows about. The first reading of a router counts at once.
+ * A problem is shown once something has been wrong for this long, and becomes milder or goes once it
+ * has been milder for this long, so a short spike does not move rows about. A worse one shows at once.
+ * So does the first reading of a router.
  */
 export const HOLD_SECONDS = 20;
 /**
@@ -119,82 +131,105 @@ export const HOLD_SECONDS = 20;
  */
 export const VRRP_HOLD_SECONDS = 45;
 
-type SettledKind = "cpu" | "memory" | "disk" | "vrrp";
-type Finding = Level | VrrpProblem | null;
-
-export interface Settled {
-  shown: Finding;
-  next?: { finding: Finding; since: number };
+type Percent = Extract<Problem, { percent: number }>;
+interface SettledFindings {
+  cpu?: Settled<Percent>;
+  memory?: Settled<Percent>;
+  disk?: Settled<Percent>;
+  vrrp?: Settled<Problem>;
+  unread?: Settled<Problem>;
 }
 
-const same = (a: Finding, b: Finding) => JSON.stringify(a) === JSON.stringify(b);
+export interface Settled<P extends { level: Level }> {
+  shown: P | null;
+  /** Since when the findings differ from what is shown: something wrong, or something milder. */
+  since?: number;
+}
 
-export function settle(before: Settled | undefined, finding: Finding, now: number, hold = HOLD_SECONDS): Settled {
+const severity = (finding: { level: Level } | null) => (finding === null ? 0 : finding.level === "warn" ? 1 : 2);
+
+export function settle<P extends { level: Level }>(
+  before: Settled<P> | undefined, finding: P | null, now: number, hold = HOLD_SECONDS,
+): Settled<P> {
   if (!before) return { shown: finding };
-  if (same(before.shown, finding)) return before.next ? { shown: before.shown } : before;
-  const since = before.next && same(before.next.finding, finding) ? before.next.since : now;
-  return now - since >= hold ? { shown: finding } : { shown: before.shown, next: { finding, since } };
+  const holds = before.shown === null ? finding === null : severity(finding) >= severity(before.shown);
+  if (holds) return { shown: finding };
+  const since = before.since ?? now;
+  return now - since >= hold ? { shown: finding } : { shown: before.shown, since };
 }
 
-const VRRP_ORDER: VrrpProblem["reason"][] = ["masters", "noMaster", "fault", "noBackup"];
+const VRRP_ORDER: VrrpProblem["reason"][] = ["masters", "noMaster", "fault", "stopped", "noBackup", "masterUnknown"];
 
 /**
- * What is wrong with VRRP on each router, or null while a router that could tell has not yet.
+ * What is wrong with VRRP on each router whose groups are read, or null while a router has yet to tell.
  *
- * The same group on two routers has the same id and virtual addresses; its name is each router's
- * own. A group without known addresses is not compared with any other. A lone backup is no finding:
- * its master may be a router that is not in this site.
+ * The same group on two routers has the same virtual addresses; its name is each router's own. A
+ * group without known addresses is not compared with any other. That nobody is master is said only
+ * when every router that could be it was read: a lone backup, or one beside a router whose groups
+ * cannot be read, is no finding.
  */
 export function vrrpProblems(routers: SiteRouter[]): Map<string, VrrpProblem | null> | null {
   const asked = routers.filter((r) => r.state !== "inactive" && r.shows.includes("vrrp"));
-  if (asked.some((r) => (r.state === "online" || r.state === "connecting") && r.vrrp === null)) return null;
+  if (asked.some((r) => r.state === "connecting" || (r.state === "online" && r.read.vrrp === undefined))) return null;
 
+  const isRead = (router: SiteRouter) => router.state === "online" && router.vrrp !== null;
+  // It replies, but never said which groups it is in: any of them.
+  const anywhere = asked.some((r) => !isRead(r) && r.state !== "no-answer" && r.knownVrrp === null);
   const groups = new Map<string, { router: SiteRouter; group: VrrpGroup }[]>();
   for (const router of asked) {
-    for (const group of router.vrrp ?? []) {
-      const key = group.addresses.length > 0 ? `${group.vrid} ${group.addresses.join(" ")}` : `${router.id} ${group.name}`;
+    for (const group of (isRead(router) ? router.vrrp : router.knownVrrp) ?? []) {
+      const key = group.addresses.length > 0 ? group.addresses.join(" ") : `${router.id} ${group.name}`;
       groups.set(key, [...(groups.get(key) ?? []), { router, group }]);
     }
   }
 
-  const found = new Map<string, VrrpProblem | null>(asked.map((r) => [r.id, null]));
+  const found = new Map<string, VrrpProblem | null>(asked.filter(isRead).map((r) => [r.id, null]));
   const report = (id: string, problem: VrrpProblem) => {
     const known = found.get(id);
     if (!known || VRRP_ORDER.indexOf(problem.reason) < VRRP_ORDER.indexOf(known.reason)) found.set(id, problem);
   };
-  for (const members of groups.values()) {
-    const live = members.filter((m) => m.router.state === "online");
-    const lost = members.filter((m) => m.router.state !== "online");
-    const masters = live.filter((m) => m.group.state === "MASTER");
-    for (const { router, group } of live) {
-      if (group.state === "FAULT") report(router.id, { reason: "fault", group: group.name });
-      if (masters.length > 1 && group.state === "MASTER") report(router.id, { reason: "masters", group: group.name });
-      if (masters.length === 0 && live.length > 1 && lost.length === 0) report(router.id, { reason: "noMaster", group: group.name });
-      if (live.length === 1 && lost.length > 0) {
-        report(router.id, { reason: "noBackup", group: group.name, missing: lost.map((m) => m.router.name).join(", ") });
+  // Two groups may hold the same addresses under another id: they do not share a master.
+  const sameId = (a: VrrpGroup, b: VrrpGroup) => a.vrid === null || b.vrid === null || a.vrid === b.vrid;
+  for (const all of groups.values()) {
+    for (const { router, group } of all.filter((m) => isRead(m.router))) {
+      const members = all.filter((m) => sameId(m.group, group));
+      const live = members.filter((m) => isRead(m.router));
+      const lost = members.filter((m) => m.router.state === "no-answer");
+      const unsure = anywhere || live.length + lost.length < members.length;
+      const masters = live.filter((m) => m.group.state === "MASTER").length;
+      const name = { group: group.name };
+      if (group.state === null) report(router.id, { reason: "stopped", ...name });
+      else if (group.state === "FAULT") report(router.id, { reason: "fault", ...name });
+      else if (group.state === "MASTER" && masters > 1) report(router.id, { reason: "masters", ...name });
+      else if (masters === 0 && live.length > 1 && lost.length === 0 && !unsure) report(router.id, { reason: "noMaster", ...name });
+      if (live.length === 1 && lost.length > 0 && !unsure) {
+        const missing = lost.map((m) => m.router.name).join(", ");
+        report(router.id, { reason: group.state === "MASTER" ? "noBackup" : "masterUnknown", ...name, missing });
       }
     }
   }
   return found;
 }
 
-const LEVEL_ORDER: Level[] = ["bad", "warn"];
+const vrrpFinding = (vrrp: VrrpProblem | null): Problem | null =>
+  vrrp && { kind: "vrrp", level: vrrp.reason === "noBackup" || vrrp.reason === "masterUnknown" ? "warn" : "bad", vrrp };
+
+/** `waiting` until each kind of data the user may see has arrived; `partly` when some of it could not be read. */
+export function readingOf(router: SiteRouter): "waiting" | "partly" | "all" {
+  const read = router.shows.map((kind) => router.read[kind as DataKind]);
+  return read.includes(false) ? "partly" : read.includes(undefined) ? "waiting" : "all";
+}
 
 /** The router's settled problems, worst first. */
 export function problemsOf(router: SiteRouter): Problem[] {
   if (router.state === "inactive") return [];
   if (router.state === "no-answer") return [{ kind: "down", level: "bad" }];
   if (router.state === "no-data") return [{ kind: "noData", level: "warn" }];
-  const problems: Problem[] = [];
-  const vrrp = router.settled.vrrp?.shown;
-  if (vrrp && typeof vrrp === "object") problems.push({ kind: "vrrp", level: vrrp.reason === "noBackup" ? "warn" : "bad", vrrp });
-  for (const kind of ["disk", "memory", "cpu"] as const) {
-    const level = router.settled[kind]?.shown;
-    const percent = router.system?.[kind] ?? null;
-    if ((level === "warn" || level === "bad") && percent !== null) problems.push({ kind, level, percent });
-  }
-  // Stable: within a level the order above holds.
-  return problems.sort((a, b) => LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level));
+  const { vrrp, disk, memory, cpu, unread } = router.settled;
+  return [vrrp, disk, memory, cpu, unread]
+    .flatMap((settled): Problem[] => (settled?.shown ? [settled.shown] : []))
+    // Stable: within a level the order above holds.
+    .sort((a, b) => severity(b) - severity(a));
 }
 
 // ---------------------------------------------------------------------------
@@ -226,16 +261,18 @@ function settleVrrp(routers: SiteRouter[], now: number): SiteRouter[] {
   if (found === null) return routers;
   return routers.map((router) => {
     const finding = found.get(router.id);
-    if (finding === undefined || router.state !== "online") return router;
-    const vrrp = settle(router.settled.vrrp, finding, now, VRRP_HOLD_SECONDS);
-    return vrrp === router.settled.vrrp ? router : { ...router, settled: { ...router.settled, vrrp } };
+    if (finding === undefined) return router;
+    return { ...router, settled: { ...router.settled, vrrp: settle(router.settled.vrrp, vrrpFinding(finding), now, VRRP_HOLD_SECONDS) } };
   });
 }
+
+/** Nothing told yet. What was measured before stays in the graph. */
+const UNTOLD = { system: null, vrrp: null, counters: null, read: {}, settled: {} };
 
 /** `now` is this browser's clock, in seconds. */
 export function overviewAfter(state: SiteOverviewState | null, event: OverviewEvent, now: number): SiteOverviewState | null {
   if (event.type === "site") {
-    // The stream opened again: what was known of a router stays until it is heard of anew.
+    // The stream opened again and tells everything anew.
     const known = new Map(state?.routers.map((r) => [r.id, r]));
     return {
       clockOffset: event.data.now - event.receivedAt,
@@ -243,8 +280,9 @@ export function overviewAfter(state: SiteOverviewState | null, event: OverviewEv
         const before = known.get(one.instance_id);
         const state: RouterState = !one.is_active ? "inactive" : !before || before.state === "inactive" ? "connecting" : before.state;
         return {
-          lastAnswer: null, system: null, vrrp: null, defaultInterface: null, counters: null, rates: {}, settled: {},
+          lastAnswer: null, knownVrrp: null, defaultInterface: null, rates: {},
           ...before,
+          ...UNTOLD,
           id: one.instance_id, name: one.name, host: one.host, port: one.port, shows: one.shows, state,
         };
       }),
@@ -253,28 +291,48 @@ export function overviewAfter(state: SiteOverviewState | null, event: OverviewEv
   if (!state) return state;
   const change = (router: SiteRouter): SiteRouter => {
     switch (event.type) {
-      case "state":
-        return { ...router, state: event.data.state, lastAnswer: event.data.last_answer };
+      case "state": {
+        const next = { ...router, state: event.data.state, lastAnswer: event.data.last_answer };
+        if (router.state !== "online" || next.state === "online") return next;
+        // What it was before the outage says nothing about after it. Its first VRRP state then waits like
+        // any other: its partner's may still be the one from before.
+        return { ...next, ...UNTOLD, settled: { vrrp: { shown: null } } };
+      }
       case "system": {
         const settled = { ...router.settled };
         for (const kind of ["cpu", "memory", "disk"] as const) {
-          // Not read this time: nothing new is known.
-          if (event.data[kind] !== null) settled[kind] = settle(settled[kind], percentLevel(kind, event.data[kind]), now);
+          const percent = event.data[kind];
+          if (percent === null) continue; // not read: nothing new is known
+          const level = percentLevel(kind, percent);
+          settled[kind] = settle(settled[kind], level && { kind, level, percent }, now);
         }
-        return { ...router, system: event.data, settled };
+        const all = event.data.cpu !== null && event.data.memory !== null && event.data.disk !== null;
+        return { ...router, system: event.data, read: { ...router.read, system: all }, settled };
       }
-      case "interfaces":
+      case "interfaces": {
+        const { at, interfaces } = event.data;
+        const read = { ...router.read, interfaces: interfaces !== null };
+        if (interfaces === null) return { ...router, read, counters: null };
         return {
-          ...router,
+          ...router, read,
           defaultInterface: event.data.default,
-          counters: { at: event.data.at, interfaces: event.data.interfaces },
-          rates: withRates(router, event.data.at, event.data.interfaces),
+          counters: { at, interfaces },
+          rates: withRates(router, at, interfaces),
         };
-      case "vrrp":
-        return { ...router, vrrp: event.data.groups };
+      }
+      case "vrrp": {
+        const { groups } = event.data;
+        return { ...router, vrrp: groups, knownVrrp: groups ?? router.knownVrrp, read: { ...router.read, vrrp: groups !== null } };
+      }
     }
   };
-  const routers = state.routers.map((router) => (router.id === event.id ? change(router) : router));
+  const settleUnread = (router: SiteRouter): SiteRouter => {
+    const reading = readingOf(router);
+    if (router.state !== "online" || reading === "waiting") return router;
+    const finding: Problem | null = reading === "partly" ? { kind: "noData", level: "warn", partly: true } : null;
+    return { ...router, settled: { ...router.settled, unread: settle(router.settled.unread, finding, now) } };
+  };
+  const routers = state.routers.map((router) => (router.id === event.id ? settleUnread(change(router)) : router));
   // Counters say nothing about VRRP, but they come often enough to end a hold.
   return { ...state, routers: settleVrrp(routers, now) };
 }
@@ -356,6 +414,12 @@ export function shownInterface(router: SiteRouter, picked: string | null): strin
   const names = router.counters?.interfaces.map((i) => i.name) ?? [];
   if (picked !== null && names.includes(picked)) return picked;
   return router.defaultInterface !== null && names.includes(router.defaultInterface) ? router.defaultInterface : null;
+}
+
+/** The rate of the latest counters; null when they gave none. */
+export function latestRate(router: SiteRouter, name: string | null): RatePoint | null {
+  const point = name === null ? undefined : router.rates[name]?.at(-1);
+  return point && point.at === router.counters?.at ? point : null;
 }
 
 /** The two largest units of an uptime such as "1w 1d 56m 10s". */

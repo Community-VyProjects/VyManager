@@ -15,9 +15,11 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useSiteOverview } from "@/hooks/useSiteOverview";
 import { formatBitRate } from "@/lib/bit-rate";
 import {
+  latestRate,
   minutesSilent,
   namedProblem,
   overviewView,
+  readingOf,
   shortUptime,
   shownInterface,
   sparkline,
@@ -84,6 +86,10 @@ export function SiteOverview({ siteId, connectingId, connectError, busy, onOpen 
     return stream === "failed" ? <PaneLoadFailed message={t("openFailed")} onRetry={retry} /> : <PaneLoading />;
   }
 
+  if (overview.routers.length === 0) {
+    return <p className="py-12 text-center text-sm text-muted-foreground">{t("nothingReadable")}</p>;
+  }
+
   const view = overviewView(overview.routers, wanted);
   const row = (one: OverviewRow) => (
     <RouterRow
@@ -135,9 +141,9 @@ export function SiteOverview({ siteId, connectingId, connectError, busy, onOpen 
           <span className="@3xl:col-start-6 @6xl:col-start-7">{t("columns.vrrp")}</span>
         </div>
         <ul className="divide-y divide-border">
-          {view.rows.map(row)}
-          {view.folded.length > 0 && (
-            <li>
+          {/* One list, so a router that crosses the fold keeps its row, with the focus and an open menu. */}
+          {[...view.rows.map(row), view.folded.length > 0 && (
+            <li key="fold">
               <button
                 type="button"
                 onClick={() => setUnfolded(!unfolded)}
@@ -148,8 +154,7 @@ export function SiteOverview({ siteId, connectingId, connectError, busy, onOpen 
                 {t(unfolded ? "hideHealthy" : "showHealthy", { count: view.folded.length })}
               </button>
             </li>
-          )}
-          {unfolded && view.folded.map(row)}
+          ), ...(unfolded ? view.folded.map(row) : [])]}
         </ul>
       </div>
     </div>
@@ -231,7 +236,9 @@ function RouterRow({ row, filter, serverNow, connecting, connectError, busy, onO
       </div>
 
       <div className={cn(STATUS_CELL, "pl-5 text-xs @6xl:pl-0 @6xl:text-sm")}>
-        <StatusText router={router} problems={problems} filter={filter} serverNow={serverNow} />
+        {connecting
+          ? <p role="status" className="text-muted-foreground">{t("status.connecting")}</p>
+          : <StatusText router={router} problems={problems} filter={filter} serverNow={serverNow} />}
         {connectError && <FormErrorLine message={connectError} />}
       </div>
 
@@ -242,16 +249,17 @@ function RouterRow({ row, filter, serverNow, connecting, connectError, busy, onO
       <div className={cn(WAN_CELL, "text-xs")}>{live && router.counters ? <WanTraffic router={router} /> : <span className="hidden @3xl:inline">{NONE}</span>}</div>
 
       <div className={cn(VRRP_CELL, "space-y-0.5 text-xs")}>
+        {live && router.vrrp && router.vrrp.length > 0 && <p className="text-muted-foreground @3xl:sr-only">{t("columns.vrrp")}</p>}
         {live && router.vrrp && router.vrrp.length > 0
           ? router.vrrp.map((group) => {
-              const problem = router.settled.vrrp?.shown;
-              const bad = levelOf("vrrp") && typeof problem === "object" && problem?.group === group.name;
-              const state = group.state ?? "";
+              const problem = problems.find((p) => p.kind === "vrrp");
+              const level = problem?.vrrp.group === group.name ? problem.level : null;
+              const { state } = group;
               return (
                 <p key={group.name} className="flex gap-2">
                   <span className="min-w-0 truncate text-muted-foreground" title={group.name}>{group.name}</span>
-                  <span className={cn("shrink-0", bad ? LEVEL_TEXT[levelOf("vrrp")!] : state === "MASTER" ? "font-medium" : "text-muted-foreground")}>
-                    {state === "MASTER" || state === "BACKUP" || state === "FAULT" ? t(`vrrpStates.${state}`) : state || "—"}
+                  <span className={cn("shrink-0", level ? LEVEL_TEXT[level] : state === "MASTER" ? "font-medium" : "text-muted-foreground")}>
+                    {state === "MASTER" || state === "BACKUP" || state === "FAULT" ? t(`vrrpStates.${state}`) : state ?? t("vrrpStates.stopped")}
                   </span>
                 </p>
               );
@@ -279,6 +287,9 @@ function StatusText({ router, problems, filter, serverNow }: {
   if (!problem) {
     if (router.state === "connecting") return <p className="text-muted-foreground">{t("status.connecting")}</p>;
     if (router.state === "inactive") return <p className="text-muted-foreground">{t("status.inactive")}</p>;
+    const reading = readingOf(router);
+    if (reading === "waiting") return <p className="text-muted-foreground">{t("status.reading")}</p>;
+    if (reading === "partly") return <p className="text-muted-foreground">{t("problems.partly")}</p>;
     // Healthy is said only of a router whose readings the user may see.
     return <p className="text-muted-foreground">{router.shows.includes("system") ? t("status.healthy") : t("status.unseen")}</p>;
   }
@@ -289,10 +300,10 @@ function StatusText({ router, problems, filter, serverNow }: {
         return minutes === null ? t("problems.down") : t("problems.downFor", { minutes });
       }
       case "noData":
-        return t("problems.noData");
+        return "partly" in problem ? t("problems.partly") : t("problems.noData");
       case "vrrp":
-        return problem.vrrp.reason === "noBackup"
-          ? t("problems.noBackup", { group: problem.vrrp.group, missing: problem.vrrp.missing })
+        return "missing" in problem.vrrp
+          ? t(`problems.${problem.vrrp.reason}`, { group: problem.vrrp.group, missing: problem.vrrp.missing })
           : t(`problems.${problem.vrrp.reason}`, { group: problem.vrrp.group });
       default:
         return t(`problems.${problem.kind}`, { percent: Math.round(problem.percent) });
@@ -335,7 +346,7 @@ function WanTraffic({ router }: { router: SiteRouter }) {
   const [picked, setPicked] = useState(() => pickedWan(router.id));
   const shown = shownInterface(router, picked);
   const points = shown === null ? [] : router.rates[shown] ?? [];
-  const latest = points[points.length - 1];
+  const latest = latestRate(router, shown);
   const lines = sparkline(points, GRAPH.width, GRAPH.height);
 
   const pick = (value: string) => {
