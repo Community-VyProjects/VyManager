@@ -145,7 +145,7 @@ def build_router(kind: str) -> APIRouter:
                     params = list(inspect.signature(method).parameters)
                     args = [body.name]
                     if "rule" in params:
-                        if not int(body.rule_number or 0):
+                        if not (body.rule_number or "").strip("0"):
                             raise HTTPException(status_code=400, detail=f"Operation {operation.op} requires rule_number")
                         args.append(body.rule_number)
                     if len(params) > len(args):

@@ -45,7 +45,7 @@ class NAT64BatchRequest(BaseModel):
 
     model_config = ConfigDict(json_schema_extra={
         "example": {
-            "rule_number": 100,
+            "rule_number": "100",
             "operations": [
                 {"op": "set_source_rule"},
                 {"op": "set_source_rule_description", "value": "Translate IPv6 to IPv4"},

@@ -96,5 +96,5 @@ def parse_config(mapper: "FirewallFamilyMapper", full_config: Dict[str, Any]) ->
 
 
 def rule_trees(full_config: Dict[str, Any], chain_path: List[str]) -> Dict[str, Any]:
-    """Raw rule subtrees of one chain keyed by number."""
+    """Raw rule subtrees of one chain keyed by stored number."""
     return numbered_trees(_node_at(full_config, chain_path).get("rule"))

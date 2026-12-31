@@ -42,7 +42,7 @@ class BridgeBatchRequest(BaseModel):
         json_schema_extra={
             "example": {
                 "chain": "forward",
-                "rule_number": 10,
+                "rule_number": "10",
                 "operations": [
                     {"op": "set_rule"},
                     {"op": "set_rule_action", "value": "accept"},
@@ -61,9 +61,8 @@ class VyOSResponse(BaseModel):
     error: Optional[str] = None
 
 
-class BridgeRule(BaseModel):
-    """Bridge firewall rule, as ``parse_config`` returns it."""
-    rule_number: str
+class BridgeRuleData(BaseModel):
+    """The leaves of a bridge firewall rule, as ``parse_config`` returns them."""
     action: Optional[str] = None
     description: Optional[str] = None
     disabled: bool = False
@@ -166,6 +165,11 @@ class BridgeRule(BaseModel):
     set_ttl: Optional[str] = None
     set_hop_limit: Optional[str] = None
     set_tcp_mss: Optional[str] = None
+
+
+class BridgeRule(BridgeRuleData):
+    """One rule of a chain."""
+    rule_number: str
 
 
 class BridgeChain(BaseModel):
@@ -303,7 +307,7 @@ class ReorderRuleItem(BaseModel):
     """Single rule in a reorder request."""
     old_number: RuleNumberField
     new_number: RuleNumberField
-    rule_data: BridgeRule
+    rule_data: BridgeRuleData
 
 
 class ReorderRequest(BaseModel):

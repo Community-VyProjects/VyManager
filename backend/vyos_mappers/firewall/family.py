@@ -392,7 +392,7 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         return parse_family_config(self, full_config)
 
     def rule_trees(self, full_config: Dict[str, Any], chain: str, is_custom: bool) -> Dict[str, Any]:
-        """Raw rule subtrees of one chain keyed by number (reorder)."""
+        """Raw rule subtrees of one chain keyed by stored number (reorder)."""
         from .family_config_parse import rule_trees
 
         return rule_trees(full_config, self.chain_path(chain, is_custom))

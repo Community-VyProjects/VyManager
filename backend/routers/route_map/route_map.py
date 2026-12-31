@@ -308,7 +308,8 @@ async def reorder_route_map_rules(http_request: Request, body: ReorderRequest):
             raise HTTPException(status_code=400, detail=str(exc))
         if not moves:
             return VyOSResponse(success=True, data={"message": "Rules reordered"})
-        # A target is a rule's number, not its spelling: FRR reads both as numbers.
+        new_numbers = dict(moves)
+        # A target holds a rule's number, not its spelling (FRR reads it as a number).
         renumber = {int(old): int(new) for old, new in moves}
 
         # ``continue`` and ``on-match goto`` name rules of this map. A target
@@ -316,7 +317,7 @@ async def reorder_route_map_rules(http_request: Request, body: ReorderRequest):
         # greater than its own rule number, on both versions.
         retarget: List[Tuple[str, str, int]] = []
         for old, tree in trees.items():
-            rule_new = renumber.get(int(old), int(old))
+            rule_new = int(new_numbers.get(old, old))
             for leaf, target in mapper.rule_targets(tree).items():
                 new_target = renumber.get(target, target)
                 if new_target <= rule_new:
@@ -329,7 +330,7 @@ async def reorder_route_map_rules(http_request: Request, body: ReorderRequest):
                             f"which is not greater than its rule number {rule_new}"
                         ),
                     )
-                if int(old) not in renumber and target in renumber:
+                if old not in new_numbers and target in renumber:
                     retarget.append((old, leaf, new_target))
 
         try:

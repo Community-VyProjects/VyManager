@@ -2,7 +2,8 @@
 
 The router keeps a rule number as it was typed: ``rule 010`` is another node
 than ``rule 10``, and a delete of ``10`` does not find ``010``. So a rule is
-named by its stored text everywhere and read as a number only to sort.
+named by its stored text; its number only orders the rules, finds a free
+number, and matches a route-map target (``continue 10`` means either).
 """
 
 from typing import Any, Dict, Iterable, List, Sequence, Tuple, Union

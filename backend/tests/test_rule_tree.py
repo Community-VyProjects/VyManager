@@ -17,7 +17,7 @@ set paths.
 The tests enumerate the project; the only hand-kept list is ``EXEMPT`` (each
 row with its reason).
 
-Limits of the scan: one function is read at a time. A copy is a function that
+Limits of the scan of the walk: one function is read at a time. A copy is a function that
 tests a value with ``isinstance(..., dict)`` and extends a path with a
 stringified part (``path + [str(key)]`` or ``[*path, str(key)]``); a walk
 that never calls ``str`` on the part it appends, or that is split over two
@@ -150,41 +150,56 @@ def test_an_order_that_is_not_every_rule_once_is_refused(order):
         reorder_moves(["10", "20"], order)
 
 
-# file -> function -> why it reads a ``rule`` node by itself. None of them turns a rule's number into an int.
+# file -> function -> why it reads a ``rule`` node by itself. None of them reads a rule's number.
 OTHER_READERS: Dict[str, Dict[str, str]] = {
     "router_setup_firewall.py": {"own_firewall": "counts the rules"},
-    "vyos_mappers/dns_forwarding/config_parse.py": {"parse_naptr_records": "NAPTR rules, keyed by their stored text"},
-    "vyos_mappers/load_balancing/config_parse.py": {
-        "_parse_services": "HAProxy rules, keyed by their stored text",
-        "_parse_backends": "HAProxy rules, keyed by their stored text",
-        "_parse_wan": "WAN rules, keyed by their stored text",
-    },
-    "vyos_mappers/webproxy/config_parse.py": {"_parse_squidguard": "SquidGuard rules, keyed by their stored text"},
+    "vyos_mappers/interfaces/vpp_config_parse.py": {"_feature_interfaces": "the interfaces the NAT44 exclude rules name"},
 }
+
+# Calls that take the word "rule" and read no config: a check of one number, and a path under a list.
+NOT_READS = ("stored_number", "_stored_number", "_path")
+
+
+def _is_rule(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and node.value == "rule"
+
+
+def _name(node: ast.AST) -> str:
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
 
 
 def _reads_rules(node: ast.AST) -> bool:
-    """``<x>.get("rule")`` (a default beside it or not), ``<x>["rule"]``, or a helper that takes the name last."""
+    """``<x>["rule"]``, or a call that is given ``"rule"`` or a path that ends in it."""
     if isinstance(node, ast.Subscript):
-        if isinstance(node.value, ast.Name) and node.value.id == "RANGES":
-            return False
-        name = node.slice
-    elif isinstance(node, ast.Call) and node.args:
-        called = node.func
-        if isinstance(called, ast.Attribute) and called.attr == "get":
-            name = node.args[0]
-        elif isinstance(called, ast.Name) and called.id in ("_entries", "_node"):
-            name = node.args[-1]
-        else:
-            return False
-    else:
+        return _is_rule(node.slice) and _name(node.value) != "RANGES"
+    if not isinstance(node, ast.Call) or _name(node.func) in NOT_READS:
         return False
-    return isinstance(name, ast.Constant) and name.value == "rule"
+    return any(
+        _is_rule(arg) or (isinstance(arg, (ast.List, ast.Tuple)) and bool(arg.elts) and _is_rule(arg.elts[-1]))
+        for arg in node.args
+    )
+
+
+def _rekeys(node: ast.AST) -> bool:
+    """``{int(number): tree for number, tree in <x>.items()}``, or every child of a node under ``str(number)``."""
+    if not isinstance(node, ast.DictComp) or not isinstance(node.key, ast.Call) or len(node.key.args) != 1:
+        return False
+    loop = node.generators[0]
+    return (
+        (_name(node.key.func) == "int" or (_name(node.key.func) == "str" and not loop.ifs))
+        and isinstance(loop.iter, ast.Call)
+        and _name(loop.iter.func) == "items"
+        and isinstance(loop.target, ast.Tuple)
+        and _name(node.key.args[0]) == _name(loop.target.elts[0]) != ""
+    )
 
 
 def _own_readers(module: ast.Module) -> Set[str]:
-    """Functions that read a ``rule`` node without handing it straight to ``numbered_trees``."""
-    found: Set[str] = set()
+    """Functions that read a ``rule`` node without handing it straight to ``numbered_trees``, and names for "rule"."""
+    found: Set[str] = {
+        ast.unparse(target)
+        for node in ast.walk(module) if isinstance(node, ast.Assign) and _is_rule(node.value) for target in node.targets
+    }
     for function in ast.walk(module):
         if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -192,26 +207,47 @@ def _own_readers(module: ast.Module) -> Set[str]:
             id(node.args[0]) for node in ast.walk(function)
             if isinstance(node, ast.Call) and _is_call_of(node, "numbered_trees") and node.args
         }
-        if any(_reads_rules(node) and id(node) not in shared for node in ast.walk(function)):
+        if any((_reads_rules(node) and id(node) not in shared) or _rekeys(node) for node in ast.walk(function)):
             found.add(function.name)
     return found
 
 
-@pytest.mark.parametrize("read", [
-    'x.get("rule")', 'x.get("rule", {})', '_dict(x.get("rule"))', 'x["rule"]', '_entries(x, "rule")',
-    'numbered_trees(_dict(x.get("rule")))',
+@pytest.mark.parametrize("body", [
+    # The eight copies this replaced, in their four spellings.
+    'rules = _dict(_dict(family[name]).get("rule"))\n    return {int(number): tree for number, tree in rules.items() if str(number).isdigit()}',
+    'return {int(number): tree for number, tree in _dict(_dict(raw).get("rule")).items() if str(number).isdecimal()}',
+    'for key in table_path(table, af):\n        node = node.get(key)\n    return {str(number): subtree for number, subtree in node.items()}',
+    'return [(family, int(n), r) for n, r in sorted(_entries(_node(raw, family), "rule").items(), key=lambda x: int(x[0]))]',
+    # Other ways to the same node.
+    'return x["rule"]',
+    'return x.get("rule", {})',
+    'return x.pop("rule", {})',
+    'return self._entries(x, "rule")',
+    'return _entries(x, "rule", {})',
+    'return _section(x, "rule")',
+    'return _node_at(x, ["policy", "route", name, "rule"])',
+    'return _parse_rules(x.get("rule") or {})',
+    'return numbered_trees(_dict(x.get("rule")))',
 ])
-def test_the_scan_sees_a_private_reader(read):
-    assert _own_readers(ast.parse(f"def f(x):\n    return {{int(n): t for n, t in {read}.items()}}\n")) == {"f"}
+def test_the_scan_sees_a_private_reader(body):
+    assert _own_readers(ast.parse(f"def f(x):\n    {body}\n")) == {"f"}
 
 
-@pytest.mark.parametrize("read", ['numbered_trees(x.get("rule"))', 'numbered_trees(_entries(x, "rule"))', 'x.get("rules")', 'RANGES["rule"]'])
-def test_the_scan_leaves_the_shared_reader_alone(read):
-    assert _own_readers(ast.parse(f"def f(x):\n    return {read}\n")) == set()
+def test_the_scan_sees_another_name_for_the_node():
+    assert _own_readers(ast.parse('RULE = "rule"\n\ndef f(x):\n    return x.get(RULE)\n')) == {"RULE"}
+
+
+@pytest.mark.parametrize("body", [
+    'numbered_trees(x.get("rule"))', 'numbered_trees(_entries(x, "rule"))', 'x.get("rules")', 'stored_number("rule", x, RANGES["rule"])',
+    'self._path(name, "rule", rule)', '["policy", "route", name, "rule", rule]', '{int(old): int(new) for old, new in moves}',
+    '{str(kind): name for kind, name in x.items() if name}',
+])
+def test_the_scan_leaves_other_code_alone(body):
+    assert _own_readers(ast.parse(f"def f(x):\n    return {body}\n")) == set()
 
 
 def test_no_other_function_reads_the_rules_of_a_config():
-    found = {file: names for file, module in _project() if (names := _own_readers(module))}
+    found = {file: names for file, module in _project() if file != SHARED and (names := _own_readers(module))}
     assert found == {file: set(functions) for file, functions in OTHER_READERS.items()}
 
 

@@ -190,9 +190,9 @@ def test_chain_excluded_op_on_1_5_is_400(monkeypatch, chain, op, value, node):
 def test_1_4_missing_nodes_and_chains_are_400(monkeypatch):
     client, service, _loop = _client(monkeypatch, version=V14)
     for body in (
-        {"chain": "forward", "rule_number": "10",
+        {"chain": "forward", "rule_number": 10,
          "operations": [{"op": "set_rule"}, {"op": "set_rule_description", "value": "d"}]},
-        {"chain": "input", "rule_number": "10",
+        {"chain": "input", "rule_number": 10,
          "operations": [{"op": "set_rule"}, {"op": "set_rule_action", "value": "accept"}]},
         {"chain": "prerouting", "operations": [{"op": "delete_chain"}]},
     ):
@@ -210,9 +210,9 @@ def test_failed_commit_has_no_data(monkeypatch):
 
 
 @pytest.mark.parametrize("path, body", [
-    ("batch", {"chain": "forward", "rule_number": "10", "operations": [{"op": "set_rule"}]}),
+    ("batch", {"chain": "forward", "rule_number": 10, "operations": [{"op": "set_rule"}]}),
     ("reorder", {"chain": "forward", "rules": [
-        {"old_number": 10, "new_number": 20, "rule_data": {"rule_number": "10", "action": "accept"}},
+        {"old_number": 10, "new_number": 20, "rule_data": {"rule_number": 10, "action": "accept"}},
     ]}),
 ])
 def test_status_200_with_an_error_is_a_failure(monkeypatch, path, body):
@@ -233,7 +233,7 @@ def test_empty_batch_is_500(monkeypatch):
     ("get", f"{BASE}/config", None),
     ("post", f"{BASE}/batch", {"chain": "forward", "operations": [{"op": "set_chain"}]}),
     ("post", f"{BASE}/reorder", {"chain": "forward", "rules": [
-        {"old_number": 10, "new_number": 20, "rule_data": {"rule_number": "10", "action": "accept"}},
+        {"old_number": 10, "new_number": 20, "rule_data": {"rule_number": 10, "action": "accept"}},
     ]}),
 ])
 def test_session_400_keeps_its_detail(monkeypatch, method, path, body):
@@ -288,7 +288,7 @@ def test_restore_rule_covers_every_rule_field():
 def test_reorder_emits_the_exact_ops(monkeypatch):
     client, service, _loop = _client(monkeypatch)
     rule = {
-        "rule_number": "10",
+        "rule_number": 10,
         "action": "accept",
         "description": "web",
         "disabled": True,
@@ -352,7 +352,7 @@ def test_reorder_on_1_4_rejects_a_1_5_field(monkeypatch):
     for field, value in (("ethernet_type", "ipv4"), ("vlan_ethernet_type", "ipv4"), ("state", ["new"])):
         resp = client.post(f"{BASE}/reorder", json={
             "chain": "forward",
-            "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"rule_number": "10", field: value}}],
+            "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"rule_number": 10, field: value}}],
         })
         assert resp.status_code == 400, resp.text
         assert "not supported on this device" in resp.json()["detail"]
@@ -364,7 +364,7 @@ def test_reorder_on_1_4_keeps_shared_fields(monkeypatch):
     resp = client.post(f"{BASE}/reorder", json={
         "chain": "forward",
         "rules": [{"old_number": 10, "new_number": 20, "rule_data": {
-            "rule_number": "10", "action": "queue", "queue": "0", "queue_options": ["bypass"], "log": True,
+            "rule_number": 10, "action": "queue", "queue": "0", "queue_options": ["bypass"], "log": True,
         }}],
     })
     assert resp.status_code == 200, resp.text

@@ -1030,10 +1030,11 @@ async def reorder_conntrack_rules(http_request: Request, body: ConntrackReorderR
     Renumber one conntrack rule table so its rules run in ``order``.
 
     ``order`` lists every configured rule number of the table and family in
-    the new order (400 otherwise). The configured numbers, sorted, are handed
-    out in that order; each rule whose number changes is deleted and
-    re-created from the device's raw subtree in one commit, so children the
-    screen does not show survive. An unchanged order commits nothing.
+    the new order (400 otherwise; 422 for a number listed twice or out of
+    range). The configured numbers, sorted, are handed out in that order;
+    each rule whose number changes is deleted and re-created from the
+    device's raw subtree in one commit, so children the screen does not show
+    survive. An unchanged order commits nothing.
     """
     await require_write_permission(http_request, FeatureGroup.SYSTEM)
     try:

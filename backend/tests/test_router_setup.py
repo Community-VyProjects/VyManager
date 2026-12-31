@@ -335,12 +335,12 @@ def test_the_wan_limits_rules_make_way_and_its_group_stays():
     limited = config(firewall={
         "group": {"address-group": {"VYMANAGER": {"address": office}}},
         "ipv4": {"input": {"filter": {"rule": {
-            "10": {"description": wan_access.ACCEPT_DESCRIPTION}, "11": {"description": wan_access.DROP_DESCRIPTION},
+            "10": {"description": wan_access.ACCEPT_DESCRIPTION}, "011": {"description": wan_access.DROP_DESCRIPTION},
         }}}},
     })
     sent = parts(outside(made=limited), choice())["firewall"]
 
-    assert "delete firewall ipv4 input filter rule 10" in sent and "delete firewall ipv4 input filter rule 11" in sent
+    assert "delete firewall ipv4 input filter rule 10" in sent and "delete firewall ipv4 input filter rule 011" in sent
     assert f"set firewall group address-group VYMANAGER address {ME}" in sent
     assert not any(line.startswith("delete firewall group") for line in sent)
 

@@ -45,7 +45,7 @@ class NAT66BatchRequest(BaseModel):
 
     model_config = ConfigDict(json_schema_extra={
         "example": {
-            "rule_number": 100,
+            "rule_number": "100",
             "rule_type": "source",
             "operations": [
                 {"op": "set_source_rule"},

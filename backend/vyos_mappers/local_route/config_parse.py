@@ -48,7 +48,7 @@ def _parse_rule(rule_number: str, raw: Any) -> Dict[str, Any]:
 
 
 def rule_trees(full_config: Dict[str, Any], node: str) -> Dict[str, Any]:
-    """Raw rule subtrees of one family keyed by number."""
+    """Raw rule subtrees of one family keyed by stored number."""
     return numbered_trees(_dict(_dict(_dict(full_config).get("policy")).get(node)).get("rule"))
 
 

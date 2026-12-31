@@ -176,7 +176,7 @@ def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def rule_trees(full_config: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
-    """Raw rule subtrees of one route-map keyed by number, or None when it is absent."""
+    """Raw rule subtrees of one route-map keyed by stored number, or None when it is absent."""
     route_maps = _dict(_dict(_dict(full_config).get("policy")).get("route-map"))
     if name not in route_maps:
         return None

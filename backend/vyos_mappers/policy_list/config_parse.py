@@ -44,7 +44,7 @@ def parse_config(mapper: PolicyListMapper, full_config: Dict[str, Any]) -> Dict[
 
 
 def rule_trees(mapper: PolicyListMapper, full_config: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
-    """Raw rule subtrees of one list keyed by rule number, or None when the list is absent."""
+    """Raw rule subtrees of one list keyed by stored number, or None when the list is absent."""
     lists = _dict(_dict(_dict(full_config).get("policy")).get(mapper.kind))
     if name not in lists:
         return None

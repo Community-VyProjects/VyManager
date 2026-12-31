@@ -9,7 +9,7 @@ import copy
 import importlib
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pytest
 from fastapi import FastAPI
@@ -71,18 +71,27 @@ FEATURES: Dict[str, Feature] = {
         "routers.firewall.bridge", "/vyos/firewall/bridge", ["firewall", "bridge", "name", "P", "rule"],
         ["custom_chains", 0, "rules"], {"chain": "P"}, "delete_rule", {"chain": "P"}, order="data",
     ),
-    "nat": Feature(
-        "routers.nat.nat", "/vyos/nat", ["nat", "source", "rule"], ["source_rules"],
-        {"nat_type": "source"}, "delete_source_rule", {"nat_type": "source"}, order="data",
-    ),
+    **{
+        f"nat {kind}": Feature(
+            "routers.nat.nat", "/vyos/nat", ["nat", kind, "rule"], shown,
+            {"nat_type": kind}, f"delete_{kind}_rule", {"nat_type": kind}, order="data",
+        )
+        for kind, shown in {
+            "source": ["source_rules"], "destination": ["destination_rules"], "static": ["static_rules"],
+            "cgnat": ["cgnat", "rules"],
+        }.items()
+    },
     "nat64": Feature(
         "routers.nat64.nat64", "/vyos/nat64", ["nat64", "source", "rule"], ["source_rules"],
         {}, "delete_source_rule", {}, order="data",
     ),
-    "nat66": Feature(
-        "routers.nat66.nat66", "/vyos/nat66", ["nat66", "source", "rule"], ["source_rules"],
-        {"rule_type": "source"}, "delete_source_rule", {"rule_type": "source"}, order="data",
-    ),
+    **{
+        f"nat66 {kind}": Feature(
+            "routers.nat66.nat66", "/vyos/nat66", ["nat66", kind, "rule"], [f"{kind}_rules"],
+            {"rule_type": kind}, f"delete_{kind}_rule", {"rule_type": kind}, order="data",
+        )
+        for kind in ("source", "destination")
+    },
     "conntrack ignore": Feature(
         "routers.system.system", "/vyos/system", ["system", "conntrack", "ignore", "ipv4", "rule"], ["conntrack_ignore"],
         {}, "delete_conntrack_ignore_rule", {"table": "ignore", "family": "ipv4"}, order="order", number="rule_id",
@@ -95,8 +104,11 @@ FEATURES: Dict[str, Feature] = {
 }
 
 
-def _client(monkeypatch, feature: Feature, numbers: List[str]) -> Tuple[TestClient, List[Any]]:
-    config: Dict[str, Any] = {}
+def _client(
+    monkeypatch, feature: Feature, numbers: Sequence[str] = (), config: Optional[Dict[str, Any]] = None,
+) -> Tuple[TestClient, List[Any]]:
+    """A client on a router that holds ``config``, or empty rules of those numbers."""
+    config = config or {}
     node = config
     for name in feature.rules:
         node = node.setdefault(name, {})
@@ -131,17 +143,22 @@ def _delete_request(feature: Feature, number: Any) -> Dict[str, Any]:
     return {**feature.batch, "rule_number": number, "operations": [{"op": feature.delete_op}]}
 
 
-def _reorder_request(feature: Feature, order: List[Tuple[str, str]], shown: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _reorder_request(feature: Feature, order: List[Tuple[Any, Any]], shown: List[Dict[str, Any]]) -> Dict[str, Any]:
     """The request that runs the rules in the order of ``order``, its ``(old, new)`` pairs."""
     if feature.order == "moves":
         return {**feature.reorder, "rules": [{"old_number": old, "new_number": new} for old, new in order]}
     if feature.order != "data":
         return {**feature.reorder, feature.order: [old for old, _ in order]}
-    data = {rule[feature.number]: dict(rule) for rule in shown}
-    if feature.module != "routers.firewall.bridge":
-        for rule in data.values():
-            del rule["rule_number"]
-    return {**feature.reorder, "rules": [{"old_number": o, "new_number": n, "rule_data": data[o]} for o, n in order]}
+    data = {rule[feature.number]: {key: value for key, value in rule.items() if key != "rule_number"} for rule in shown}
+    rules = [{"old_number": old, "new_number": new, "rule_data": data.get(str(old), {})} for old, new in order]
+    if feature.module == "routers.firewall.bridge":  # its screen sends the row with the number in it
+        for rule in rules:
+            rule["rule_data"] = {**rule["rule_data"], "rule_number": rule["old_number"]}
+    return {**feature.reorder, "rules": rules}
+
+
+def _reorder_url(feature: Feature) -> str:
+    return f"{feature.url}/{'conntrack/reorder' if feature.number == 'rule_id' else 'reorder'}"
 
 
 @pytest.fixture(params=FEATURES.values(), ids=FEATURES.keys())
@@ -176,8 +193,7 @@ def test_a_reorder_deletes_a_moved_rule_by_its_stored_number(monkeypatch, featur
     order = [("20", "010"), ("010", "20"), ("30", "30")]
     if feature.order == "data":
         order = order[:2]  # recreates what it is sent, moved or not
-    path = "conntrack/reorder" if feature.number == "rule_id" else "reorder"
-    response = client.post(f"{feature.url}/{path}", json=_reorder_request(feature, order, _shown(client, feature)))
+    response = client.post(_reorder_url(feature), json=_reorder_request(feature, order, _shown(client, feature)))
     assert response.status_code == 200, response.text
     assert response.json()["success"] is True
     (operations,) = executed
@@ -188,13 +204,29 @@ def test_a_reorder_deletes_a_moved_rule_by_its_stored_number(monkeypatch, featur
     assert not any(path[len(feature.rules)] in ("10", "30") for _, path in operations)
 
 
+def test_a_reorder_takes_json_numbers(monkeypatch, feature):
+    client, executed = _client(monkeypatch, feature, ["10", "20"])
+    body = _reorder_request(feature, [(20, 10), (10, 20)], _shown(client, feature))
+    response = client.post(_reorder_url(feature), json=body)
+    assert response.status_code == 200, response.text
+    assert executed[0][:2] == [("delete", feature.rules + ["20"]), ("delete", feature.rules + ["10"])]
+
+
 def test_a_nat64_pool_keeps_its_stored_number(monkeypatch):
     feature = FEATURES["nat64"]
-    client, executed = _client(monkeypatch, feature, ["010"])
+    config = {"nat64": {"source": {"rule": {"010": {"translation": {"pool": {"3": {}, "02": {"address": "192.0.2.1"}}}}}}}}
+    client, executed = _client(monkeypatch, feature, config=config)
+    (rule,) = _shown(client, feature)
+    assert [pool["pool_number"] for pool in rule["translation_pools"]] == ["02", "3"]
+
     body = {"rule_number": "010", "pool_number": "02", "operations": [{"op": "delete_source_rule_translation_pool"}]}
     response = client.post("/vyos/nat64/batch", json=body)
     assert response.status_code == 200, response.text
-    assert executed == [[("delete", feature.rules + ["010", "translation", "pool", "02"])]]
+    assert executed.pop() == [("delete", feature.rules + ["010", "translation", "pool", "02"])]
+
+    response = client.post("/vyos/nat64/reorder", json=_reorder_request(feature, [("010", "20")], [rule]))
+    assert response.status_code == 200, response.text
+    assert ("set", feature.rules + ["20", "translation", "pool", "02", "address", "192.0.2.1"]) in executed.pop()
 
 
 NOT_NUMBERS = ["0", "", "x", "1 ", "\u0661", True, 1.5, -1, [1], 100000000]
@@ -213,9 +245,32 @@ def test_what_is_no_rule_number_is_a_422(monkeypatch, name, number):
     assert executed == []
 
 
+@pytest.mark.parametrize("number", NOT_NUMBERS)
+def test_what_is_no_rule_number_is_no_place_in_an_order(monkeypatch, feature, number):
+    client, executed = _client(monkeypatch, feature, ["010", "20"])
+    response = client.post(_reorder_url(feature), json=_reorder_request(feature, [("010", "20"), (number, "010")], []))
+    assert response.status_code == 422, response.text
+    assert executed == []
+
+
+def test_the_schema_publishes_the_bounds():
+    from app import app
+
+    number = app.openapi()["components"]["schemas"]["RouteBatchRequest"]["properties"]["rule_number"]
+    assert {"type": "integer", "minimum": 1, "maximum": 999999} in number["anyOf"]
+    assert {"type": "string", "pattern": "^[0-9]+$"} in number["anyOf"]
+
+
+def test_a_number_padded_past_what_int_reads_names_a_rule(monkeypatch):
+    client, executed = _client(monkeypatch, FEATURES["policy list"], ["1"])
+    response = client.post("/vyos/as-path-list/batch", json=_delete_request(FEATURES["policy list"], "0" * 5000 + "1"))
+    assert response.status_code == 200, response.text
+    assert len(executed) == 1
+
+
 def test_every_reorder_route_is_covered():
     """A new numbered feature adds its row above."""
     urls = {path for _method, path in backend_routes() if path.endswith("/reorder")}
-    covered = {f"{f.url}/conntrack/reorder" if f.number == "rule_id" else f"{f.url}/reorder" for f in FEATURES.values()}
+    covered = {_reorder_url(feature) for feature in FEATURES.values()}
     same_module = {f"/vyos/{kind}/reorder" for kind in ("community-list", "extcommunity-list", "large-community-list")}
     assert urls == covered | same_module | {"/vyos/firewall/ipv6/reorder"}

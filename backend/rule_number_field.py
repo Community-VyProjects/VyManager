@@ -7,7 +7,7 @@ reorder all name the same node. A request may send a plain JSON number too.
 
 from typing import Annotated, Any, List, Mapping, Union
 
-from pydantic import AfterValidator, BeforeValidator
+from pydantic import AfterValidator, BeforeValidator, Field
 
 from vyos_builders.value_checks import stored_number
 
@@ -20,7 +20,9 @@ def rule_number_field(label: str, bounds: Mapping[str, int]) -> Any:
             raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
         return stored_number(label, str(value), bounds)
 
-    return Annotated[str, BeforeValidator(check, json_schema_input_type=Union[int, str])]
+    # What the published schema says a request may hold; ``check`` is what refuses.
+    accepted = Union[Annotated[int, Field(ge=bounds["min"], le=bounds["max"])], Annotated[str, Field(pattern="^[0-9]+$")]]
+    return Annotated[str, BeforeValidator(check, json_schema_input_type=accepted)]
 
 
 def _no_repeat(numbers: List[str]) -> List[str]:

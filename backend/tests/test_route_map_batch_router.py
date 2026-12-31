@@ -362,6 +362,31 @@ def test_reorder_requires_the_exact_rule_set(client, numbers):
     assert client.executed == []
 
 
+def _renumbered(client, tree, rules, order):
+    """The set paths below the rules after a reorder, as text."""
+    tree["policy"]["route-map"]["RM"]["rule"] = {number: {"action": "permit", **rule} for number, rule in rules.items()}
+    resp = _reorder(client, order)
+    assert resp.status_code == 200, resp.text
+    return [" ".join(op["path"][4:]) for op in client.batches[0] if op["op"] == "set"]
+
+
+def test_reorder_keeps_apart_a_rule_010_beside_a_rule_10(client, tree):
+    # 010 stays where it is: it is no moved rule, and its target follows the old rule 20.
+    rules = {"010": {"continue": "20"}, "10": {}, "20": {}, "30": {}}
+    assert "010 continue 30" in _renumbered(client, tree, rules, ["010", "30", "10", "20"])
+
+
+def test_reorder_does_not_take_a_rule_010_for_the_moved_rule_10(client, tree):
+    rules = {"010": {"continue": "15"}, "10": {}, "15": {}, "20": {}}
+    paths = _renumbered(client, tree, rules, ["010", "20", "15", "10"])
+    assert not any(path.startswith("010 ") for path in paths)
+
+
+def test_reorder_moves_a_target_with_a_padded_rule(client, tree):
+    rules = {"5": {"continue": "10"}, "010": {}, "20": {}}
+    assert "5 continue 20" in _renumbered(client, tree, rules, ["5", "20", "010"])
+
+
 def test_reorder_missing_map_is_404(client):
     resp = _reorder(client, [1], name="NOPE")
     assert resp.status_code == 404

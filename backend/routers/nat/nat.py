@@ -59,7 +59,7 @@ class NATBatchRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", json_schema_extra={
         "example": {
-            "rule_number": 100,
+            "rule_number": "100",
             "nat_type": "source",
             "operations": [
                 {"op": "set_source_rule"},

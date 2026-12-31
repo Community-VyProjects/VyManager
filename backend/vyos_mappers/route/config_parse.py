@@ -162,7 +162,7 @@ def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def rule_trees(full_config: Dict[str, Any], policy_type: str, name: str) -> Optional[Dict[str, Any]]:
-    """Raw rule subtrees of one policy keyed by number, or None when the policy is absent."""
+    """Raw rule subtrees of one policy keyed by stored number, or None when the policy is absent."""
     family = _dict(_dict(_dict(full_config).get("policy")).get(policy_type))
     if name not in family:
         return None
