@@ -418,7 +418,7 @@ class DeviceDataBroadcaster:
     instead of each running their own VyOS query loop.
 
     Fast data (interface counters): fetched every 3 s.
-    Slow data (CPU, RAM, disk, sensors, gated feature status): fetched every 15 s.
+    Slow data (load, RAM, disk, sensors, gated feature status): fetched every 15 s.
     WireGuard live peer status: background task, minimum 15 s between queries.
 
     A failed read keeps the card's last snapshot. When the router answered
