@@ -16,6 +16,8 @@ The site list shows every site you can see, with your role per site. Selecting a
 
 Site admins can create, edit and delete sites (deleting warns that it removes the site's instances) and manage instances: create, edit, move to another site, delete. Instance settings cover connection details (host, port, protocol, API key, verify SSL, timeout, and the pinned API certificate with its reset and the button that gives the router its own certificate), the VyOS version, the SSH port and the router setup for monitoring/console, and per-instance commit-confirm (enabled flag plus timer minutes).
 
+Changing an instance's host or port, or its protocol from HTTPS to HTTP, needs the API key entered again in the same save. The stored key is sent only to the address it was entered for.
+
 An instance whose SSH login has not worked yet shows **SSH unavailable** in the list. For a site admin the mark opens the instance's SSH tab.
 
 For routers reached over the internet, see [Reaching routers from a hosted VyManager](../operations/hosted-router-access): a WAN firewall rule at the least, a WireGuard tunnel for preference.

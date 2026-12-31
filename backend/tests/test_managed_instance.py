@@ -15,6 +15,7 @@ from ssh_key_manager import Keypair
 from tests import instance_rows
 
 INSTANCE = "inst-1"
+LOCK = "SELECT 1 FROM instances WHERE id = $1 FOR UPDATE"
 KEYPAIR = Keypair(public_key="ssh-ed25519 AAAAbody", encrypted_private_key="enc", nonce="nonce")
 
 
@@ -37,6 +38,8 @@ class Database:
         self.queries.append((" ".join(query.split()), args))
         if "FROM users" in query:
             return self.roles.get(args[0])
+        if query == LOCK:
+            return self.row and 1
         return instance_rows.update(self.row, query, args)
 
     async def fetchrow(self, query: str, *args: Any) -> Any:
@@ -92,13 +95,14 @@ def test_an_admin_gets_the_instance_with_its_service_and_key_columns(database):
     assert (found["sshPort"], found["sshUsername"], found["sshKeyConfigured"]) == (22, "vymanager", False)
     query = database.queries[-1][0]
     assert query.startswith(" ".join(f"SELECT {SERVICE_SELECT}, {managed_instance.KEY_COLUMNS}".split()))
-    assert not query.endswith("FOR UPDATE OF i")
+    assert LOCK not in [query for query, _ in database.queries]
 
 
-def test_a_locked_lookup_holds_the_row(database):
+def test_a_locked_lookup_holds_the_row_before_it_reads_it(database):
     look_up(database, request(), lock=True)
 
-    assert database.queries[-1][0].endswith(' WHERE i.id = $1 FOR UPDATE OF i')
+    assert database.queries[-2] == (LOCK, (INSTANCE,))
+    assert database.queries[-1][0].endswith(" WHERE i.id = $1")
 
 
 @pytest.mark.parametrize("req, status", [
@@ -237,8 +241,8 @@ KEY_COLUMNS = ('"sshPublicKey" =', '"sshEncryptedPrivKey" =', '"sshKeyNonce" =',
     ("routers/session/session.py", KEY_COLUMNS + ('"sshUsername" =',)),
     ("routers/session/router_access.py", KEY_COLUMNS + ('"sshUsername" =',)),
 ])
-def test_the_key_columns_are_written_only_by_write_ssh_key(name, columns):
-    """None of these modules sets the SSH key columns itself: they go through write_ssh_key."""
+def test_the_key_columns_are_set_only_by_managed_instance(name, columns):
+    """None of these modules sets the SSH key columns itself: write_ssh_key or ssh_key_assignments does."""
     from pathlib import Path
 
     source = (Path(__file__).resolve().parent.parent / name).read_text()
@@ -324,7 +328,7 @@ def test_a_row_gone_before_the_key_write_is_not_found(database, monkeypatch, nam
 def test_the_ssh_key_writes_hold_the_row(database, name, body):
     database.row["sshPublicKey"] = "ssh-ed25519 AAAAbody"
     route(name, request(), *body)
-    assert any(query.endswith("FOR UPDATE OF i") for query, _ in database.queries)
+    assert LOCK in [query for query, _ in database.queries]
 
 
 def test_a_generated_key_is_stored_and_the_ssh_user_kept(database, monkeypatch):

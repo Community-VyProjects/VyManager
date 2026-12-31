@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from org_scope import multi_org_warning, org_conn_admin, org_enforcement_enabled
-from fastapi_permissions import require_browser_login, require_super_admin
+from fastapi_permissions import reject_limited_token, require_browser_login, require_super_admin
 from record_name import RecordName
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
@@ -89,7 +89,7 @@ async def _require_org(conn: asyncpg.Connection, organization_id: str) -> asyncp
     return row
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(reject_limited_token)])
 async def list_organizations(
     request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)
 ):
@@ -203,7 +203,7 @@ async def delete_organization(
     return {"success": True}
 
 
-@router.get("/{organization_id}/members")
+@router.get("/{organization_id}/members", dependencies=[Depends(reject_limited_token)])
 async def list_members(
     organization_id: str,
     request: Request,

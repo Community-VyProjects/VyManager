@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from org_scope import org_conn, org_conn_admin
-from fastapi_permissions import require_browser_login, require_super_admin
+from fastapi_permissions import reject_limited_token, require_browser_login, require_super_admin
 from rbac_permissions import grant_feature_rows, read_only_grant_refuses
 from record_name import RecordName
 
@@ -154,7 +154,7 @@ async def _target_error(
     return None
 
 
-@router.get("/{provider_id}/role-mappings")
+@router.get("/{provider_id}/role-mappings", dependencies=[Depends(reject_limited_token)])
 async def list_role_mappings(
     provider_id: str,
     request: Request,
@@ -384,7 +384,7 @@ def _serialize_provider(row: asyncpg.Record) -> Dict[str, Any]:
     }
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(reject_limited_token)])
 async def list_providers(
     request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)
 ):
@@ -469,7 +469,7 @@ async def list_public_providers(conn: asyncpg.Connection = Depends(org_conn)):
     }
 
 
-@router.get("/{provider_id}")
+@router.get("/{provider_id}", dependencies=[Depends(reject_limited_token)])
 async def get_provider(
     provider_id: str,
     request: Request,

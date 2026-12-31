@@ -9,7 +9,9 @@
   "columnToggle": {
     "columns": "Columns",
     "hint": "Toggle & drag to reorder",
-    "reset": "Reset to Default"
+    "reset": "Reset to Default",
+    "drag": "Move {name}",
+    "roleDescription": "sortable column"
   },
   "default": "Default",
   "delete": "Delete",

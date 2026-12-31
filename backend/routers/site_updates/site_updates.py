@@ -11,7 +11,8 @@ Security / safety notes:
   ``/session/sites/{site_id}/instances`` (site ADMIN sees all; everyone else
   is restricted to ``user_instance_roles`` matching instanceId or siteId), then
   additionally requires SYSTEM read on the active instance and, for everyone
-  but a site or org ADMIN, on each listed instance. A foreign/invalid site_id
+  but a site or org ADMIN, on each listed instance. An API token limited to
+  sites or instances gets those of them only. A foreign/invalid site_id
   yields an empty list, not data.
 - The fan-out is the only new resource risk, so it is bounded: the instance's
   configured timeout on each of a check's two reads, a concurrency semaphore,
@@ -32,7 +33,7 @@ from starlette.concurrency import run_in_threadpool
 
 import device_keys
 from fastapi_permissions import require_read_permission
-from middleware.session import SERVICE_SELECT, service_instance
+from middleware.session import SERVICE_SELECT, service_instance, token_allows_instance
 from org_scope import org_enforcement_enabled, org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
 from session_vyos_service import instance_service
@@ -162,7 +163,8 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
     """
     Fleet-wide ``show system updates`` rollup for one site.
 
-    Only instances the user is permitted to see are included. Results are served
+    Only instances the user is permitted to see are included, and of those only
+    the ones a limited API token is limited to. Results are served
     from a short-lived cache unless ``refresh=true`` is passed.
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
@@ -236,6 +238,8 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
                     org_id=org_id,
                 )
             ]
+
+    instances = [inst for inst in instances if token_allows_instance(request, inst["instance_id"], inst["site_id"])]
 
     now = time.monotonic()
     to_fetch: List[Mapping[str, Any]] = []
