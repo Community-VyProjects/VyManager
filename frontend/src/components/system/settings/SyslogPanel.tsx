@@ -33,6 +33,7 @@ import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
   type SyslogFacility,
+  type SyslogRemoteTls,
   type SystemConfig,
   type SystemCapabilities,
   type VyOSResponse,
@@ -45,7 +46,7 @@ import {
 } from "@/lib/api/system-save-ops";
 import { SyslogRemoteModal } from "./SyslogRemoteModal";
 import { EditableCard, FlagField, TextField, VrfField, useCardDraft, useSettingsSave, type SettingsRun } from "./EditableCard";
-import { rangeIssue } from "@/lib/save-issue";
+import { changedNumberIssue } from "@/lib/save-issue";
 
 interface Props {
   config: SystemConfig;
@@ -237,7 +238,7 @@ interface TargetRow {
   protocol?: string | null;
   sourceAddress?: string | null;
   vrf?: string | null;
-  tls?: boolean;
+  tls?: SyslogRemoteTls | null;
   includeTimezone?: boolean;
   octetCounted?: boolean;
   archiveFile?: number | null;
@@ -254,6 +255,8 @@ interface TargetCardProps {
   rows: TargetRow[];
   /** Remote hosts have a VRF of their own (1.5). */
   vrfColumn?: boolean;
+  /** Remote hosts have TLS (1.5). */
+  tlsColumn?: boolean;
   isReadOnly: boolean;
   busy: boolean;
   onEdit: (name: string | null) => void;
@@ -270,6 +273,7 @@ function TargetCard({
   empty,
   rows,
   vrfColumn = false,
+  tlsColumn = false,
   isReadOnly,
   busy,
   onEdit,
@@ -279,9 +283,28 @@ function TargetCard({
   const tc = useTranslations("common");
   const remote = kind === "remote";
   const file = kind === "file";
-  const columns = 2 + (remote ? 4 : 0) + (vrfColumn ? 1 : 0) + (file ? 2 : 0) + (isReadOnly ? 0 : 1);
+  const columns = 2 + (remote ? 4 : 0) + (vrfColumn ? 1 : 0) + (tlsColumn ? 1 : 0) + (file ? 2 : 0) + (isReadOnly ? 0 : 1);
   const orDefault = (value: string | number | null | undefined) =>
     value ?? <span className="text-muted-foreground">{tc("default")}</span>;
+  /** Each TLS leaf with its label: the auth mode always, the others when set. */
+  const tlsLines = (tls: SyslogRemoteTls) => (
+    <dl className="space-y-0.5">
+      {([
+        [t("tlsAuthMode"), tls.auth_mode ?? tc("default")],
+        [t("tlsCaCertificate"), tls.ca_certificate],
+        [t("tlsCertificate"), tls.certificate],
+        [t("tlsPermittedPeers"), tls.permitted_peers.join(", ")],
+      ] as const).map(
+        ([label, value]) =>
+          value && (
+            <div key={label} className="flex gap-1">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="font-mono break-all">{value}</dd>
+            </div>
+          ),
+      )}
+    </dl>
+  );
   return (
     <Card>
       <CardHeader>
@@ -307,6 +330,7 @@ function TargetCard({
               {remote && <TableHead>{t("protocol")}</TableHead>}
               {remote && <TableHead>{tc("sourceAddress")}</TableHead>}
               {vrfColumn && <TableHead>{tc("vrf")}</TableHead>}
+              {tlsColumn && <TableHead>{t("tls")}</TableHead>}
               <TableHead>{t("syslog.facilities")}</TableHead>
               {remote && <TableHead>{t("syslog.format")}</TableHead>}
               {file && <TableHead>{t("archiveFile")}</TableHead>}
@@ -326,20 +350,18 @@ function TargetCard({
                 <TableRow key={row.name}>
                   <TableCell className="font-mono">{row.name}</TableCell>
                   {remote && <TableCell>{orDefault(row.port)}</TableCell>}
-                  {remote && (
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-1">
-                        {orDefault(row.protocol)}
-                        {row.tls && <Badge variant="outline" className="text-xs">{t("tls")}</Badge>}
-                      </div>
-                    </TableCell>
-                  )}
+                  {remote && <TableCell>{orDefault(row.protocol)}</TableCell>}
                   {remote && (
                     <TableCell className="font-mono">
                       {row.sourceAddress ?? <span className="font-sans text-muted-foreground">{tc("notSet")}</span>}
                     </TableCell>
                   )}
                   {vrfColumn && <TableCell className="font-mono">{orDefault(row.vrf)}</TableCell>}
+                  {tlsColumn && (
+                    <TableCell className="text-xs">
+                      {row.tls ? tlsLines(row.tls) : <span className="text-muted-foreground">{tc("disabled")}</span>}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {row.facilities.map((entry) => (
@@ -404,6 +426,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   const userNode = nodes["syslog user"] === true;
   const vrfNode = nodes["syslog vrf"] === true;
   const remoteVrfNode = nodes["syslog remote vrf"] === true;
+  const remoteTlsNode = nodes["syslog remote tls"] === true;
   const markerDisableNode = nodes["syslog marker disable"] === true;
   const markerIntervalRange = capabilities.ranges.syslog_marker_interval;
 
@@ -420,12 +443,13 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   // General settings (preserve FQDN, marker and the 1.4 VRF), saved together.
+  const loadedSettings = syslogSettingsValues(config);
   const settings = useCardDraft({
-    loaded: syslogSettingsValues(config),
+    loaded: loadedSettings,
     opsOf: (before, after) => syslogSettingsOps(before, after, markerDisableNode),
     save: (before, after) => systemSettingsService.saveSyslogSettings(before, after, markerDisableNode),
     check: (draft) => {
-      const bad = rangeIssue("rangeError", draft.markerInterval, markerIntervalRange);
+      const bad = changedNumberIssue(loadedSettings, draft, { markerInterval: markerIntervalRange });
       return bad ? tc("rangeError", { field: t("syslog.markerInterval"), ...bad.params }) : null;
     },
     savedToast: t("syslog.settingsSaved"),
@@ -469,7 +493,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
     protocol: host.protocol,
     sourceAddress: host.source_address,
     vrf: host.vrf,
-    tls: host.tls !== null,
+    tls: host.tls,
     includeTimezone: host.format_include_timezone,
     octetCounted: host.format_octet_counted,
   }));
@@ -508,6 +532,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         empty={t("syslog.noRemote")}
         rows={remoteRows}
         vrfColumn={remoteVrfNode}
+        tlsColumn={remoteTlsNode}
         isReadOnly={isReadOnly}
         busy={busy}
         onEdit={(name) => openTarget("remote", name)}

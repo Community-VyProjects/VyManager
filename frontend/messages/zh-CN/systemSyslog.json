@@ -10,7 +10,7 @@
   "tlsCertificate": "证书",
   "tlsPermittedPeers": "允许的对端",
   "archiveFile": "保留文件数",
-  "archiveSize": "文件大小（KB）",
+  "archiveSize": "文件大小（字节）",
   "syslog": {
     "facilityLevelRequired": "请选择设施和级别",
     "levelOf": "{facility} 的级别",

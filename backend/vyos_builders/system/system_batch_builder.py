@@ -179,9 +179,10 @@ class SystemBatchBuilder(BatchBuilder):
         ``versioned_nodes`` maps every version-only CLI node to whether this
         device has it; it is the only on/off answer for a version-only node.
         ``syslog`` holds the target node names and the facility, level, protocol
-        and TLS auth mode lists (the last empty where a host has no TLS), ``conntrack`` the module list, ``features.frr_profile`` the
-        ``frr profile`` values; ``values`` holds the lab ``allowed:`` list of every
-        other leaf a set op checks (``performance_profiles`` included);
+        and TLS auth mode lists (the last empty where a host has no TLS),
+        ``conntrack`` the module list, ``features.frr_profile`` the ``frr profile``
+        values; ``values`` holds the lab ``allowed:`` list of every other leaf a
+        set op checks (``performance_profiles`` included);
         ``ranges`` the ``{min, max}`` of every numeric leaf a set op checks on
         this version; ``performance_multi`` whether ``option performance``
         takes several profiles (1.5) or one (1.4); ``netflow_optional``

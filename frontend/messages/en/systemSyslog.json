@@ -10,7 +10,7 @@
   "tlsCertificate": "Certificate",
   "tlsPermittedPeers": "Permitted Peers",
   "archiveFile": "Saved Files",
-  "archiveSize": "File Size (KB)",
+  "archiveSize": "File Size (bytes)",
   "syslog": {
     "facilityLevelRequired": "Choose a facility and a level",
     "levelOf": "Level of {facility}",

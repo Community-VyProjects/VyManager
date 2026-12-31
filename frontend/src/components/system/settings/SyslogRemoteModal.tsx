@@ -37,7 +37,7 @@ import { syslogTargetValues, type SyslogTargetKind, type SyslogTargetValues } fr
 import type { SettingsRun } from "./EditableCard";
 import { syslogRemoteProblem, validName } from "./log-flow-form";
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
-import { firstRangeIssue } from "@/lib/save-issue";
+import { changedNumberIssue } from "@/lib/save-issue";
 
 const PICKS = ["pki"] as const;
 const PEER_EXAMPLE = "logs.example.com";
@@ -73,7 +73,8 @@ export function SyslogRemoteModal({
   const { facilities, levels, protocols, tls_auth_modes: authModes } = capabilities.syslog;
   const { ranges, versioned_nodes: nodes } = capabilities;
   const loaded: SyslogTargetValues | null = name === null ? null : syslogTargetValues(kind, config, name);
-  const [draft, setDraft] = useState<SyslogTargetValues>(loaded ?? syslogTargetValues(kind, config, null));
+  const before = loaded ?? syslogTargetValues(kind, config, null);
+  const [draft, setDraft] = useState<SyslogTargetValues>(before);
   // A permitted peer typed but not yet added with "+" or Enter.
   const [peerDraft, setPeerDraft] = useState("");
   const [facility, setFacility] = useState("");
@@ -135,14 +136,11 @@ export function SyslogRemoteModal({
       setError(t("targetModal.facilityRequired"));
       return;
     }
-    const bad = firstRangeIssue(
-      { port: draft.port, archiveFile: draft.archiveFile, archiveSize: draft.archiveSize },
-      {
-        port: ranges.syslog_remote_port,
-        archiveFile: ranges.syslog_file_archive_file,
-        archiveSize: ranges.syslog_file_archive_size,
-      },
-    );
+    const bad = changedNumberIssue(before, draft, {
+      port: ranges.syslog_remote_port,
+      archiveFile: ranges.syslog_file_archive_file,
+      archiveSize: ranges.syslog_file_archive_size,
+    });
     if (bad) {
       const labels = { port: tc("port"), archiveFile: t("archiveFile"), archiveSize: t("archiveSize") };
       setError(tc("rangeError", { field: labels[bad.field], ...bad.params }));
@@ -275,8 +273,8 @@ export function SyslogRemoteModal({
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label>{t("syslog.facilities")}</Label>
+            <div role="group" aria-labelledby="syslog-target-facilities" className="space-y-2">
+              <p id="syslog-target-facilities" className="text-sm font-medium leading-none">{t("syslog.facilities")}</p>
               <div className="space-y-2 rounded-md border bg-muted/30 p-2">
                 {draft.facilities.length === 0 && (
                   <span className="text-xs text-muted-foreground">{t("targetModal.noFacilities")}</span>
@@ -357,10 +355,7 @@ export function SyslogRemoteModal({
                     <Checkbox
                       id="syslog-target-tls"
                       checked={draft.tls}
-                      // TLS runs over TCP only.
-                      onCheckedChange={(value) =>
-                        setDraft(value === true ? { ...draft, tls: true, protocol: "tcp" } : { ...draft, tls: false })
-                      }
+                      onCheckedChange={(value) => setDraft({ ...draft, tls: value === true })}
                     />
                     <Label htmlFor="syslog-target-tls" className="text-sm font-normal">{t("tls")}</Label>
                   </div>
