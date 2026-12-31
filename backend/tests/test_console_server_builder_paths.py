@@ -84,3 +84,12 @@ def test_service_delete_path_is_a_fresh_list():
     mapper = cast(ConsoleServerMapper, CommandMapperRegistry.get_mapper("console_server", "1.4"))
     mapper.get_console_server_delete().append("device")
     assert mapper.get_console_server_delete() == BASE
+
+
+@pytest.mark.parametrize("method, args", [(row[0], row[1]) for row in CASES if row[1]])
+def test_every_op_refuses_a_device_outside_the_tag_regex(method, args):
+    for device in ("", "eth0", "ttyS", "ttyS0 x", "ttyS\u0661", "usb0"):
+        builder = ConsoleServerBatchBuilder(version="1.4")
+        with pytest.raises(ValueError, match="device must be named"):
+            getattr(builder, method)(device, *args[1:])
+        assert builder.get_operations() == []

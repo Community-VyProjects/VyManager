@@ -376,12 +376,14 @@ def test_configured_image_must_be_a_valid_ref(monkeypatch, config, detail):
     assert _FakeAsyncClient.last_url is None
 
 
-@pytest.mark.parametrize("path", ["/vyos/container/image/add", "/vyos/container/image/update", "/vyos/container/log"])
+@pytest.mark.parametrize("path", ["/vyos/container/image/add", "/vyos/container/image/update", "/vyos/container/image/delete", "/vyos/container/restart", "/vyos/container/log"])
 def test_invalid_container_name_is_400_before_any_lookup(monkeypatch, path):
     client = _build_client(monkeypatch, {"data": {}})
     resp = client.post(path, json={"container_name": "web;id"})
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == container_mod._INVALID_CONTAINER_NAME
+    assert resp.json()["detail"] == (
+        "container name must be 1-63 letters, digits or hyphens and start with a letter or digit"
+    )
     assert _FakeAsyncClient.last_url is None
 
 

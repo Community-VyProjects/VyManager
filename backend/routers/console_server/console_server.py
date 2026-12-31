@@ -10,7 +10,6 @@ Endpoints:
 """
 
 import inspect
-import re
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -29,11 +28,6 @@ from batch_dispatch import call_comma_batch_op, call_item_batch_op, resolve_batc
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/console-server", tags=["console-server"])
-
-# The device tag regex of service console-server (both labs). It allows a comma
-# and a pipe, so the name never shares a field with the value. ASCII digits only,
-# as the lab validator takes.
-_DEVICE_NAME = re.compile(r"ttyS\d+|usb\d+b.*p.*", re.ASCII)
 
 
 # ============================================================================
@@ -134,15 +128,18 @@ async def get_console_server_config(http_request: Request, refresh: bool = False
 
 
 def _call_batch_op(builder: ConsoleServerBatchBuilder, operation: ConsoleServerBatchOperation) -> None:
-    """Run one op: a device op binds the op's device; the service delete takes none."""
+    """Run one op: a device op binds the op's device; the service delete takes none.
+
+    A device name may hold a comma or a pipe, so it never shares a field with the value.
+    """
     method = resolve_batch_method(builder, operation.op)
     if not inspect.signature(method).parameters:
         if operation.device is not None:
             raise HTTPException(status_code=400, detail=f"Operation {operation.op} takes no device")
         call_comma_batch_op(builder, operation.op, operation.value)
         return
-    if operation.device is None or not _DEVICE_NAME.fullmatch(operation.device):
-        raise HTTPException(status_code=400, detail=f"Invalid device in operation '{operation.op}'.")
+    if not operation.device:
+        raise HTTPException(status_code=400, detail=f"Operation {operation.op} requires a device")
     call_item_batch_op(builder, operation.op, operation.device, operation.value)
 
 
@@ -156,8 +153,14 @@ async def console_server_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = ConsoleServerBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            _call_batch_op(builder, operation)
+        # Only around this loop: execute_batch raises ValueError for an empty
+        # batch, and that stays a 500.
+        try:
+            for operation in body.operations:
+                _call_batch_op(builder, operation)
+        except ValueError as e:
+            # A device name the mapper refuses.
+            raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

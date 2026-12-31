@@ -224,13 +224,6 @@ class VyOSResponse(BaseModel):
     error: Optional[str] = None
 
 
-# Validates container names: alphanumeric + hyphens only (matches VyOS node.def syntax).
-# Must start with an alphanumeric character (no leading hyphen — a name like
-# "-rm" would otherwise be parsable as a flag by upstream tooling) and be at
-# most 63 characters long. Container names reach GraphQL mutations, op-mode
-# show paths and the VyOS config, so they are validated before anything else.
-_CONTAINER_NAME_RE = re.compile(r'^[a-zA-Z0-9][-a-zA-Z0-9]{0,62}$')
-
 # Validates image references: registry/namespace/name:tag or name:tag etc.
 # Allows the characters that appear in valid OCI image references.
 _IMAGE_REF_RE = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9\-\._/:@]{0,254}$')
@@ -255,33 +248,7 @@ _SSH_QUICK_TIMEOUT = 60
 _SSH_KEY_NOT_CONFIGURED = "SSH key not configured."
 _SSH_KEY_MISSING = "SSH private key missing."
 _SSH_KEY_UNOPENED = "SSH key could not be loaded."
-_INVALID_CONTAINER_NAME = "Invalid container name. Must be alphanumeric and may contain hyphens."
 _INVALID_IMAGE_REF = "Invalid image reference."
-
-# Validates registry names: hostname-style identifiers like "docker.io",
-# "quay.io", or "registry.example.com:5000". Allows alphanumerics, dots,
-# hyphens, and an optional :port suffix. Explicitly excludes whitespace and
-# shell metacharacters even though registry names never reach the shell —
-# they do flow into VyOS config and we want a clean rejection of garbage.
-_REGISTRY_NAME_RE = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9.\-]{0,252}(?::[0-9]{1,5})?$')
-
-# Validates container network names exactly as the lab node.def does on 1.4
-# and 1.5. Network names never reach a shell.
-_NETWORK_NAME_RE = re.compile(r'^[-_a-zA-Z0-9]{1,11}$')
-
-# Builder-method prefixes whose first positional argument is an entity name.
-# Each prefix maps to the regex its first arg must satisfy. The batch endpoint
-# enforces this so names with shell metacharacters or other illegal patterns
-# can never enter the VyOS config — defense-in-depth so they can't be
-# referenced later by an SSH endpoint.
-_NAME_PREFIXED_BUILDER_OPS: Dict[str, "re.Pattern"] = {
-    "set_name":        _CONTAINER_NAME_RE,
-    "delete_name":     _CONTAINER_NAME_RE,
-    "set_network":     _NETWORK_NAME_RE,
-    "delete_network":  _NETWORK_NAME_RE,
-    "set_registry":    _REGISTRY_NAME_RE,
-    "delete_registry": _REGISTRY_NAME_RE,
-}
 
 
 def _refuse_appliance_stack_batch(op: str, value: Optional[str]) -> None:
@@ -338,9 +305,12 @@ def _container_mapper(service: Any) -> ContainerMapper:
     return cast(ContainerMapper, CommandMapperRegistry.get_mapper("container", service.get_version()))
 
 
-def _require_container_name(container_name: str) -> None:
-    if not container_name or not _CONTAINER_NAME_RE.fullmatch(container_name):
-        raise HTTPException(status_code=400, detail=_INVALID_CONTAINER_NAME)
+def _require_container_name(mapper: ContainerMapper, container_name: str) -> None:
+    """HTTP 400 unless the mapper takes the name of a container."""
+    try:
+        mapper.container_name(container_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 async def _configured_container_image(service: Any, mapper: ContainerMapper, container_name: str) -> str:
@@ -423,21 +393,15 @@ async def _run_container_gql_command(
     mutation: GraphQLMutation,
     name: str,
     timeout: int,
-    name_re: re.Pattern = _CONTAINER_NAME_RE,
 ) -> ContainerSSHResponse:
     """
     Run one container mutation from the container mapper over the VyOS GraphQL API.
 
     name is a container name (restart) or an image reference (the image
-    operations, with name_re=_IMAGE_REF_RE); it is validated against name_re.
+    operations), which the route has checked.
     The API key and the name are sent as GraphQL variables, so neither is
     written into the mutation text.
     """
-    # --- Name validation ---
-    if not name or not name_re.fullmatch(name):
-        detail = _INVALID_IMAGE_REF if name_re is _IMAGE_REF_RE else _INVALID_CONTAINER_NAME
-        raise HTTPException(status_code=400, detail=detail)
-
     # --- Session / credential checks (SSH key still required) ---
     user = getattr(request.state, "user", None)
     if not user:
@@ -650,32 +614,15 @@ async def container_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = ContainerBatchBuilder(version=service.get_version())
 
-        # The mapper raises ValueError for a 1.5-only leaf on 1.4 and for a
-        # macvlan parent that is not an interface name. Catch it only around this loop: execute_batch raises ValueError for an empty
-        # batch, and that stays a 500.
+        # The mapper raises ValueError for a 1.5-only leaf on 1.4, for a
+        # container, network or registry name it refuses and for a macvlan
+        # parent that is not an interface name. Catch it only around this loop:
+        # execute_batch raises ValueError for an empty batch, and that stays a 500.
         try:
             for operation in body.operations:
                 _refuse_appliance_stack_batch(operation.op, operation.value)
-                # Ops whose first arg is a container/network/registry name
-                # must match that name's regex. Prevents seeding the VyOS config
-                # with names containing shell metacharacters or leading hyphens
-                # that downstream SSH ops would later reject.
-                name_pattern = next(
-                    (
-                        pattern
-                        for prefix, pattern in _NAME_PREFIXED_BUILDER_OPS.items()
-                        if operation.op.startswith(prefix)
-                    ),
-                    None,
-                )
                 # Environment and sysctl values commit empty on both labs.
-                call_comma_batch_op(
-                    builder,
-                    operation.op,
-                    operation.value,
-                    may_be_empty=("value",),
-                    name_pattern=name_pattern,
-                )
+                call_comma_batch_op(builder, operation.op, operation.value, may_be_empty=("value",))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -843,7 +790,7 @@ async def container_image_pull_ref(request: Request, body: ContainerImageRefRequ
     service = get_session_vyos_service(request)
     mapper = _container_mapper(service)
     return await _run_container_gql_command(
-        request, service, mapper.add_image_mutation(), body.image, _GQL_IMAGE_TIMEOUT, name_re=_IMAGE_REF_RE
+        request, service, mapper.add_image_mutation(), body.image, _GQL_IMAGE_TIMEOUT
     )
 
 
@@ -856,7 +803,7 @@ async def container_image_delete_ref(request: Request, body: ContainerImageRefRe
     service = get_session_vyos_service(request)
     mapper = _container_mapper(service)
     return await _run_container_gql_command(
-        request, service, mapper.delete_image_mutation(), body.image, _GQL_QUICK_TIMEOUT, name_re=_IMAGE_REF_RE
+        request, service, mapper.delete_image_mutation(), body.image, _GQL_QUICK_TIMEOUT
     )
 
 
@@ -871,12 +818,12 @@ async def container_image_pull_configured(request: Request, body: ContainerImage
     pull that ref.
     """
     await require_write_permission(request, FeatureGroup.CONTAINER)
-    _require_container_name(body.container_name)
     service = get_session_vyos_service(request)
     mapper = _container_mapper(service)
+    _require_container_name(mapper, body.container_name)
     image = await _configured_container_image(service, mapper, body.container_name)
     return await _run_container_gql_command(
-        request, service, mapper.add_image_mutation(), image, _GQL_IMAGE_TIMEOUT, name_re=_IMAGE_REF_RE
+        request, service, mapper.add_image_mutation(), image, _GQL_IMAGE_TIMEOUT
     )
 
 
@@ -888,15 +835,15 @@ async def container_image_delete(request: Request, body: ContainerImageRequest):
     image is resolved from the container's config first.
     """
     await require_write_permission(request, FeatureGroup.CONTAINER)
-    _require_container_name(body.container_name)
     if appliance_mode.is_appliance() and appliance_mode.is_stack_container(body.container_name):
         raise HTTPException(status_code=400, detail=appliance_mode.STACK_GUARD_DETAIL)
     service = get_session_vyos_service(request)
     mapper = _container_mapper(service)
+    _require_container_name(mapper, body.container_name)
     image = await _configured_container_image(service, mapper, body.container_name)
     _refuse_stack_image(image)
     return await _run_container_gql_command(
-        request, service, mapper.delete_image_mutation(), image, _GQL_QUICK_TIMEOUT, name_re=_IMAGE_REF_RE
+        request, service, mapper.delete_image_mutation(), image, _GQL_QUICK_TIMEOUT
     )
 
 
@@ -904,9 +851,9 @@ async def container_image_delete(request: Request, body: ContainerImageRequest):
 async def container_restart(request: Request, body: ContainerImageRequest):
     """Restart a running container (restart container name <name>)."""
     await require_write_permission(request, FeatureGroup.CONTAINER)
-    _require_container_name(body.container_name)
     service = get_session_vyos_service(request)
     mapper = _container_mapper(service)
+    _require_container_name(mapper, body.container_name)
     return await _run_container_gql_command(
         request, service, mapper.restart_mutation(), body.container_name, _GQL_QUICK_TIMEOUT
     )
@@ -973,10 +920,10 @@ async def get_container_images(http_request: Request):
 async def get_container_log(http_request: Request, body: ContainerImageRequest):
     """Return log output for a container."""
     await require_read_permission(http_request, FeatureGroup.CONTAINER)
-    _require_container_name(body.container_name)
     try:
         service = get_session_vyos_service(http_request)
         mapper = _container_mapper(service)
+        _require_container_name(mapper, body.container_name)
         output = await _show_output(service, mapper.get_log_show_path(body.container_name), _LOG_SHOW_FAILED)
         return ContainerSSHResponse(success=True, output=output.strip() or None, error=None)
     except HTTPException:
