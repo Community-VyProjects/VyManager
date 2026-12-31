@@ -55,7 +55,7 @@ function NameBadges({ names }: { names: string[] }) {
   return (
     <div className="flex flex-wrap gap-1">
       {names.map((name) => (
-        <Badge key={name} variant="outline" className="font-mono text-xs">{name}</Badge>
+        <Badge key={name} variant="outline" className="font-mono text-xs whitespace-normal break-all text-left">{name}</Badge>
       ))}
     </div>
   );
@@ -230,7 +230,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                         {user.disabled && <Badge variant="secondary">{tc("disabled")}</Badge>}
                       </div>
                       {user.home_directory && (
-                        <div className="font-mono text-xs text-muted-foreground">{user.home_directory}</div>
+                        <div className="font-mono text-xs text-muted-foreground whitespace-normal break-all">{user.home_directory}</div>
                       )}
                     </TableCell>
                     <TableCell>{user.full_name || <span className="text-muted-foreground">—</span>}</TableCell>
@@ -305,8 +305,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                         )}
                       </div>
                     </TableCell>
-                    {supportsPrincipals && <TableCell><NameBadges names={user.principals} /></TableCell>}
-                    {supportsUserGroups && <TableCell><NameBadges names={user.operator_groups} /></TableCell>}
+                    {supportsPrincipals && <TableCell className="whitespace-normal"><NameBadges names={user.principals} /></TableCell>}
+                    {supportsUserGroups && <TableCell className="whitespace-normal"><NameBadges names={user.operator_groups} /></TableCell>}
                     {!isReadOnly && (
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
@@ -414,7 +414,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                   groups.map((group) => (
                     <TableRow key={group.name}>
                       <TableCell className="font-mono font-medium">{group.name}</TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-normal">
                         <NameBadges names={group.allow} />
                       </TableCell>
                       {!isReadOnly && (

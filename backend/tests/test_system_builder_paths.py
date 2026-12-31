@@ -706,20 +706,10 @@ LOGIN_USER_BAD_SHAPES = [
         for name in ("lap\ntop", "lap'top", 'lap"top')
     ],
     *[
-        (("1.4", "1.5"), method, ("192.0.2.1", key), message)
+        (("1.4", "1.5"), method, ("192.0.2.1", key), "server key must be 1 to 128 ASCII characters without white space")
         for method in ("set_radius_server_key", "set_tacacs_server_key")
-        for key, message in (
-            ("it's", "server key must not contain a quote"),
-            ("k" * 129, "server key must be 1 to 128 ASCII"),
-            ("cl\u00e9", "server key must be 1 to 128 ASCII"),
-            ("", "server key must not be empty"),
-        )
+        for key in ("", "it's", 'a"b', "k" * 129, "cl\u00e9", "a key", "k 3\n198.51.100.9:1812 other", "k\nserver=198.51.100.9")
     ],
-    *[
-        (("1.4", "1.5"), "set_radius_server_key", ("192.0.2.1", key), "RADIUS server key must not contain white space")
-        for key in ("k 3", "k 3\n198.51.100.9:1812 other")
-    ],
-    (("1.4", "1.5"), "set_tacacs_server_key", ("192.0.2.1", "k\nserver=198.51.100.9"), "control characters"),
     (("1.4", "1.5"), "set_pre_login_banner", ("_", "Don't"), "pre-login banner must not contain a quote"),
     (("1.4", "1.5"), "set_post_login_banner", ("_", 'a "b"'), "post-login banner must not contain a quote"),
     *[(("1.5",), "set_operator_group_allow", (name, "show"), "operator group must be 1 to 100") for name in ("a b", "a" * 101)],
@@ -766,8 +756,9 @@ def test_the_login_user_values_the_lab_takes(version):
         assert _run(version, "set_user_plaintext_password", ("alice", text)) == [("set", path)]
     banner = ["system", "login", "banner", "pre-login", "Line 1\nLine 2"]
     assert _run(version, "set_pre_login_banner", ("_", "Line 1\nLine 2")) == [("set", banner)]
-    tacacs = ["system", "login", "tacacs", "server", "192.0.2.1", "key", "a key"]
-    assert _run(version, "set_tacacs_server_key", ("192.0.2.1", "a key")) == [("set", tacacs)]
+    for protocol in ("radius", "tacacs"):
+        path = ["system", "login", protocol, "server", "192.0.2.1", "key", "k!#=~" + "k" * 123]
+        assert _run(version, f"set_{protocol}_server_key", ("192.0.2.1", path[-1])) == [("set", path)]
     for body in ("AAAA", "AAAAAA==", "AAAAAA+/AAA="):
         path = [*user, "authentication", "public-keys", "me@my laptop", "key", body]
         assert _run(version, "set_user_public_key", ("alice", "me@my laptop", body)) == [("set", path)]

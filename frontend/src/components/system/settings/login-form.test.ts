@@ -143,41 +143,36 @@ describe("authServerProblem", () => {
   ];
 
   it("needs a new address and a key on add", () => {
-    assert.equal(authServerProblem("tacacs", { server: "", key: "k", disable: false }, servers, null), "serverRequired");
-    assert.equal(authServerProblem("tacacs", { server: " 10.0.0.1 ", key: "k", disable: false }, servers, null), "exists");
-    assert.equal(authServerProblem("tacacs", { server: "10.0.0.3", key: "", disable: false }, servers, null), "keyRequired");
-    assert.equal(authServerProblem("tacacs", { server: "10.0.0.3", key: "k", disable: false }, servers, null), null);
+    assert.equal(authServerProblem({ server: "", key: "k", disable: false }, servers, null), "serverRequired");
+    assert.equal(authServerProblem({ server: " 10.0.0.1 ", key: "k", disable: false }, servers, null), "exists");
+    assert.equal(authServerProblem({ server: "10.0.0.3", key: "", disable: false }, servers, null), "keyRequired");
+    assert.equal(authServerProblem({ server: "10.0.0.3", key: "k", disable: false }, servers, null), null);
   });
 
   it("reads a key of only spaces as none", () => {
-    assert.equal(authServerProblem("tacacs", { server: "10.0.0.3", key: "  ", disable: false }, servers, null), "keyRequired");
-    assert.equal(authServerProblem("tacacs", { server: "", key: "  ", disable: false }, servers, "10.0.0.1"), null);
+    assert.equal(authServerProblem({ server: "10.0.0.3", key: "  ", disable: false }, servers, null), "keyRequired");
+    assert.equal(authServerProblem({ server: "", key: "  ", disable: false }, servers, "10.0.0.1"), null);
   });
 
   it("refuses the mask typed as a key, on add and on edit", () => {
-    assert.equal(authServerProblem("tacacs", { server: "10.0.0.3", key: "***", disable: false }, servers, null), "secretIsMask");
-    assert.equal(authServerProblem("tacacs", { server: "", key: " *** ", disable: false }, servers, "10.0.0.1"), "secretIsMask");
+    assert.equal(authServerProblem({ server: "10.0.0.3", key: "***", disable: false }, servers, null), "secretIsMask");
+    assert.equal(authServerProblem({ server: "", key: " *** ", disable: false }, servers, "10.0.0.1"), "secretIsMask");
   });
 
-  it("refuses a key the router or its RADIUS file cannot hold", () => {
-    const check = (protocol: "radius" | "tacacs", key: string) =>
-      authServerProblem(protocol, { server: "10.0.0.3", key, disable: false }, servers, null);
-    for (const protocol of ["radius", "tacacs"] as const) {
-      for (const key of ["it's", 'a"b', "k".repeat(129), "cl\u00e9"]) assert.equal(check(protocol, key), "keyInvalid", key);
-      assert.equal(check(protocol, "k".repeat(128)), null);
-    }
-    assert.equal(check("radius", "a key"), "radiusKeySpace");
-    assert.equal(check("tacacs", "a key"), null);
+  it("refuses a key the router or its login modules cannot hold", () => {
+    const check = (key: string) => authServerProblem({ server: "10.0.0.3", key, disable: false }, servers, null);
+    for (const key of ["it's", 'a"b', "k".repeat(129), "cl\u00e9", "a key"]) assert.equal(check(key), "keyInvalid", key);
+    assert.equal(check("k".repeat(128)), null);
   });
 
   it("keeps the key on edit when left blank", () => {
-    assert.equal(authServerProblem("tacacs", { server: "", key: "", disable: false }, servers, "10.0.0.2"), null);
+    assert.equal(authServerProblem({ server: "", key: "", disable: false }, servers, "10.0.0.2"), null);
   });
 
   it("refuses to disable the last enabled server", () => {
-    assert.equal(authServerProblem("tacacs", { server: "", key: "", disable: true }, servers, "10.0.0.1"), "lastEnabledServer");
-    assert.equal(authServerProblem("tacacs", { server: "10.0.0.3", key: "k", disable: true }, [], null), "lastEnabledServer");
-    assert.equal(authServerProblem("tacacs", { server: "10.0.0.3", key: "k", disable: true }, servers, null), null);
+    assert.equal(authServerProblem({ server: "", key: "", disable: true }, servers, "10.0.0.1"), "lastEnabledServer");
+    assert.equal(authServerProblem({ server: "10.0.0.3", key: "k", disable: true }, [], null), "lastEnabledServer");
+    assert.equal(authServerProblem({ server: "10.0.0.3", key: "k", disable: true }, servers, null), null);
   });
 });
 

@@ -61,7 +61,7 @@ describe("system settings confirms", () => {
   });
 
   it("locks every control of the login dialogs while they save", () => {
-    for (const file of ["UserModal.tsx", "SshKeyModal.tsx", "OperatorGroupModal.tsx"]) {
+    for (const file of ["UserModal.tsx", "SshKeyModal.tsx", "OperatorGroupModal.tsx", "AuthServerModal.tsx"]) {
       const source = read(file);
       assert.match(source, /<fieldset disabled=\{loading\}/, file);
       // Radix controls and chip lists take the flag themselves.

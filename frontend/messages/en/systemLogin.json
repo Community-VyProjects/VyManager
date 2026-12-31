@@ -104,8 +104,7 @@
     "removeRadiusSectionConfirm": "Remove every RADIUS server and setting?",
     "removeTacacsSectionTitle": "Remove TACACS+",
     "removeTacacsSectionConfirm": "Remove every TACACS+ server and setting?",
-    "keyInvalid": "The shared key must be at most 128 ASCII characters without a quote.",
-    "radiusKeySpace": "A RADIUS shared key cannot contain a space."
+    "keyInvalid": "The shared key must be at most 128 ASCII characters without spaces or quotes."
   },
   "operatorGroups": {
     "addGroup": "Add Group",

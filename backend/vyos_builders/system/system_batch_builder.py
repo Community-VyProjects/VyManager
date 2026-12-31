@@ -107,6 +107,13 @@ _LOGIN_NAME = re.compile(r"[-_a-zA-Z0-9.]{1,100}")
 # The lab ``base64`` validator skips characters outside the alphabet, a line break included, and the
 # key is written to authorized_keys as it stands.
 _BASE64 = re.compile(r"(?=.)(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
+# A RADIUS or TACACS+ server key. Both labs also take white space at set, but the login modules read the
+# key as one word of a line in a config file: the rest is lost, or a line break starts another server.
+_SERVER_KEY = re.compile(r"(?:(?!['\"])[!-~]){1,128}")
+# The directories both labs take. Their regexes differ on a closing slash (1.5 only) and on ``/``
+# and a relative path (1.4 only). The commit gives the user everything below the directory, so
+# ``/`` and a ``.`` or ``..`` part, which can lead out of the path shown, are refused.
+_HOME_DIRECTORY = re.compile(r"(?:/(?!\.{1,2}(?:/|$))[-_a-zA-Z0-9.]+)+")
 
 
 def _has_control(value: str) -> bool:
@@ -122,14 +129,9 @@ def _one_line(label: str, value: str) -> str:
 
 
 def _server_key(label: str, key: str) -> str:
-    """The lab takes 1 to 128 ASCII characters, a line break included, and writes the key to a config file as it stands."""
-    if not key.isascii() or len(key) > 128:
-        raise ValueError(f"{label} must be 1 to 128 ASCII characters")
-    return _one_line(label, key)
-# The directories both labs take. Their regexes differ on a closing slash (1.5 only) and on ``/``
-# and a relative path (1.4 only). The commit gives the user everything below the directory, so
-# ``/`` and a ``.`` or ``..`` part, which can lead out of the path shown, are refused.
-_HOME_DIRECTORY = re.compile(r"(?:/(?!\.{1,2}(?:/|$))[-_a-zA-Z0-9.]+)+")
+    if not _SERVER_KEY.fullmatch(key):
+        raise ValueError(f"{label} must be 1 to 128 ASCII characters without white space or quotes")
+    return key
 
 
 class SystemBatchBuilder(BatchBuilder):
@@ -492,9 +494,6 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_radius_server_path(server))
 
     def set_radius_server_key(self, server: str, key: str) -> "SystemBatchBuilder":
-        # The key is one word of a space-separated line in pam_radius_auth.conf.
-        if any(ch.isspace() for ch in key):
-            raise ValueError("RADIUS server key must not contain white space")
         return self.add_set(self.mapper.get_radius_server_key_path(server, _server_key("RADIUS server key", key)))
 
     def set_radius_server_port(self, server: str, port: str) -> "SystemBatchBuilder":

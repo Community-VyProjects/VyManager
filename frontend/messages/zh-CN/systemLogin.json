@@ -104,8 +104,7 @@
     "removeRadiusSectionConfirm": "移除所有 RADIUS 服务器和设置？",
     "removeTacacsSectionTitle": "移除 TACACS+",
     "removeTacacsSectionConfirm": "移除所有 TACACS+ 服务器和设置？",
-    "keyInvalid": "共享密钥最多 128 个 ASCII 字符，且不能包含引号。",
-    "radiusKeySpace": "RADIUS 共享密钥不能包含空格。"
+    "keyInvalid": "共享密钥最多 128 个 ASCII 字符，且不能包含空格或引号。"
   },
   "operatorGroups": {
     "addGroup": "添加组",

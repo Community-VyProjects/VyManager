@@ -79,8 +79,9 @@ export type SshKeyProblem =
 /**
  * Add mode (`existing` = the user's key names) needs a new name, a type and the key body; edit mode only
  * a type. A name with a comma is refused in both: the batch splits `name,value` on the first comma, so an
- * edit would write another key. A quote in the name is refused by the router. The body is the base64 part of a public key file, without its type and
- * comment. The options are the one text whose double quotes are stored escaped; a single quote is refused.
+ * edit would write another key. The router refuses a quote in the name. The body is the base64 part of a
+ * public key file, without its type and comment. The options are the one text whose double quotes are
+ * stored escaped; a single quote is refused.
  */
 export function sshKeyProblem(
   draft: { keyName: string; keyType: string; keyData: string; options: string },
@@ -101,15 +102,14 @@ export function sshKeyProblem(
 }
 
 /** Keys under `auth` in the systemLogin messages; `exists` is the shared "already configured". */
-export type AuthServerProblem = "serverRequired" | "exists" | "keyRequired" | "keyInvalid" | "radiusKeySpace" | "lastEnabledServer" | SecretMaskProblem;
+export type AuthServerProblem = "serverRequired" | "exists" | "keyRequired" | "keyInvalid" | "lastEnabledServer" | SecretMaskProblem;
 
 /**
  * A new server needs an unused address and a key (the lab refuses a server without one). A key is up to 128
- * ASCII characters without a quote, and a RADIUS key is one word of a space-separated file. The last
- * enabled server cannot be disabled ("All servers are disabled").
+ * ASCII characters without a quote; the router's login modules read it as one word, so a space would cut
+ * it. The last enabled server cannot be disabled ("All servers are disabled").
  */
 export function authServerProblem(
-  protocol: "radius" | "tacacs",
   draft: { server: string; key: string; disable: boolean },
   servers: { server: string; disable: boolean }[],
   editing: string | null,
@@ -123,8 +123,7 @@ export function authServerProblem(
   const mask = secretMaskProblem(null, draft.key);
   if (mask) return mask;
   const key = secretText(draft.key);
-  if (key && !/^(?:(?!['"])[ -~]){1,128}$/.test(key)) return "keyInvalid";
-  if (protocol === "radius" && key.includes(" ")) return "radiusKeySpace";
+  if (key && !/^(?:(?!['"])[!-~]){1,128}$/.test(key)) return "keyInvalid";
   if (draft.disable) {
     const othersEnabled = servers.some((s) => s.server !== editing && !s.disable);
     if (!othersEnabled) return "lastEnabledServer";
