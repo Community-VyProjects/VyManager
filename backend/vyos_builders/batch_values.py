@@ -14,8 +14,8 @@ def extra_part_note(
     where free text may hold the separator, so only a refusal shows that the
     part was one too many: with the first text of the last value alone, ``call``
     refuses in other words or not at all. The same words mean another value, or
-    the op itself, was refused. A colon is never looked at: IPv6 and MAC addresses are full of
-    them.
+    the op itself, was refused. A colon is never looked at: IPv6 and MAC
+    addresses are full of them.
     """
     if separator == ":" or not parts or separator not in parts[-1]:
         return None

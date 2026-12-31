@@ -345,6 +345,7 @@ PROTOCOL = "protocol must be one of: bgp, ospf"
     # The last value starts with the comma, or is nothing else.
     ("set_metric", "bgp,,10", METRIC, 2),
     ("set_metric", "rip,,10", PROTOCOL, None),
+    ("set_metric", "bgp,,", METRIC, None),
     ("set_metric", "rip,,", PROTOCOL, None),
     ("delete_gated", "bgp,10", "gated is not supported on this device", None),
     # A defaulted parameter: the method counts its values itself.
