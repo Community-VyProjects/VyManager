@@ -37,6 +37,10 @@ NOT_BROWSER_ONLY = {
     ("POST", "/session/instances/{instance_id}/router-access"): "managed_instance applies the limits",
     ("POST", "/session/instances/{instance_id}/router-access/save"): "managed_instance applies the limits",
     ("DELETE", "/session/instances/{instance_id}/router-access"): "managed_instance applies the limits",
+    ("POST", "/vyos/monitoring/instances/{instance_id}/ssh-key/generate"): "managed_instance applies the limits",
+    ("POST", "/vyos/monitoring/instances/{instance_id}/ssh-key/mark-configured"): "managed_instance applies the limits",
+    ("DELETE", "/vyos/monitoring/instances/{instance_id}/ssh-key"): "managed_instance applies the limits",
+    ("POST", "/vyos/monitoring/instances/{instance_id}/ssh-host-key/reset"): "managed_instance applies the limits",
     ("POST", "/dashboard/layout"): "the look of the owner's dashboard",
     ("PUT", "/user/table-layouts/{key}"): "the look of the owner's tables",
     ("DELETE", "/user/table-layouts/{key}"): "the look of the owner's tables",
@@ -62,11 +66,20 @@ READ_BY_A_LIMITED_TOKEN = {
     ("GET", "/user-management/my-permissions"): "on the instance the request names",
     ("GET", "/dashboard/layout"): "the look of the owner's dashboard",
     ("GET", "/user/table-layouts"): "the look of the owner's tables",
+    ("GET", "/vyos/bug-report/status"): "the owner's GitHub connection: #2626",
+    ("GET", "/vyos/monitoring/instances/{instance_id}/ssh-key/status"): "managed_instance applies the limits",
+    ("GET", "/vyos/operations"): "what the backend can do, the same for everyone",
+    ("GET", "/vyos/operations/{feature:path}"): "what the backend can do, the same for everyone",
+    ("GET", "/vyos/sites/{site_id}/updates"): "filtered",
+    ("GET", "/vyos/version/check"): "public",
 }
 
 
 def _about_one_router(path):
-    return path.startswith("/vyos/") and not path.startswith("/vyos/bug-report/")
+    """Whether the route acts on the router the request names, which the session middleware holds to the limits."""
+    return path.startswith("/vyos/") and not path.startswith((
+        "/vyos/bug-report/", "/vyos/monitoring/instances/", "/vyos/operations", "/vyos/sites/", "/vyos/version/",
+    ))
 
 
 def _guarded_by(guard):
@@ -96,7 +109,7 @@ def test_the_logins_of_the_owner_are_read_in_a_browser_only():
 
 
 def test_every_read_outside_a_router_is_refused_to_a_limited_token_or_says_why_not():
-    reads = {key for key in ROUTES if key[0] == "GET" and not key[1].startswith("/vyos/")}
+    reads = {key for key in ROUTES if key[0] == "GET" and not _about_one_router(key[1])}
     assert reads - set(BROWSER_ONLY) - set(NOT_LIMITED) == set(READ_BY_A_LIMITED_TOKEN)
     assert not set(NOT_LIMITED) & set(READ_BY_A_LIMITED_TOKEN)
 

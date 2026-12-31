@@ -157,6 +157,7 @@ def test_a_token_limited_to_an_instance_does_not_reach_its_neighbour(token_clien
             "GET", f"/vyos/sites/{IDS['site_a']}/updates?refresh=true", instance=IDS["instance_a"]).json()
         assert {i["instance_id"] for i in updates["instances"]} == set(contacted) == reached
         assert updates["total"] == len(reached)
+    assert unlimited("DELETE", f"/session/instances/{made.json()['id']}").status_code == 200
 
 
 def test_the_lists_of_a_member_stay_within_the_limits_of_the_token(adversarial_world):

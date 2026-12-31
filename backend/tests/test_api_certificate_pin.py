@@ -797,6 +797,8 @@ class _Conn:
         self.rows_asked: List[str] = []
 
     async def fetchval(self, query, *args):
+        if query.endswith(" FOR UPDATE"):
+            self.rows_asked.append(query)
         return "org-1" if '"orgId"' in query else self.role
 
     async def fetchrow(self, query, *args):
@@ -883,7 +885,7 @@ def test_the_reset_holds_the_instance_row_and_the_read_does_not(_same_org):
     read, reset = _Conn(), _Conn()
     asyncio.run(session_router.get_api_certificate(_request(), "inst-1", cast(Any, read)))
     asyncio.run(session_router.reset_api_certificate(_request(), "inst-1", cast(Any, reset)))
-    assert [conn.rows_asked[-1].endswith(" FOR UPDATE OF i") for conn in (read, reset)] == [False, True]
+    assert [conn.rows_asked[0].endswith(" FOR UPDATE") for conn in (read, reset)] == [False, True]
 
 
 @pytest.mark.parametrize("handler", ["get_api_certificate", "reset_api_certificate"])

@@ -46,7 +46,7 @@ from fastapi_permissions import (
     require_browser_login,
     require_super_admin,
 )
-from managed_instance import UNCHANGED, managed_instance, write_ssh_key
+from managed_instance import UNCHANGED, lock_instance, managed_instance, write_ssh_key
 from user_emails import lower_case_emails_once_committed
 from rbac_permissions import highest_grant_role, is_super_admin
 from record_name import RecordName
@@ -1059,9 +1059,10 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
                 detail="Only site ADMIN users can delete sites"
             )
 
-        # Verify site exists and belongs to the caller's organization
+        # Verify site exists and belongs to the caller's organization. The row is locked: no
+        # instance is moved into the site between the list below and the delete.
         site_org = await conn.fetchval(
-            'SELECT "orgId" FROM sites WHERE id = $1',
+            'SELECT "orgId" FROM sites WHERE id = $1 FOR UPDATE',
             site_id
         )
 
@@ -1215,6 +1216,8 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
         raise
     except asyncpg.UniqueViolationError:
         raise HTTPException(status_code=409, detail=_INSTANCE_NAME_TAKEN)
+    except asyncpg.ForeignKeyViolationError:
+        raise HTTPException(status_code=404, detail="Site not found")  # deleted since it was looked up
     except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -1254,11 +1257,12 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
             )
 
         # Verify instance exists and its site is in the caller's organization. The row is locked: the
-        # address and the key checked below are the ones this update changes.
+        # address compared below is the one this update changes.
+        await lock_instance(conn, instance_id)
         previous = await conn.fetchrow(
             'SELECT i.host, i.port, i.protocol, i."verifySsl", i."sshPort", i."sshUsername", i."vyosVersion", i.timeout,'
             ' i."commitConfirmEnabled", i."commitConfirmMinutes", s."orgId" AS org_id'
-            ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1 FOR UPDATE OF i',
+            ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
             instance_id,
         )
         if previous is None or previous["org_id"] is None:
@@ -1449,6 +1453,8 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
         raise
     except asyncpg.UniqueViolationError:
         raise HTTPException(status_code=409, detail=_INSTANCE_NAME_TAKEN)
+    except asyncpg.ForeignKeyViolationError:
+        raise HTTPException(status_code=404, detail="Target site not found")  # deleted since it was looked up
     except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")

@@ -163,7 +163,8 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
     """
     Fleet-wide ``show system updates`` rollup for one site.
 
-    Only instances the user is permitted to see are included. Results are served
+    Only instances the user is permitted to see are included, and of those only
+    the ones a limited API token is limited to. Results are served
     from a short-lived cache unless ``refresh=true`` is passed.
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)

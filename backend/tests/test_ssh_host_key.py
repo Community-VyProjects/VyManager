@@ -1017,6 +1017,10 @@ class _HostKeyConn:
     async def fetchrow(self, query, *args):
         return {"instance_id": args[0], "site_id": "site-1", "org_id": self.org_id}
 
+    async def fetchval(self, query, *args):
+        assert query == "SELECT 1 FROM instances WHERE id = $1 FOR UPDATE"
+        return 1
+
     async def execute(self, query, *args):
         self.deleted.append((query, args))
 

@@ -399,7 +399,7 @@ export function InstanceModal({
 
                     <div className="space-y-2">
                       <Label htmlFor="instance-api-key" className={apiKeyRequired ? "required" : undefined}>
-                        {isEdit ? t("instanceModal.newApiKey") : t("instanceModal.apiKey")}
+                        {apiKeyRequired ? t("instanceModal.apiKey") : t("instanceModal.newApiKey")}
                       </Label>
                       <Input
                         id="instance-api-key"
