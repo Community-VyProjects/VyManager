@@ -7,10 +7,20 @@ host. A change of host or port, or from HTTPS to HTTP, takes the key in the same
 import pytest
 from fastapi import HTTPException
 
-from tests.test_session_update_cleared_fields import INSTANCE_ROW, NOT_SET, _session_stubs, _update_instance  # noqa: F401
+from routers.session import session as session_router
+from tests.test_session_update_cleared_fields import INSTANCE_ROW, NOT_SET, _update_instance
 
 HTTP_ROW = {**INSTANCE_ROW, "protocol": "http"}
 ELSEWHERE = [{"host": "198.51.100.9"}, {"port": 8443}, {"protocol": "http"}]
+
+
+@pytest.fixture(autouse=True)
+def _one_organization_and_no_ssh_pin(monkeypatch):
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(session_router, "assert_row_in_acting_org", nothing)
+    monkeypatch.setattr(session_router, "forget_replaced_router_pin", nothing)
 
 
 @pytest.mark.parametrize("fields", [*ELSEWHERE, {"host": "198.51.100.9", "name": "edge-2"}, {"host": "192.0.2.1", "port": 8443}])
