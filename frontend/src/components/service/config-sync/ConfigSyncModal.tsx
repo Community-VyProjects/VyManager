@@ -48,6 +48,7 @@ interface Props {
 export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSuccess }: Props) {
   const t = useTranslations("configSync");
   const tc = useTranslations("common");
+  const tw = useTranslations("wireguard");
   const rangeLabels = {
     portRange: tc("port"),
     timeoutRange: t("modal.timeout"),
@@ -128,8 +129,13 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSu
             <TabsContent value="connection" className="mt-4 space-y-5">
               {/* Sync Mode */}
               <div className="space-y-2">
-                <Label className="text-sm font-medium">{t("modal.syncMode")}</Label>
-                <RadioGroup value={draft.mode} onValueChange={(v) => update({ mode: v })} className="flex gap-6">
+                <p className="text-sm font-medium" id="sync-mode">{t("modal.syncMode")}</p>
+                <RadioGroup
+                  aria-labelledby="sync-mode"
+                  value={draft.mode}
+                  onValueChange={(v) => update({ mode: v })}
+                  className="flex gap-6"
+                >
                   {capabilities.features.mode.values.map((value) => (
                     <div key={value} className="flex items-center space-x-2">
                       <RadioGroupItem value={value} id={`mode-${value}`} />
@@ -173,6 +179,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSu
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label={showKey ? tw("keyVisibility.hide") : tw("keyVisibility.show")}
                         className="absolute right-0 top-0 h-full w-10"
                         onClick={() => setShowKey((v) => !v)}
                       >

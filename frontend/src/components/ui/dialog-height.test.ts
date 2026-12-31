@@ -30,9 +30,15 @@ const SCROLLS = /^overflow(-y)?-(auto|scroll)$/;
 
 const words = (tag: Tag) => classes(tag).map(bare);
 const isColumn = (tag: Tag) => words(tag).includes("flex") && words(tag).includes("flex-col");
-/** The parts of a column that give way when the window is low. */
+/**
+ * The parts of a column that give way when the window is low. Any overflow but visible takes away
+ * the smallest height a part has from its content, as min-h-0 does.
+ */
 const shrinkingParts = (tag: Tag) =>
-  childTags(tag).filter((child) => words(child).includes("min-h-0") || (words(child).some((word) => SCROLLS.test(word)) && !words(child).includes("shrink-0")));
+  childTags(tag).filter((child) => {
+    const own = words(child);
+    return !own.includes("shrink-0") && own.some((word) => word === "min-h-0" || /^overflow(-y)?-(?!visible|x-)/.test(word));
+  });
 
 /**
  * Whether a part that gives way scrolls what no longer fits in it, itself or through the parts that
@@ -44,6 +50,12 @@ function scrolls(part: Tag): boolean {
   return isColumn(part) && inner.length > 0 && inner.every(scrolls);
 }
 
+/** Whether anything in a part can be what scrolls: a scroller, or a component that may hold one. */
+const mayScroll = (part: Tag) =>
+  tags(ts.isJsxOpeningElement(part) ? part.parent : part).some(
+    (tag) => /^[A-Z]/.test(nameOf(tag)) || words(tag).some((word) => SCROLLS.test(word)),
+  );
+
 /** What keeps the end of a dialog out of reach, or null. */
 function dialogProblem(tag: Tag): string | null {
   const own = words(tag);
@@ -54,8 +66,8 @@ function dialogProblem(tag: Tag): string | null {
   const parts = isColumn(tag) ? shrinkingParts(tag) : [];
   if (overflow && !parts.length) return "overflow-hidden in a dialog where no part gives way cuts it off";
   // With a height of its own a ScrollArea or a component further in can be the one that scrolls.
-  if (own.some((word) => HEIGHT.test(word))) return null;
-  return parts.every(scrolls) ? null : "a min-h-0 part gives way but does not scroll, so its end is cut off or lies over the buttons";
+  const works = own.some((word) => HEIGHT.test(word)) ? mayScroll : scrolls;
+  return parts.every(works) ? null : "a part gives way but does not scroll, so its end is cut off or lies over the buttons";
 }
 
 /** Radix sizes the viewport from the height of the ScrollArea, and a max-h-* is not a height. */
@@ -115,6 +127,8 @@ describe("dialogs taller than the window", () => {
       [`<AlertDialogContent className="h-[80vh] flex flex-col overflow-hidden" />`, /no part gives way/],
       [`<DialogContent className="${column}"><form className="flex-1 min-h-0 space-y-4">a</form></DialogContent>`, /does not scroll/],
       [`<DialogContent className="${column}"><form className="flex-1 min-h-0"><div className="flex-1 min-h-0 overflow-y-auto">a</div></form></DialogContent>`, /does not scroll/],
+      [`<DialogContent className="h-[80vh] flex flex-col overflow-hidden"><form className="flex-1 min-h-0 space-y-4">a</form></DialogContent>`, /does not scroll/],
+      [`<DialogContent className="flex flex-col"><div className="flex-1 overflow-hidden"><ScrollArea className="h-full">a</ScrollArea></div></DialogContent>`, /does not scroll/],
       [`<DialogContent className="${column}"><ScrollArea className="flex-1 min-h-0">a</ScrollArea></DialogContent>`, /does not scroll/],
       [`<DialogContent className="flex flex-col"><Tabs className="flex flex-col flex-1 min-h-0"><TabsContent className="flex-1 min-h-0"><ScrollArea className="h-[420px]">a</ScrollArea></TabsContent></Tabs></DialogContent>`, /does not scroll/],
     ] as const) {
