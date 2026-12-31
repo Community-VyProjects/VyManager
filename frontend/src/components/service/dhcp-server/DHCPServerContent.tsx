@@ -1424,6 +1424,7 @@ export function DHCPServerContent() {
                 onSuccess={reloadConfig}
                 classes={config.client_classes ?? []}
                 networks={config.shared_networks}
+                refreshing={refreshing}
               />
             )}
 

@@ -70,7 +70,7 @@ export function clientClassDeleteCheck(name: string, server: SchemaRaw): SchemaC
         .map(([id]) => clientClassUser(subnet, id)),
     ]),
   );
-  return clientClassIssue(clientClassDeleteProblem(deleted, classes.filter((item) => item !== deleted), users));
+  return clientClassDeleteProblem(deleted, classes.filter((item) => item !== deleted), users);
 }
 
 export const rangeV6Check: SchemaCheck = (read) =>

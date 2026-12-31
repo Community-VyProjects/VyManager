@@ -157,6 +157,19 @@ def test_client_class_relay_value_is_what_the_lab_takes(op, builder_cls, args, l
         _relay_value(op, builder_cls, args, " ")
 
 
+@pytest.mark.parametrize("leaf", ["circuit_id", "remote_id"])
+def test_vrf_client_class_relay_ops_check_the_class_name(leaf):
+    op = f"vrf_dhcp_client_class_relay_agent_information_{leaf}"
+    base = ["vrf", "name", "T-V", "service", "dhcp-server", "client-class", "LAN", "relay-agent-information"]
+    builder = VrfBatchBuilder("1.5")
+    call_comma_batch_op(builder, f"delete_{op}", "T-V,LAN")
+    assert builder.get_operations()[-1]["path"] == [*base, leaf.replace("_", "-")]
+    for name in ("a b", "a'b"):
+        for verb, value in (("set", f"T-V,{name},ge"), ("delete", f"T-V,{name}")):
+            with pytest.raises(ValueError, match="client-class name must start with"):
+                call_comma_batch_op(VrfBatchBuilder("1.5"), f"{verb}_{op}", value)
+
+
 def test_split_packed_value_keeps_extra_pipes_on_the_last_arg():
     from routers.dhcp_server.dhcp_server import split_packed_value
 

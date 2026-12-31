@@ -58,6 +58,23 @@ describe("clientClassOperations", () => {
     }
   });
 
+  it("the modal takes no change while the page re-reads the classes it checks against", () => {
+    const read = (file: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), file), "utf8");
+    const modal = read("DHCPClientClassModal.tsx");
+    assert.match(modal, /const busy = loading \|\| refreshing;/);
+    assert.match(modal, /<fieldset disabled=\{busy\}/);
+    assert.match(modal, /<Button onClick=\{saveDraft\} disabled=\{busy \|\|/);
+    assert.doesNotMatch(modal, /disabled=\{loading/);
+    assert.match(read("DHCPServerContent.tsx"), /<DHCPClientClassModal\b(?:(?!\/>)[\s\S])*?refreshing=\{refreshing\}/);
+  });
+
+  it("the modal drops the refusal and the draft of a class that is no longer in the form", () => {
+    const modal = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "DHCPClientClassModal.tsx"), "utf8");
+    assert.match(modal, /const editDraft = \(next: Draft\) => \{\s*setDraft\(next\);\s*setError\(null\);\s*\};/);
+    assert.equal(modal.match(/onClick=\{\(\) =>\s*editDraft\(/g)?.length, 2);
+    assert.match(modal, /onSuccess\(\);\s*if \(draft\.originalName === item\.name\) setDraft\(emptyDraft\(\)\);/);
+  });
+
   it("the modal rejects a taken name before it saves", () => {
     const text = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "DHCPClientClassModal.tsx"),

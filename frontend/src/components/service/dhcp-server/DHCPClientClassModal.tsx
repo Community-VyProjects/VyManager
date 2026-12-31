@@ -40,6 +40,8 @@ interface DHCPClientClassModalProps {
   classes: DHCPClientClass[];
   /** The shared networks, whose subnets and ranges name the classes. */
   networks: DHCPSharedNetwork[];
+  /** The page re-reads the device: `classes` and `networks` can still be the ones before the last save. */
+  refreshing: boolean;
 }
 
 type Draft = ClientClassDraft;
@@ -58,6 +60,7 @@ export function DHCPClientClassModal({
   onSuccess,
   classes,
   networks,
+  refreshing,
 }: DHCPClientClassModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
@@ -66,6 +69,13 @@ export function DHCPClientClassModal({
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busy = loading || refreshing;
+
+  // Another class in the form: the last refusal was not about it.
+  const editDraft = (next: Draft) => {
+    setDraft(next);
+    setError(null);
+  };
 
   const issueText = ({ problem, params, field }: ClientClassIssue) =>
     t(problem, {
@@ -123,6 +133,7 @@ export function DHCPClientClassModal({
         operations: [{ op: "delete_client_class", value: item.name }],
       });
       onSuccess();
+      if (draft.originalName === item.name) setDraft(emptyDraft());
     } catch (err) {
       setError(caughtMessage(err, t("clientClass.deleteFailed")));
     } finally {
@@ -144,7 +155,7 @@ export function DHCPClientClassModal({
             {t("clientClass.description")}
           </DialogDescription>
         </DialogHeader>
-        <fieldset disabled={loading} className="space-y-3 min-w-0">
+        <fieldset disabled={busy} className="space-y-3 min-w-0">
           {rows.length === 0 && (
             <p className="text-sm text-muted-foreground">{t("clientClass.none")}</p>
           )}
@@ -153,9 +164,9 @@ export function DHCPClientClassModal({
               <button
                 type="button"
                 className="text-left"
-                disabled={loading}
+                disabled={busy}
                 onClick={() =>
-                  setDraft({
+                  editDraft({
                     name: item.name,
                     disable: item.disable,
                     circuitId: item.circuit_id ?? "",
@@ -179,7 +190,7 @@ export function DHCPClientClassModal({
                 variant="ghost"
                 size="icon"
                 onClick={() => removeClass(item)}
-                disabled={loading}
+                disabled={busy}
                 aria-label={tc("removeValue", { value: item.name })}
               >
                 <Trash2 className="h-4 w-4" />
@@ -223,11 +234,11 @@ export function DHCPClientClassModal({
           <FormErrorLine message={error} />
         </fieldset>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setDraft(emptyDraft())} disabled={loading}>
+          <Button variant="outline" onClick={() => editDraft(emptyDraft())} disabled={busy}>
             <Plus className="h-4 w-4 mr-2" />
             {t("clientClass.new")}
           </Button>
-          <Button onClick={saveDraft} disabled={loading || !draft.name.trim()}>
+          <Button onClick={saveDraft} disabled={busy || !draft.name.trim()}>
             {loading ? tc("saving") : t("clientClass.save")}
           </Button>
         </DialogFooter>
