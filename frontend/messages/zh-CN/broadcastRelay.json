@@ -16,7 +16,6 @@
     "addInstance": "添加实例",
     "empty": "尚未配置中继实例",
     "colId": "ID",
-    "colInterfaces": "接口",
     "udpPortValue": "UDP/{port}",
     "active": "活动",
     "confirm": {

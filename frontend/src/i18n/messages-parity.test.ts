@@ -169,11 +169,24 @@ function versionLabels(value: string): string[] {
   return VERSION_LABELS.flatMap((pattern) => value.match(pattern)?.[0] ?? []);
 }
 
+/** `{name}` and `{name, plural, ...}` without the name. The braces right inside an argument hold a branch, whose words are text. */
+function withoutArgumentNames(value: string): string {
+  const open: ("argument" | "branch")[] = [];
+  return value.replace(/\{(\w+(?=[,}]))?|\}/g, (part, name?: string) => {
+    if (part === "}") {
+      open.pop();
+      return part;
+    }
+    const branch = open.at(-1) === "argument";
+    open.push(branch ? "branch" : "argument");
+    return branch || !name ? part : "{";
+  });
+}
+
 /** One text however it is typed: ellipsis glyph, argument names, the full stop, capitals after the first letter. */
 function sameText(value: string): string {
-  const text = value
+  const text = withoutArgumentNames(value)
     .replaceAll("…", "...")
-    .replace(/\{\w+\}/g, "{}")
     .replace(/(?<!\.)\.$/, "");
   return text.slice(0, 1) + text.slice(1).toLowerCase();
 }
@@ -189,6 +202,34 @@ function commonCopy(common: Record<string, string>, value: string): string | und
     (key.includes(".") ? common[key] === value : sameText(common[key]) === sameText(value)) ||
     (bare !== value.toLowerCase() && bare === common[key].toLowerCase()),
   );
+}
+
+// Inside one catalog a text has one key, unless a translation tells the keys apart.
+// A table read by a computed name holds one entry per id, so its rows may repeat
+// each other. A key outside the tables does not repeat a row: its caller reads the row.
+const REPEATING_TABLES = [
+  "policyList.errors.", // by save-check problem
+];
+const REPEATS: Record<string, string> = {
+  "common.shown.name": "NAME, spelled for its place",
+  "configChanges.commitNotice.restoredTitle": "a toast title, read by what the commit did",
+  "configChanges.commitNotice.restoredBy": "a sentence of the page bar, with its full stop",
+  "configChanges.commitNotice.discardedBy": "a sentence of the page bar, with its full stop",
+  "dashboard.wireGuard.connected": "read by the peer's status, stream.status by the stream's",
+  "monitoring.traffic.info": "the packet summary column, not the severity",
+  "serviceMonitoring.networkEvent.events.addr": "the event named addr, not the address of the Zabbix server",
+};
+
+/** The groups of keys of one catalog that hold the same text in every locale, without the ones `tables` and `own` allow. */
+function repeatedTexts(catalog: string, texts: Record<string, string>[], tables: readonly string[], own: readonly string[]): string[][] {
+  const groups = new Map<string, string[]>();
+  for (const key of Object.keys(texts[0])) {
+    const text = JSON.stringify(texts.map((keys) => sameText(keys[key].replace(/。$/, ""))));
+    groups.set(text, [...(groups.get(text) ?? []), `${catalog}.${key}`]);
+  }
+  return [...groups.values()]
+    .map((keys) => keys.filter((key) => !own.includes(key)))
+    .filter((keys) => keys.length > 1 && !keys.every((key) => tables.some((prefix) => key.startsWith(prefix))));
 }
 
 /** The common.json key a string holds in brackets after its own text: `common.noted` puts the two together. */
@@ -503,6 +544,42 @@ describe("message catalogs", () => {
     assert.deepEqual(copies, []);
     // A row that exempts nothing any more goes.
     assert.deepEqual([...exempt].sort(), [...LOOKUP_TABLES, ...Object.keys(OWN_WORDS)].sort());
+  });
+
+  it("holds a text once in a catalog", () => {
+    const own = Object.keys(REPEATS);
+    const copies = (repeating: readonly string[], single: readonly string[]) =>
+      [...(catalogs.get("en")?.keys() ?? [])].flatMap((file) => {
+        const texts = locales.map((locale) => catalogs.get(locale)?.get(file) ?? {});
+        return repeatedTexts(file.replace(/\.json$/, ""), texts, [...LOOKUP_TABLES, ...repeating], single).map((keys) => keys.join(" = "));
+      });
+    assert.deepEqual(copies(REPEATING_TABLES, own), []);
+    // A row that exempts nothing any more goes.
+    const without = (rows: readonly string[], row: string) => rows.filter((other) => other !== row);
+    for (const row of REPEATING_TABLES) assert.notDeepEqual(copies(without(REPEATING_TABLES, row), own), [], row);
+    for (const row of own) assert.notDeepEqual(copies(REPEATING_TABLES, without(own, row)), [], row);
+  });
+
+  it("tells a repeated text from a translated difference and a table row", () => {
+    const found = (en: Record<string, string>, zh: Record<string, string>) =>
+      repeatedTexts("a", [en, zh], ["a.errors.", "a.problems."], ["a.own"]);
+    assert.deepEqual(found({ x: "No servers", y: "No Servers." }, { x: "无", y: "无。" }), [["a.x", "a.y"]]);
+    assert.deepEqual(found({ x: "{name} saved", y: "{facility} saved" }, { x: "{name} 已保存", y: "{facility} 已保存" }), [["a.x", "a.y"]]);
+    const routes = (name: string, one: string, other: string) => `{${name}, plural, one {# ${one}} other {# ${other}}}`;
+    assert.deepEqual(found({ x: routes("count", "route", "routes"), y: routes("total", "route", "routes") }, { x: "{count} 条", y: "{total} 条" }), [["a.x", "a.y"]]);
+    for (const [x, y] of [
+      ["{count, plural, one {rule} other {rules}}", "{count, plural, one {zone} other {zones}}"],
+      ["{count, plural, =0 {none} other {# rules}}", "{count, plural, =0 {all} other {# rules}}"],
+      ["{type, select, source {Source} other {Rule}}", "{type, select, source {Origin} other {Rule}}"],
+    ]) {
+      assert.deepEqual(found({ x, y }, { x: "项", y: "项" }), [], x);
+    }
+    const nested = (count: string, name: string) => `{${count}, plural, one {# rule of {${name}}} other {# rules of {${name}}}}`;
+    assert.deepEqual(found({ x: nested("count", "zone"), y: nested("total", "name") }, { x: "项", y: "项" }), [["a.x", "a.y"]]);
+    assert.deepEqual(found({ x: "Shutdown", y: "Shutdown" }, { x: "关闭", y: "已关闭" }), []);
+    assert.deepEqual(found({ "errors.x": "Bad", "problems.x": "Bad" }, { "errors.x": "错", "problems.x": "错" }), []);
+    assert.deepEqual(found({ "errors.x": "Bad", y: "Bad" }, { "errors.x": "错", y: "错" }), [["a.errors.x", "a.y"]]);
+    assert.deepEqual(found({ own: "Bad", y: "Bad" }, { own: "错", y: "错" }), []);
   });
 
   it("finds a copy however it is typed", () => {

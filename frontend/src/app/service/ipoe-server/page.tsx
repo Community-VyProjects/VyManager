@@ -343,7 +343,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
               <div className="flex items-center gap-2">
                 <Network className="h-4 w-4 text-blue-500" />
                 <div>
-                  <p className="text-xs text-muted-foreground">{t("stats.interfaces")}</p>
+                  <p className="text-xs text-muted-foreground">{t("tabs.interfaces")}</p>
                   <p className="font-semibold">{totals.interfaces}</p>
                 </div>
               </div>
@@ -361,7 +361,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
               <div className="flex items-center gap-2">
                 <Server className="h-4 w-4 text-purple-500" />
                 <div>
-                  <p className="text-xs text-muted-foreground">{t("stats.radiusServers")}</p>
+                  <p className="text-xs text-muted-foreground">{t("radius.serversTitle")}</p>
                   <p className="font-semibold">{totals.radius_servers}</p>
                 </div>
               </div>
@@ -370,7 +370,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
               <div className="flex items-center gap-2">
                 <Network className="h-4 w-4 text-green-500" />
                 <div>
-                  <p className="text-xs text-muted-foreground">{t("stats.ipPools")}</p>
+                  <p className="text-xs text-muted-foreground">{t("tabs.ipPools")}</p>
                   <p className="font-semibold">{totals.client_ip_pools}</p>
                 </div>
               </div>
@@ -379,7 +379,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
               <div className="flex items-center gap-2">
                 <Network className="h-4 w-4 text-cyan-500" />
                 <div>
-                  <p className="text-xs text-muted-foreground">{t("stats.ipv6Pools")}</p>
+                  <p className="text-xs text-muted-foreground">{t("tabs.ipv6Pools")}</p>
                   <p className="font-semibold">{totals.client_ipv6_pools}</p>
                 </div>
               </div>

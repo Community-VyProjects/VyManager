@@ -259,9 +259,9 @@ export function UnsavedChangesBanner({ configDiff: diff, commitConfirm: cc, onCo
   const { added, removed, modified } = diff.summary;
   const totalChanges = added + removed + modified;
   const changeDetails = [
-    added > 0 ? t("banner.addedPart", { count: added }) : null,
-    removed > 0 ? t("banner.removedPart", { count: removed }) : null,
-    modified > 0 ? t("banner.modifiedPart", { count: modified }) : null,
+    added > 0 ? t("diff.added", { count: added }) : null,
+    removed > 0 ? t("diff.removed", { count: removed }) : null,
+    modified > 0 ? t("diff.modified", { count: modified }) : null,
   ]
     .filter(Boolean)
     .join(t("banner.separator"));

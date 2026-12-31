@@ -180,7 +180,7 @@ export function TFTPServerContent() {
               {hasWrite && (
                 <Button size="sm" onClick={() => setGeneralOpen(true)} disabled={writeBusy}>
                   {config.configured ? <Pencil className="h-4 w-4 mr-2" /> : <Plus className="h-4 w-4 mr-2" />}
-                  {config.configured ? t("content.editSettings") : t("content.setup")}
+                  {config.configured ? t("content.editSettings") : t("general.setupTitle")}
                 </Button>
               )}
               {hasWrite && config.configured && (
@@ -192,7 +192,7 @@ export function TFTPServerContent() {
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
-                  {t("content.removeService")}
+                  {t("remove.title")}
                 </Button>
               )}
               <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={writeBusy}>
@@ -219,7 +219,7 @@ export function TFTPServerContent() {
                 {hasWrite && (
                   <Button size="sm" onClick={() => setGeneralOpen(true)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
-                    {t("content.setup")}
+                    {t("general.setupTitle")}
                   </Button>
                 )}
               </CardContent>
@@ -237,7 +237,7 @@ export function TFTPServerContent() {
                 <CardContent className="px-4 pb-4">
                   <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
                     <div className="flex flex-col sm:col-span-2">
-                      <dt className="text-xs text-muted-foreground">{t("content.directory")}</dt>
+                      <dt className="text-xs text-muted-foreground">{t("general.directory")}</dt>
                       <dd className="text-sm font-mono">
                         {config.directory ? config.directory : <Dash />}
                       </dd>

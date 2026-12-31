@@ -470,6 +470,28 @@ export function isSnmpMaskProblem(issue: SaveIssue<string>): issue is SNMPMaskPr
   return isSecretMaskProblem(issue.problem);
 }
 
+/** A problem that several SNMP dialogs report in the same words: its text is in `snmp.errors`. */
+export type SNMPSharedProblem =
+  | "addressInvalid"
+  | "targetRequired"
+  | `auth${SecretIssue}`
+  | `privacy${SecretIssue}`;
+
+const SHARED_PROBLEMS: Record<SNMPSharedProblem, true> = {
+  addressInvalid: true,
+  targetRequired: true,
+  authRequired: true,
+  authTooShort: true,
+  authKeyInvalid: true,
+  privacyRequired: true,
+  privacyTooShort: true,
+  privacyKeyInvalid: true,
+};
+
+export function isSnmpSharedProblem(problem: string): problem is SNMPSharedProblem {
+  return problem in SHARED_PROBLEMS;
+}
+
 /**
  * `required`: a value must be typed (nothing stored, or the stored leaf no
  * longer fits). The lab takes `plaintext-password` `.{min,}`, which counts UTF-8
@@ -689,7 +711,7 @@ export function snmpCommunityTypedCheck(
 
 export type SNMPTrapTargetProblem =
   | SaveIssue<
-      | "addressRequired"
+      | "targetRequired"
       | "addressInvalid"
       | "addressExists"
       | "communityRequired"
@@ -707,7 +729,7 @@ export function snmpTrapTargetProblem(
   const blank = normalizeTrapTargetDraft(snmpTrapTargetDraft(null));
   // A typed mask sends nothing but is still an edit to reject.
   if (!isSecretMask(updated.community) && untouched(original, updated, blank, snmpTrapTargetSaveOps)) return null;
-  if (!updated.address) return saveIssue("addressRequired");
+  if (!updated.address) return saveIssue("targetRequired");
   if (!isIPAddress(updated.address)) return saveIssue("addressInvalid", { value: updated.address });
   if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return saveIssue("addressExists", { address: updated.address });
@@ -859,7 +881,7 @@ export function snmpV3UserProblem(
 
 export type SNMPv3TrapTargetProblem =
   | SaveIssue<
-      | "addressRequired"
+      | "targetRequired"
       | "addressInvalid"
       | "addressExists"
       | "portRange"
@@ -887,7 +909,7 @@ export function snmpV3TrapTargetProblem(
     (storedSecretMode(stored) !== null && storedSecretMode(stored) !== credential.secret.mode);
   const edited = unsent(updated.auth, original?.auth) || unsent(updated.privacy, original?.privacy);
   if (!edited && untouched(original, updated, blank, snmpV3TrapTargetSaveOps)) return null;
-  if (!updated.address) return saveIssue("addressRequired");
+  if (!updated.address) return saveIssue("targetRequired");
   if (!isIPAddress(updated.address)) return saveIssue("addressInvalid", { value: updated.address });
   if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return saveIssue("addressExists", { address: updated.address });

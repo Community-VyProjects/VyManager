@@ -38,8 +38,6 @@
     "saveAdvancedFailed": "Failed to save advanced settings"
   },
   "stats": {
-    "areas": "Areas",
-    "interfaces": "Interfaces",
     "redistributed": "Redistributed",
     "auto": "Auto"
   },
@@ -228,9 +226,9 @@
     "md5KeyIdRequired": "Each MD5 key needs a key ID",
     "md5KeyIdDuplicate": "Each MD5 key ID can only be used once",
     "md5KeyValueRequired": "Enter the MD5 key",
-    "md5KeyInvalid": "MD5 key must be 1-16 characters with no spaces",
+    "md5KeyInvalid": "MD5 key must be up to {max} bytes with no spaces, quotes or control characters",
     "plaintextPasswordRequired": "Enter the plaintext password",
-    "plaintextPasswordInvalid": "Password must be 1-8 characters with no spaces"
+    "plaintextPasswordInvalid": "Password must be up to {max} bytes with no spaces, quotes or control characters"
   },
   "validation": {
     "areaNetworkWithInterfaceArea": "Area networks and an interface area cannot be used in the same OSPF instance"

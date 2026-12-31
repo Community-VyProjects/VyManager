@@ -37,8 +37,6 @@
     "saveAdvancedFailed": "Failed to save advanced settings"
   },
   "stats": {
-    "areas": "Areas",
-    "interfaces": "Interfaces",
     "redistributed": "Redistributed",
     "auto": "Auto"
   },

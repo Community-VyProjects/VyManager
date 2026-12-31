@@ -25,7 +25,6 @@
     "noInterfaces": "No interfaces configured",
     "noInterfacesHint": "IGMP proxy requires exactly one upstream and at least one downstream interface. Use the setup wizard to configure both at once.",
     "noMatch": "No interfaces match \"{query}\"",
-    "colInterface": "Interface",
     "colThreshold": "Threshold",
     "colAltSubnets": "Alt Subnets",
     "colWhitelist": "Whitelist"

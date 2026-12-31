@@ -164,7 +164,7 @@ export function BgpPeerGroupModal({
               ) : isEditMode ? (
                 tc("saveChanges")
               ) : (
-                t("peerGroupModal.submit")
+                t("peerGroupModal.addTitle")
               )}
             </Button>
           </DialogFooter>

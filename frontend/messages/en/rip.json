@@ -15,12 +15,6 @@
     "addPassiveIfaceFailed": "Failed to add passive interface",
     "saveFiltersFailed": "Failed to save filters"
   },
-  "stats": {
-    "version": "Version",
-    "networks": "Networks",
-    "interfaces": "Interfaces",
-    "redistribute": "Redistribute"
-  },
   "tabs": {
     "overview": "Overview",
     "networks": "Networks",
@@ -63,8 +57,7 @@
     "description": "Redistribute routes from other protocols into RIP",
     "empty": "No redistribution configured",
     "protocol": "Protocol",
-    "metric": "Metric",
-    "routeMap": "Route Map"
+    "metric": "Metric"
   },
   "filters": {
     "distributeLists": "Distribute Lists",
@@ -122,7 +115,6 @@
     "keyId": "Key ID",
     "addKey": "Add Key",
     "plaintextPlaceholder": "Password (up to {max} bytes)",
-    "sendVersion": "Send Version",
     "receiveVersion": "Receive Version",
     "disable": "Disable",
     "poisonReverse": "Poison Reverse"

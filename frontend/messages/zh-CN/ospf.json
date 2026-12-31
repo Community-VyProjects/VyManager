@@ -38,8 +38,6 @@
     "saveAdvancedFailed": "保存高级设置失败"
   },
   "stats": {
-    "areas": "区域",
-    "interfaces": "接口",
     "redistributed": "已重分发",
     "auto": "自动"
   },
@@ -228,9 +226,9 @@
     "md5KeyIdRequired": "每个 MD5 密钥都需要密钥 ID",
     "md5KeyIdDuplicate": "每个 MD5 密钥 ID 只能使用一次",
     "md5KeyValueRequired": "请输入 MD5 密钥",
-    "md5KeyInvalid": "MD5 密钥必须为 1-16 个字符且不含空格",
+    "md5KeyInvalid": "MD5 密钥最多 {max} 字节且不能包含空格、引号或控制字符",
     "plaintextPasswordRequired": "请输入明文密码",
-    "plaintextPasswordInvalid": "密码必须为 1-8 个字符且不含空格"
+    "plaintextPasswordInvalid": "密码最多 {max} 字节且不能包含空格、引号或控制字符"
   },
   "validation": {
     "areaNetworkWithInterfaceArea": "同一 OSPF 实例中不能同时使用区域网络和接口区域"

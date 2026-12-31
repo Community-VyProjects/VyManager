@@ -287,12 +287,12 @@ export function bgpAfDistanceProblem(
   afi: string,
   form: BgpAfDistanceForm,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<BgpAfDistanceProblemKey, `content.params.distance.${(typeof TRIO)[number]}` | "content.af.distanceTitle"> | null {
+): BgpSaveProblem<BgpAfDistanceProblemKey, `content.params.distance.${(typeof TRIO)[number]}` | "content.params.distanceTitle"> | null {
   const distanceRange = bgpRange(ranges, "distance");
   const trio = TRIO.map((leaf) => wholeText(form[leaf]));
   for (const [index, leaf] of TRIO.entries()) {
     const issue = rangeIssue("rangeError", trio[index], distanceRange);
-    if (issue) return { ...issue, fieldKey: `content.params.distance.${leaf}`, sectionKey: "content.af.distanceTitle" };
+    if (issue) return { ...issue, fieldKey: `content.params.distance.${leaf}`, sectionKey: "content.params.distanceTitle" };
   }
   const setCount = trio.filter(Boolean).length;
   if (setCount > 0 && setCount < trio.length) return saveIssue("content.af.distanceIncomplete");
@@ -2014,10 +2014,10 @@ export function bgpBmpTargetProblem(
   original: BgpBmpTarget | null,
   form: BgpBmpTargetForm,
   context: { ranges: BgpRanges | null | undefined; configuredNames: readonly string[] },
-): BgpSaveProblem<"content.bmpTargetExists" | "form.ipAddressInvalid" | "rangeError", (typeof BMP_RANGE_LABEL_KEYS)[BmpTargetRangeField] | "content.address"> | null {
+): BgpSaveProblem<"content.bmpTargetExists" | "form.ipAddressInvalid" | "rangeError", (typeof BMP_RANGE_LABEL_KEYS)[BmpTargetRangeField] | "neighborModal.address"> | null {
   const name = text(form.name);
   if (!original && context.configuredNames.includes(name)) return saveIssue("content.bmpTargetExists", { name });
-  if (!isIPAddress(text(form.address))) return { ...saveIssue("form.ipAddressInvalid"), fieldKey: "content.address" };
+  if (!isIPAddress(text(form.address))) return { ...saveIssue("form.ipAddressInvalid"), fieldKey: "neighborModal.address" };
   const range = firstRangeIssue(
     { port: wholeText(form.port), minRetry: wholeText(form.min_retry), maxRetry: wholeText(form.max_retry) },
     bgpFieldRanges(context.ranges, BMP_TARGET_RANGE_KEYS),

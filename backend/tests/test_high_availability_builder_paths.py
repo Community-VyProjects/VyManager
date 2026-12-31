@@ -8,6 +8,7 @@ import inspect
 
 import pytest
 
+from tests.value_check_rows import argument_rows, check_refused_argument, named, number_refusal
 from vyos_builders.high_availability import HighAvailabilityBatchBuilder
 from vyos_mappers.high_availability import HighAvailabilityMapper
 
@@ -262,6 +263,7 @@ def test_capabilities_follow_the_version_subclass(version, expected):
         "vrrp_snmp_trap": expected,
         "health_check_timeout": expected,
         "sync_group_health_check_timeout": expected,
+        "address_ipv6_network": expected,
     }
     # persistence-timeout validator: 1-86400 on 1.4, 0-86400 on 1.5.
     assert caps["ranges"]["persistence_timeout"] == {"min": 0 if expected else 1, "max": 86400}
@@ -302,3 +304,220 @@ def test_capabilities_serve_the_mapper_ranges(monkeypatch):
     caps = HighAvailabilityBatchBuilder(version="1.4").get_capabilities()
     assert caps["ranges"] == {"vrid": {"min": 7, "max": 9}}
     assert "persistence_timeout" not in caps
+
+
+# ---------------------------------------------------------------------------
+# Value checks
+# ---------------------------------------------------------------------------
+
+VERSIONS = ("1.4", "1.5")
+# The words of an op that end in a numeric leaf -> its label and its key in ranges().
+NUMBERS = {
+    "_vrid": ("vrid", "vrid"),
+    "_priority": ("priority", "priority"),
+    "_advertise_interval": ("advertise-interval", "advertise_interval"),
+    "_preempt_delay": ("preempt-delay", "preempt_delay"),
+    "_startup_delay": ("startup-delay", "startup_delay"),
+    "_garp_master_delay": ("garp master-delay", "garp_master_delay"),
+    "_garp_master_refresh": ("garp master-refresh", "garp_master_refresh"),
+    "_garp_master_refresh_repeat": ("garp master-refresh-repeat", "garp_master_refresh_repeat"),
+    "_garp_master_repeat": ("garp master-repeat", "garp_master_repeat"),
+    "_health_check_failure_count": ("health-check failure-count", "health_check_failure_count"),
+    "_health_check_interval": ("health-check interval", "health_check_interval"),
+    "_health_check_timeout": ("health-check timeout", "health_check_timeout"),
+    "_port": ("port", "port"),
+    "_delay_loop": ("delay-loop", "delay_loop"),
+    "_fwmark": ("fwmark", "fwmark"),
+    "_connection_timeout": ("connection-timeout", "connection_timeout"),
+    "_persistence_timeout": ("persistence-timeout", "persistence_timeout"),
+}
+
+
+def _number_rows():
+    rows = []
+    for version, cases in (("1.4", COMMON_CASES), ("1.5", COMMON_CASES + V15_ONLY_CASES)):
+        for method, args, op, _path in cases:
+            leaf = next((words for words in NUMBERS if method.endswith(words)), None)
+            if op == "set" and leaf:
+                rows.append((version, method, args, *NUMBERS[leaf]))
+    return rows
+
+
+def test_every_range_has_a_numeric_op():
+    for version in VERSIONS:
+        keys = {row[4] for row in _number_rows() if row[0] == version}
+        assert keys == set(HighAvailabilityBatchBuilder(version).m.ranges()) - {"garp_interval"}
+
+
+@pytest.mark.parametrize("version,method,args,label,key", _number_rows())
+def test_a_number_outside_the_served_range_is_refused(version, method, args, label, key):
+    bounds = HighAvailabilityBatchBuilder(version).m.ranges()[key]
+    low, high = bounds["min"], bounds["max"]
+    bad = [str(low - 1), str(high + 1), "", "x", "1.5", "+1", "0" + args[-1], "1 "]
+    check_refused_argument(
+        lambda: HighAvailabilityBatchBuilder(version), method, args, len(args) - 1, bad, number_refusal(label, low, high)
+    )
+    for edge in (low, high):
+        builder = HighAvailabilityBatchBuilder(version)
+        getattr(builder, method)(*args[:-1], str(edge))
+        assert builder.get_operations()[0]["path"][-1] == str(edge)
+
+
+def test_a_number_is_checked_against_the_mapper_ranges(monkeypatch):
+    monkeypatch.setattr(HighAvailabilityMapper, "ranges", lambda self: {"vrid": {"min": 7, "max": 9}})
+    with pytest.raises(ValueError, match="^vrid must be a number from 7 to 9$"):
+        HighAvailabilityBatchBuilder("1.4").set_vrrp_group_vrid("G0", "10")
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("method,args", [
+    ("set_vrrp_global_garp_interval", ("G0",)),
+    ("set_vrrp_group_garp_interval", ("G0",)),
+])
+def test_garp_interval_is_a_decimal(version, method, args):
+    # Both labs commit more than 3 decimals and a leading zero.
+    for value in ("0", "0.5", "0.1234", "0.1234567", "01.50", "1000", "1000.000"):
+        builder = HighAvailabilityBatchBuilder(version)
+        getattr(builder, method)(*args, value)
+        assert builder.get_operations()[0]["path"][-1] == value
+    check_refused_argument(
+        lambda: HighAvailabilityBatchBuilder(version), method, (*args, "1"), len(args),
+        ["", ".5", "1.", "1e3", "+1", "-1", "1000.001", "1001", "1 ", "\u0661", "1\n"],
+        "^garp interval must be a decimal number from 0 to 1000$",
+    )
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("method,refusal", [
+    ("set_virtual_server_algorithm", "^algorithm must be one of: round-robin, "),
+    ("set_virtual_server_protocol", "^protocol must be one of: tcp, udp$"),
+    ("set_vrrp_group_auth_type", "^authentication type must be one of: plaintext-password, ah$"),
+    ("set_vrrp_global_version", "^version must be one of: 2, 3$"),
+])
+def test_a_value_outside_the_served_list_is_refused(version, method, refusal):
+    for bad in ("", "x", "4", "TCP"):
+        builder = HighAvailabilityBatchBuilder(version)
+        with pytest.raises(ValueError, match=refusal):
+            getattr(builder, method)("G0", bad)
+        assert builder.get_operations() == []
+
+
+HOSTS = named("address")
+# (value, 1.4, 1.5) as the lab `ip-address` and `ip-host` validators answer.
+HOST_VALUES = [
+    ("192.0.2.1", True, True),
+    ("192.0.2.1/24", True, True),
+    ("192.0.2.255/24", True, True),
+    ("192.0.2.0/31", True, True),
+    ("192.0.2.0/32", True, True),
+    ("192.0.2.1/0", True, True),
+    ("2001:DB8::1/64", True, True),
+    ("2001:db8::/127", True, True),
+    ("2001:db8::1/0", True, True),
+    ("fe80::1/64", True, True),
+    ("2001:db8::/64", False, True),
+    ("2001:db8::/126", False, True),
+    ("::/1", False, True),
+    ("::/0", False, False),
+    ("192.0.2.0/24", False, False),
+    ("0.0.0.0/0", False, False),
+    ("192.0.2.1/33", False, False),
+    ("192.0.2.1/024", False, False),
+    ("192.0.2.1/255.255.255.0", False, False),
+    ("192.0.2.1/", False, False),
+    ("192.0.2.1/24/1", False, False),
+    ("192.0.02.1", False, False),
+    ("2001:db8::1/129", False, False),
+    ("2001:db8::1/064", False, False),
+    ("fe80::1%eth0", False, False),
+    ("fe80::1%eth0/64", False, False),
+    ("::ffff:1.2.3.4", False, False),
+    ("host", False, False),
+    ("", False, False),
+    ("192.0.2.1 ", False, False),
+]
+VRRP_ADDRESS_ROWS = [
+    row for row in argument_rows(HighAvailabilityBatchBuilder, COMMON_CASES, HOSTS, VERSIONS) if "_vrrp_group_" in row[1]
+]
+
+
+def test_every_virtual_address_op_is_a_row():
+    assert len({row[1] for row in VRRP_ADDRESS_ROWS}) == 8
+
+
+@pytest.mark.parametrize("version,method,args,index", VRRP_ADDRESS_ROWS)
+def test_a_virtual_address_is_what_the_lab_takes(version, method, args, index):
+    label = "excluded-address" if "excluded" in method else "address"
+    for value, on_1_4, on_1_5 in HOST_VALUES:
+        builder = HighAvailabilityBatchBuilder(version)
+        call = [*args[:index], value, *args[index + 1:]]
+        if on_1_4 if version == "1.4" else on_1_5:
+            getattr(builder, method)(*call)
+            assert value in builder.get_operations()[0]["path"], value
+        else:
+            with pytest.raises(
+                ValueError,
+                match=f"^{label} must be the IPv4 or IPv6 address of a host, with or without a prefix length$",
+            ):
+                getattr(builder, method)(*call)
+            assert builder.get_operations() == [], value
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("method,label", [
+    ("set_vrrp_group_peer_address", "peer-address"),
+    ("delete_vrrp_group_peer_address", "peer-address"),
+    ("set_vrrp_group_hello_source_address", "hello-source-address"),
+    ("set_vrrp_group_health_check_ping", "health-check ping"),
+    ("set_vrrp_sync_group_health_check_ping", "health-check ping"),
+    ("set_virtual_server_address", "address"),
+    ("set_virtual_server_real_server", "real-server"),
+])
+def test_an_address_leaf_takes_one_address(version, method, label):
+    for good in ("192.0.2.1", "2001:db8::1"):
+        builder = HighAvailabilityBatchBuilder(version)
+        getattr(builder, method)("G0", good)
+        assert builder.get_operations()[0]["path"][-1] == good
+    check_refused_argument(
+        lambda: HighAvailabilityBatchBuilder(version), method, ("G0", "192.0.2.1"), 1,
+        ["", "web1", "192.0.2.1/24", "fe80::1%eth0", "::ffff:1.2.3.4", "192.0.02.1"],
+        f"^{label} must be an IPv4 or IPv6 address$",
+    )
+
+
+def test_a_stored_real_server_that_is_no_address_can_be_edited_and_deleted():
+    """The lab commits ``real-server web1``: only a new one is checked."""
+    builder = HighAvailabilityBatchBuilder("1.5")
+    builder.set_virtual_server_real_server_port("V0", "web1", "81")
+    builder.delete_virtual_server_real_server_health_check("V0", "web1")
+    builder.delete_virtual_server_real_server("V0", "web1")
+    assert [item["path"][4] for item in builder.get_operations()] == ["web1"] * 3
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_the_password_limit_counts_bytes(version):
+    for good in ("a", "12345678", "a b", "\u00e9" * 4, "\u4e2d\u4e2d"):
+        builder = HighAvailabilityBatchBuilder(version)
+        builder.set_vrrp_group_auth_password("G0", good)
+        assert builder.get_operations()[0]["path"][-1] == good
+    for bad in ("", "123456789", "\u00e9" * 5, "\u4e2d" * 3, "a\nb", "a\tb", "a\ud800"):
+        builder = HighAvailabilityBatchBuilder(version)
+        with pytest.raises(ValueError, match="^authentication password must be 1 to 8 bytes without control characters$"):
+            builder.set_vrrp_group_auth_password("G0", bad)
+        assert builder.get_operations() == []
+    for quote in ("'", '"'):
+        with pytest.raises(ValueError, match="^authentication password must not contain a quote character$"):
+            HighAvailabilityBatchBuilder(version).set_vrrp_group_auth_password("G0", f"a{quote}b")
+
+
+def test_the_description_is_checked():
+    with pytest.raises(ValueError, match="^description must be one line of at most 255 bytes$"):
+        HighAvailabilityBatchBuilder("1.5").set_vrrp_group_description("G0", "a" * 256)
+
+
+def test_the_ipv6_network_flag_comes_from_the_mapper(monkeypatch):
+    monkeypatch.setattr(HighAvailabilityMapper, "address_allows_ipv6_network", lambda self: True)
+    builder = HighAvailabilityBatchBuilder("1.4")
+    assert builder.get_capabilities()["features"]["address_ipv6_network"]["supported"] is True
+    builder.set_vrrp_group_address("G0", "2001:db8::/64")
+    assert builder.get_operations()

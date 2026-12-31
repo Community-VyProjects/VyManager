@@ -17,7 +17,6 @@
     "loadFailed": "加载静态路由配置失败"
   },
   "page": {
-    "title": "静态路由",
     "subtitle": "管理静态路由、ARP 条目、组播路由和邻居代理"
   },
   "stats": {

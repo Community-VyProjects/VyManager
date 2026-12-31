@@ -13,12 +13,6 @@
     "addPassiveIfaceFailed": "Failed to add passive interface",
     "saveFiltersFailed": "Failed to save filters"
   },
-  "stats": {
-    "networks": "Networks",
-    "aggregateAddresses": "Aggregate Addresses",
-    "interfaces": "Interfaces",
-    "redistribute": "Redistribute"
-  },
   "tabs": {
     "overview": "Overview",
     "networks": "Networks",
@@ -56,8 +50,7 @@
     "description": "Redistribute routes from other protocols into RIPng",
     "empty": "No redistribution configured",
     "protocol": "Protocol",
-    "metric": "Metric",
-    "routeMap": "Route Map"
+    "metric": "Metric"
   },
   "filters": {
     "distributeLists": "Distribute Lists",

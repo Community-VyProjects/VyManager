@@ -456,7 +456,7 @@ export function DHCPServerContent() {
               {config?.shared_networks.length === 0 ? (
                 <div className="px-3 py-8 text-center">
                   <Server className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                  <p className="text-sm text-muted-foreground">{t("page.noServersShort")}</p>
+                  <p className="text-sm text-muted-foreground">{t("page.noServers")}</p>
                   <p className="text-xs text-muted-foreground mt-1">
                     {t("page.noServersHint")}
                   </p>
@@ -1320,7 +1320,7 @@ export function DHCPServerContent() {
                                             openConfirm({ kind: "releaseLease", ip: lease.ip_address, hostname: lease.hostname })
                                           }
                                           disabled={refreshing}
-                                          title={t("page.releaseLease")}
+                                          title={t("releaseLease.confirm")}
                                           aria-label={t("page.rowActions.releaseLease", { ip: lease.ip_address })}
                                         >
                                           <Trash2 className="h-4 w-4 text-destructive" />
@@ -1351,7 +1351,7 @@ export function DHCPServerContent() {
                 {hasWrite && (
                   <Button disabled={refreshing} onClick={() => openModal(() => setCreateModalOpen(true))}>
                     <Plus className="h-4 w-4 mr-2" />
-                    {t("create.submit")}
+                    {t("create.titleNew")}
                   </Button>
                 )}
               </div>

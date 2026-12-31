@@ -26,6 +26,13 @@ describe("the monitoring screen", () => {
     assert.doesNotMatch(page, /type="number"/);
   });
 
+  it("pairs the label of each packet capture field with its control", () => {
+    for (const [id, control] of [["capture-interface", "InterfaceSelect"], ["capture-filter", "Input"]]) {
+      assert.match(page, new RegExp(`<Label htmlFor="${id}"`));
+      assert.match(page, new RegExp(`<${control}\\s+id="${id}"`));
+    }
+  });
+
   it("names the condition whose filter port is refused, before the filter is applied", () => {
     const modal = readFileSync("src/components/monitoring/FilterBuilderModal.tsx", "utf8");
     const named = modal.indexOf('setError(tc("rowError", { name: t("filter.conditionN", { n: bad.position }), error }));');

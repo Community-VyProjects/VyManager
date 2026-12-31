@@ -248,7 +248,7 @@ export function RipInterfaceModal({
           {/* Send / Receive Version */}
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="rip-iface-send">{t("interfaceModal.sendVersion")}</Label>
+              <Label htmlFor="rip-iface-send">{t("interfaces.sendVersion")}</Label>
               <Select
                 value={sendVersion || NONE_SENTINEL}
                 onValueChange={(v) => setSendVersion(v === NONE_SENTINEL ? "" : v)}

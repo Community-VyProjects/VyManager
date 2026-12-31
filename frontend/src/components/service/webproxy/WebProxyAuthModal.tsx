@@ -194,7 +194,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
                   checked={draft.persistentConnection}
                   onCheckedChange={(c) => update({ persistentConnection: c === true })}
                 />
-                <Label htmlFor="wp-ldap-persist" className="cursor-pointer">{t("auth.persistentConnection")}</Label>
+                <Label htmlFor="wp-ldap-persist" className="cursor-pointer">{t("content.persistentConnection")}</Label>
               </div>
             </div>
           </div>

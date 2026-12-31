@@ -20,6 +20,7 @@ import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPTrapTarget } from "@/lib/api/snmp";
 import {
   isSnmpMaskProblem,
+  isSnmpSharedProblem,
   normalizeTrapTargetDraft,
   snmpTrapTargetDraft,
   snmpTrapTargetProblem,
@@ -60,7 +61,7 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
   const problemText = issue && (isSnmpMaskProblem(issue)
     ? maskText(issue)
     : issue.problem === "portRange" ? tc("rangeError", { field: tc("port"), ...issue.params })
-    : t(`trap.errors.${issue.problem}`, issue.params));
+    : t(isSnmpSharedProblem(issue.problem) ? `errors.${issue.problem}` : `trap.errors.${issue.problem}`, issue.params));
   const hasChanges = snmpTrapTargetSaveOps(entry, normalizeTrapTargetDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {

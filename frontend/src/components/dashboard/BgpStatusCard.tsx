@@ -117,7 +117,7 @@ export function BgpStatusCard({ onRemove, span = 1, onSpanChange, height, onHeig
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 shrink-0">
         <div className="flex items-center gap-2">
           <Route className="h-5 w-5 text-primary" />
-          <CardTitle className="text-lg font-medium">{t("bgp.title")}</CardTitle>
+          <CardTitle className="text-lg font-medium">{t("addCardModal.cards.bgpStatus.name")}</CardTitle>
           {status && status.total_peers > 0 && (
             <Badge variant="outline" className="text-[10px] h-5 px-1.5 font-medium">
               {t("upCount", { up: status.established_peers, total: status.total_peers })}

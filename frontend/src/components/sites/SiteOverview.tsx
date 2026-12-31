@@ -135,11 +135,11 @@ export function SiteOverview({ siteId, connectingId, connectError, busy, onOpen 
         <div aria-hidden className={cn(ROW, "hidden border-b border-border py-2.5 text-xs text-muted-foreground @3xl:grid")}>
           <span className="@3xl:col-start-1">{t("columns.router")}</span>
           <span className="hidden @6xl:col-start-2 @6xl:block">{tc("status")}</span>
-          <span className="@3xl:col-start-2 @6xl:col-start-3">{t("columns.cpu")}</span>
-          <span className="@3xl:col-start-3 @6xl:col-start-4">{t("columns.memory")}</span>
-          <span className="@3xl:col-start-4 @6xl:col-start-5">{t("columns.disk")}</span>
+          <span className="@3xl:col-start-2 @6xl:col-start-3">{t("kinds.cpu")}</span>
+          <span className="@3xl:col-start-3 @6xl:col-start-4">{t("kinds.memory")}</span>
+          <span className="@3xl:col-start-4 @6xl:col-start-5">{t("kinds.disk")}</span>
           <span className="@3xl:col-start-5 @6xl:col-start-6">{t("columns.wan")}</span>
-          <span className="@3xl:col-start-6 @6xl:col-start-7">{t("columns.vrrp")}</span>
+          <span className="@3xl:col-start-6 @6xl:col-start-7">{t("kinds.vrrp")}</span>
         </div>
         <ul className="divide-y divide-border">
           {/* One list, so a router that crosses the fold keeps its row, with the focus and an open menu. */}
@@ -243,14 +243,14 @@ function RouterRow({ row, filter, serverNow, connecting, connectError, busy, onO
         {connectError && <FormErrorLine message={connectError} />}
       </div>
 
-      <Meter className={CPU_CELL} label={t("columns.cpu")} percent={live ? router.system?.cpu : null} level={levelOf("cpu")} />
-      <Meter className={MEMORY_CELL} label={t("columns.memory")} percent={live ? router.system?.memory : null} level={levelOf("memory")} />
-      <Meter className={DISK_CELL} label={t("columns.disk")} percent={live ? router.system?.disk : null} level={levelOf("disk")} />
+      <Meter className={CPU_CELL} label={t("kinds.cpu")} percent={live ? router.system?.cpu : null} level={levelOf("cpu")} />
+      <Meter className={MEMORY_CELL} label={t("kinds.memory")} percent={live ? router.system?.memory : null} level={levelOf("memory")} />
+      <Meter className={DISK_CELL} label={t("kinds.disk")} percent={live ? router.system?.disk : null} level={levelOf("disk")} />
 
       <div className={cn(WAN_CELL, "text-xs")}>{live && router.counters ? <WanTraffic router={router} /> : <span className="hidden @3xl:inline">{NONE}</span>}</div>
 
       <div className={cn(VRRP_CELL, "space-y-0.5 text-xs")}>
-        {live && router.vrrp && router.vrrp.length > 0 && <p className="text-muted-foreground @3xl:sr-only">{t("columns.vrrp")}</p>}
+        {live && router.vrrp && router.vrrp.length > 0 && <p className="text-muted-foreground @3xl:sr-only">{t("kinds.vrrp")}</p>}
         {live && router.vrrp && router.vrrp.length > 0
           ? router.vrrp.map((group) => {
               const problem = problems.find((p) => p.kind === "vrrp");

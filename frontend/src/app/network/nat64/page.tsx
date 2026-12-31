@@ -547,7 +547,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    aria-label={t("page.deletePool", { number: pool.pool_number })}
+                                    aria-label={t("deleteDialog.poolTitle", { number: pool.pool_number })}
                                     disabled={loading}
                                     onClick={() =>
                                       openConfirm({ kind: "pool", rule: selectedRule.rule_number, pool: pool.pool_number })

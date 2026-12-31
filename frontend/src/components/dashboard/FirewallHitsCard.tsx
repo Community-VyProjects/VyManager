@@ -91,7 +91,7 @@ export function FirewallHitsCard({
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Flame className="h-5 w-5 text-primary shrink-0" />
-          <CardTitle className="text-lg font-medium truncate">{t("firewallHits.title")}</CardTitle>
+          <CardTitle className="text-lg font-medium truncate">{t("addCardModal.cards.firewallHits.name")}</CardTitle>
           {status && status.total > 0 && (
             <Badge variant="outline" className="text-[10px] h-5 px-1.5 font-medium shrink-0">
               {status.total > hits.length

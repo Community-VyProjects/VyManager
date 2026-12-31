@@ -35,6 +35,8 @@ export interface InterfaceSelectProps {
   placeholder?: string;
   disabled?: boolean;
   id?: string;
+  /** Accessible name, for a select no label points at (one in a table or list row). */
+  ariaLabel?: string;
   /** Class applied to the trigger. */
   className?: string;
   /** Text for the disabled item shown when the list is empty. */
@@ -63,6 +65,7 @@ export function InterfaceSelect({
   placeholder,
   disabled,
   id,
+  ariaLabel,
   className,
   emptyText,
   noneOption,
@@ -86,7 +89,7 @@ export function InterfaceSelect({
       onValueChange={(v) => onValueChange(fromSelectValue(v))}
       disabled={disabled}
     >
-      <SelectTrigger id={id} className={className}>
+      <SelectTrigger id={id} aria-label={ariaLabel} className={className}>
         <SelectValue
           placeholder={
             loading

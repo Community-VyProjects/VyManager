@@ -402,7 +402,7 @@ export function InterfaceStatisticsCard({
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 shrink-0">
         <div className="flex items-center gap-2">
           <Network className="h-5 w-5 text-primary" />
-          <CardTitle className="text-lg font-medium">{t("interfaceStatistics.title")}</CardTitle>
+          <CardTitle className="text-lg font-medium">{t("addCardModal.cards.interfaceStatistics.name")}</CardTitle>
         </div>
         <div className="flex items-center gap-1.5">
           <Input

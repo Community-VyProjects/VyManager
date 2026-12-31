@@ -356,7 +356,7 @@ export function DHCPServerModal({
         {!isEdit && !existingNetwork && (
           <div className="space-y-4">
             <div>
-              <Label id="dhcp-mode-label" className="text-sm font-medium">{t("create.mode")}</Label>
+              <Label id="dhcp-mode-label" className="text-sm font-medium">{t("mode")}</Label>
               <RadioGroup
                 aria-labelledby="dhcp-mode-label"
                 value={mode}
@@ -920,7 +920,7 @@ export function DHCPServerModal({
                 : tc("creating")
               : isEdit
                 ? t("edit.submit")
-                : t("create.submit")}
+                : t("create.titleNew")}
           </Button>
         </DialogFooter>
       </DialogContent>

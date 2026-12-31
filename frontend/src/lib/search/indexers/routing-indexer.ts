@@ -50,7 +50,7 @@ function indexBgp(config: Awaited<ReturnType<typeof bgpService.getConfig>>, i18n
         subtitle: `BGP · ${l("Peer Group")}`,
         description: [pg.description, pg.remote_as ? `AS ${pg.remote_as}` : null]
           .filter(Boolean)
-          .join(" · ") || i18n.t("routing.bgpPeerGroup"),
+          .join(" · ") || i18n.t("kinds.bgpPeerGroup"),
         kind: "bgp-peer-group",
         feature: FEATURE_ROUTING,
         subcategory: `BGP · ${l("Peer Groups")}`,

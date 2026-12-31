@@ -2,10 +2,7 @@
   "tabs": {
     "editSettings": "编辑设置",
     "viewRawConfig": "查看原始配置",
-    "active": "活动",
-    "sharedNetworks": "共享网络",
-    "subnets": "子网",
-    "staticMappings": "静态映射"
+    "active": "活动"
   },
   "bgp": {
     "rawTitle": "BGP 原始配置 — {vrf}",

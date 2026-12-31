@@ -146,7 +146,7 @@ function indexDhcp(config: Awaited<ReturnType<typeof dhcpServerService.getConfig
             id: `dhcp-range-${subnet.subnet}-${range.range_id}`,
             title: range.range_id,
             subtitle: `DHCP · ${l("Range")} · ${subnet.subnet}`,
-            description: [range.start, range.stop].filter(Boolean).join(" – ") || i18n.t("network.dhcpRange"),
+            description: [range.start, range.stop].filter(Boolean).join(" – ") || i18n.t("kinds.dhcpRange"),
             kind: "dhcp-range",
             feature: FEATURE_SERVICE,
             subcategory: `DHCP · ${l("Ranges")}`,
@@ -289,7 +289,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
           id: `nat-cgnat-rule-${rule.rule_number}`,
           title: i18n.t("network.cgnatRule", { number }),
           subtitle: "NAT · CGNAT",
-          description: i18n.t("network.cgnatRuleDescription", { number }),
+          description: [rule.source_pool, rule.translation_pool].filter(Boolean).join(" → "),
           kind: "nat-cgnat",
           feature: FEATURE_NETWORK,
           subcategory: "NAT · CGNAT",
@@ -318,7 +318,7 @@ function indexVrf(config: Awaited<ReturnType<typeof vrfService.getConfig>>, i18n
           inst.description ||
           (inst.table
             ? i18n.t("network.vrfInstanceTable", { table: String(inst.table) })
-            : i18n.t("network.vrfInstance")),
+            : i18n.t("kinds.vrfInstance")),
         kind: "vrf-instance",
         feature: FEATURE_VRF,
         subcategory: `VRF · ${i18n.label("Instances")}`,

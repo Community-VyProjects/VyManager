@@ -342,6 +342,7 @@ SPLITS_ONE_VALUE = {
     ("system/system_batch_builder.py", "_engine_id"): "the parts of one engine id",
     ("value_checks.py", "address_or_prefix"): "address and length",
     ("value_checks.py", "address_or_range"): "both ends of one range",
+    ("value_checks.py", "host_address"): "address and length",
     ("value_checks.py", "interface_names"): "one leaf holds the interface list",
     ("value_checks.py", "listen_address"): "an address and its zone index",
     ("value_checks.py", "match_address"): "an IPv6 prefix: address and length",

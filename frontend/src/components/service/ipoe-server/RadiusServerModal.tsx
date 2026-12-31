@@ -41,7 +41,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities,
   const rangeLabels = {
     portRange: t("radiusServerModal.authPort"),
     acctPortRange: t("radiusServerModal.acctPort"),
-    priorityRange: t("radiusServerModal.priority"),
+    priorityRange: t("radius.priority"),
     failTimeRange: t("radiusServerModal.failTime"),
   };
   const isEdit = !!existingServer;
@@ -150,7 +150,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities,
           <div className="grid grid-cols-2 gap-4">
             <NumberField
               id="ipoe-radius-server-priority"
-              label={t("radiusServerModal.priority")}
+              label={t("radius.priority")}
               value={priority}
               onChange={setPriority}
               range={capabilities.ranges.radius_priority}

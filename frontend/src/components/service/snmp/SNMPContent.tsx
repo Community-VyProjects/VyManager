@@ -313,7 +313,7 @@ export function SNMPContent() {
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
-                  {t("content.deleteService")}
+                  {t("delete.serviceTitle")}
                 </Button>
               )}
               <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
@@ -527,7 +527,7 @@ export function SNMPContent() {
                     disabled={writeBusy}
                   >
                     <Trash2 className="h-4 w-4 mr-2" />
-                    {t("content.removeV3")}
+                    {t("delete.v3Title")}
                   </Button>
                 </div>
               )}

@@ -159,6 +159,7 @@ export interface HACapabilities {
   auth_types: string[];
   vrrp_versions: string[];
   features: {
+    address_ipv6_network: { supported: boolean; description: string };
     vrrp_snmp_trap: { supported: boolean; description: string };
     health_check_timeout: { supported: boolean; description: string };
     sync_group_health_check_timeout: { supported: boolean; description: string };

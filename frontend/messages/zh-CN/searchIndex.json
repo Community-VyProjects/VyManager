@@ -3,37 +3,25 @@
   "kinds": {
     "page": "页面",
     "section": "分区",
-    "interface": "接口",
     "dhcpSubnet": "DHCP 子网",
     "dhcpRange": "DHCP 范围",
     "dhcpStatic": "DHCP 静态映射",
     "wireguardPeer": "WireGuard 对等体",
     "firewallRule": "防火墙规则",
-    "firewallChain": "自定义链",
     "firewallGroup": "防火墙组",
-    "firewallZone": "区域",
     "bridgeChain": "网桥链",
     "bgpNeighbor": "BGP 邻居",
     "bgpPeerGroup": "BGP 对等体组",
     "ospfInterface": "OSPF 接口",
     "vrfInstance": "VRF 实例",
     "vrfTab": "VRF 选项卡",
-    "natSource": "源 NAT",
-    "natDestination": "目标 NAT",
-    "natStatic": "静态 NAT",
     "natCgnat": "CGNAT",
-    "hostMapping": "主机映射",
     "systemUser": "系统用户",
-    "sshKey": "SSH 密钥",
-    "container": "容器",
-    "containerRegistry": "镜像仓库",
     "containerNetwork": "容器网络",
     "haproxyBackend": "HAProxy 后端",
     "haproxyService": "HAProxy 服务",
     "haproxyServer": "HAProxy 服务器",
     "haproxyRule": "HAProxy 规则",
-    "pkiCertificate": "证书",
-    "pkiDh": "DH 参数",
     "configEntity": "配置项",
     "uiField": "设置项",
     "configuration": "配置"
@@ -212,8 +200,7 @@
     },
     "types": {
       "select": "选择器",
-      "toggle": "开关",
-      "input": "设置项"
+      "toggle": "开关"
     },
     "hints": {
       "uiFwGlobalAllPing": "接受或拒绝所有 IPv4 ICMP echo 请求",
@@ -238,20 +225,16 @@
   },
   "network": {
     "dhcpSubnetDescription": "{mappings, plural, one {# 个静态映射} other {# 个静态映射}} · {ranges, plural, one {# 个范围} other {# 个范围}}",
-    "dhcpRange": "DHCP 范围",
     "dhcpServerDescription": "{count, plural, one {# 个子网 · 权威：{authoritative}} other {# 个子网 · 权威：{authoritative}}}",
     "natRuleDescription": "{label} 规则 {number}",
     "cgnatExternalPoolDescription": "{count, plural, one {CGNAT 外部地址池 · # 个范围} other {CGNAT 外部地址池 · # 个范围}}",
     "cgnatInternalPool": "CGNAT 内部地址池",
     "cgnatRule": "CGNAT 规则 {number}",
-    "cgnatRuleDescription": "CGNAT 规则 {number}",
-    "vrfInstance": "VRF 实例",
     "vrfInstanceTable": "VRF 实例 · 表 {table}",
     "vrfTabDescription": "VRF {vrf} · {tab}"
   },
   "routing": {
     "peerGroupPart": "组 {group}",
-    "bgpPeerGroup": "BGP 对等体组",
     "ospfArea": "区域 {area}",
     "ospfCost": "开销 {cost}",
     "allowedIps": "允许：{ips}"
@@ -263,8 +246,7 @@
     "sshKeyTyped": "{user} 的 {type} 密钥",
     "sshKey": "{user} 的 SSH 密钥",
     "registryDisabled": "镜像仓库（已禁用）",
-    "registry": "容器镜像仓库",
-    "containerNetwork": "容器网络"
+    "registry": "容器镜像仓库"
   },
   "loadBalancing": {
     "backendDescription": "{servers, plural, one {# 台服务器} other {# 台服务器}} · {rules, plural, one {# 条规则} other {# 条规则}}",
