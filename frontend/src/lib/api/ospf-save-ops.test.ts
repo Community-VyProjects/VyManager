@@ -193,6 +193,12 @@ describe("authentication", () => {
       draft.keys = [{ id: "1", value, loadedId: null }];
       assert.equal(authProblem(md5, draft), "md5KeyInvalid", value);
     }
+    // The lab counts bytes and refuses a quote.
+    const issue = (value: string) => authIssue(md5, { ...draft, keys: [{ id: "1", value, loadedId: null }] });
+    for (const value of ["é".repeat(8), "k".repeat(16)]) assert.equal(issue(value), null, value);
+    for (const value of ["é".repeat(9), "k".repeat(17), "k'k", "k\u0001"]) {
+      assert.deepEqual(issue(value), { problem: "md5KeyInvalid", params: { max: 16 } }, value);
+    }
     draft.keys = [{ id: "1", value: "a", loadedId: null }, { id: " 1", value: "b", loadedId: null }];
     assert.equal(authProblem(md5, draft), "md5KeyIdDuplicate");
     draft.keys = [{ id: "", value: "a", loadedId: null }];
@@ -230,7 +236,10 @@ describe("authentication", () => {
     assert.equal(authProblem(plain, typed("***x")), "secretContainsMask");
     assert.equal(authProblem(null, typed("***x")), "secretContainsMask");
     assert.equal(authProblem(null, { ...typed("***x"), passwordLoaded: false }), null);
-    for (const password of [" pw", "pw "]) assert.equal(authProblem(plain, typed(password)), "plaintextPasswordInvalid", password);
+    for (const password of [" pw", "pw ", "é".repeat(5), "123456789", 'p"w']) {
+      assert.deepEqual(authIssue(plain, typed(password)), { problem: "plaintextPasswordInvalid", params: { max: 8 } }, password);
+    }
+    assert.equal(authProblem(plain, typed("é".repeat(4))), null);
   });
 
   it("deletes the old mode node when the mode changes, even when the loaded value is the mask", () => {
@@ -1078,6 +1087,10 @@ describe("numeric fields of the screens", () => {
       assert.ok(page.includes(check), check);
       assert.ok(page.indexOf(check) < page.indexOf(save), save);
     }
+  });
+
+  it("give the authentication texts their values", () => {
+    assert.match(read("src/components/ospf/useOspfAuthProblemText.ts"), /t\(`auth\.\$\{problem\}`, params\)/);
   });
 
   it("name the low and high field in a label block error, in both locales", () => {

@@ -5,7 +5,8 @@ the object the batch request names (a VRRP group, sync group, or virtual
 server). Global ops name it ``_name`` and ignore it.
 
 Version differences live on the mapper subclass: VRRP ``health-check
-timeout`` and ``vrrp snmp trap`` exist only on 1.5.
+timeout`` and ``vrrp snmp trap`` exist only on 1.5, and only 1.5 takes an IPv6
+network address as a virtual address.
 """
 
 from typing import Any, Dict, List, cast
@@ -13,6 +14,7 @@ from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.high_availability import HighAvailabilityMapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import ip_address
 
 
 class HighAvailabilityBatchBuilder(BatchBuilder):
@@ -471,7 +473,7 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
     # --- real-server ---
 
     def set_virtual_server_real_server(self, name: str, real_server: str) -> "HighAvailabilityBatchBuilder":
-        return self.add_set(self.m.get_virtual_server_real_server_path(name, real_server))
+        return self.add_set(self.m.get_virtual_server_real_server_path(name, ip_address("real-server", real_server)))
 
     def delete_virtual_server_real_server(self, name: str, real_server: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self.m.get_virtual_server_real_server_path(name, real_server))
@@ -516,6 +518,10 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
                 "vrrp_snmp_trap": {
                     "supported": "vrrp snmp trap" in nodes,
                     "description": "VRRP SNMP traps",
+                },
+                "address_ipv6_network": {
+                    "supported": self.m.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid virtual address",
                 },
                 "health_check_timeout": {
                     "supported": "vrrp group health-check timeout" in nodes,

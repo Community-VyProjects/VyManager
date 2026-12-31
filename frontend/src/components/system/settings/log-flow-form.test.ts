@@ -3,8 +3,11 @@ import { describe, it } from "node:test";
 import { collectorValues } from "@/lib/api/system-save-ops";
 import {
   collectorProblem,
+  configuredCollector,
+  engineIdProblem,
   conntrackIgnoreProblem,
   faSflowProblem,
+  flowAccountingProblem,
   nextConntrackRuleNumber,
   sflowProblem,
   syslogRemoteProblem,
@@ -36,19 +39,89 @@ describe("log and flow form checks", () => {
     // 1.5 NetFlow server: source-address or source-interface, not both; swapping one for the other is fine.
     assert.equal(collectorProblem({ ...server, sourceAddress: "192.0.2.1", sourceInterface: "eth0" }, null), "sourceExclusive");
     assert.equal(collectorProblem({ ...server, sourceInterface: "eth0" }, null), null);
+    // The router takes an address only, and a source address of the server's family (lab).
+    for (const name of ["collector.example.net", "192.0.2.9/32", "auto"]) {
+      assert.equal(collectorProblem({ ...blank, server: name }, null), "serverRequired", name);
+    }
+    assert.equal(collectorProblem({ ...blank, server: " 2001:db8::9 " }, null), null);
+    assert.equal(collectorProblem({ ...server, sourceAddress: "eth0" }, null), "sourceAddressInvalid");
+    assert.equal(collectorProblem({ ...server, sourceAddress: "2001:db8::1" }, null), "sourceFamily");
+    assert.equal(collectorProblem({ ...server, sourceAddress: " 192.0.2.1 " }, null), null);
+  });
+
+  it("sFlow is set up with an interface, or with VPP sampling where the device has it", () => {
+    const server = { ...collectorValues(null), server: "192.0.2.9" };
+    const setup = { kind: "sflow" as const, interfaces: [] as string[], serverOptional: false };
+    assert.equal(collectorProblem(server, { ...setup, vpp: false }), "sflowNeedsSource");
+    assert.equal(collectorProblem(server, { ...setup, vpp: true }), null);
+    assert.equal(collectorProblem(server, { ...setup, interfaces: ["eth0"], vpp: false }), null);
+    assert.equal(collectorProblem(collectorValues(null), { ...setup, vpp: true }), "serverRequired");
+  });
+
+  it("1.4 flow-accounting sFlow collectors share one IP family with the agent address", () => {
+    const v4 = { ...collectorValues(null), server: "192.0.2.9" };
+    const v6 = { ...v4, server: "2001:db8::9" };
+    assert.equal(collectorProblem(v6, null, { servers: [], agentAddress: "" }), null);
+    assert.equal(collectorProblem(v6, null, { servers: ["2001:db8::8"], agentAddress: "" }), null);
+    assert.equal(collectorProblem(v6, null, { servers: ["192.0.2.8"], agentAddress: "" }), "faSflowFamily");
+    assert.equal(collectorProblem(v6, null, { servers: [], agentAddress: "192.0.2.1" }), "faSflowFamily");
+    assert.equal(collectorProblem(v4, null, { servers: ["192.0.2.8"], agentAddress: "192.0.2.1" }), null);
+  });
+
+  it("a collector is configured already in any spelling of its address", () => {
+    const existing = ["192.0.2.9", "2001:DB8:0::9"];
+    assert.equal(configuredCollector(" 2001:db8::9 ", existing), "2001:DB8:0::9");
+    assert.equal(configuredCollector("192.0.2.9", existing), "192.0.2.9");
+    assert.equal(configuredCollector("2001:db8::8", existing), undefined);
+    assert.equal(configuredCollector("", existing), undefined);
+  });
+
+  it("flow accounting needs an interface, and an export while the in-memory table is off", () => {
+    assert.equal(flowAccountingProblem({ interfaces: [], disableImt: false }, true), "lastInterface");
+    assert.equal(flowAccountingProblem({ interfaces: ["eth0"], disableImt: true }, false), "imtNeedsExport");
+    assert.equal(flowAccountingProblem({ interfaces: ["eth0"], disableImt: true }, true), null);
+    assert.equal(flowAccountingProblem({ interfaces: ["eth0"], disableImt: false }, false), null);
+  });
+
+  it("the engine ID form follows the NetFlow version", () => {
+    const problem = (engineId: string, version: string) => engineIdProblem({ engineId, version }, ENGINE_ID);
+    assert.equal(problem("", "5"), null);
+    assert.equal(problem(" 1:2 ", "5"), null);
+    assert.equal(problem("5", "5"), "engineIdNeedsPair");
+    for (const version of ["", "9", "10"]) {
+      assert.equal(problem("5", version), null, version);
+      assert.equal(problem("1:2", version), "engineIdNeedsNumber", version);
+    }
+    assert.equal(problem("256:1", "5"), "engineIdInvalid");
   });
 
   it("1.4 flow-accounting sFlow leaves need a server", () => {
-    assert.equal(faSflowProblem({ agentAddress: "192.0.2.1", samplingRate: "" }, 0), "faSflowNeedsCollector");
-    assert.equal(faSflowProblem({ agentAddress: "", samplingRate: "100" }, 0), "faSflowNeedsCollector");
-    assert.equal(faSflowProblem({ agentAddress: "", samplingRate: "100" }, 1), null);
-    assert.equal(faSflowProblem({ agentAddress: "", samplingRate: "" }, 0), null);
+    const empty = { agentAddress: "", samplingRate: "", sourceAddress: "" };
+    const one = ["192.0.2.9"];
+    for (const draft of [{ ...empty, agentAddress: "192.0.2.1" }, { ...empty, samplingRate: "100" }, { ...empty, sourceAddress: "192.0.2.1" }]) {
+      assert.equal(faSflowProblem(draft, []), "faSflowNeedsCollector");
+      assert.equal(faSflowProblem(draft, one), null);
+    }
+    assert.equal(faSflowProblem(empty, []), null);
+    // The agent address is IPv4 only, and `auto` is refused although the CLI completes it.
+    for (const agentAddress of ["auto", "2001:db8::1"]) {
+      assert.equal(faSflowProblem({ ...empty, agentAddress }, one), "agentAddressIPv4", agentAddress);
+    }
+    assert.equal(faSflowProblem({ ...empty, agentAddress: "192.0.2.1" }, ["2001:db8::9"]), "faSflowFamily");
+    assert.equal(faSflowProblem({ ...empty, sourceAddress: "eth0" }, one), "sourceAddressInvalid");
+    // A source address of the other family commits (lab).
+    assert.equal(faSflowProblem({ ...empty, sourceAddress: "2001:db8::1" }, one), null);
   });
 
   it("system sFlow needs an interface and a server", () => {
-    assert.equal(sflowProblem({ interfaces: [] }, 1), "lastSflowInterface");
-    assert.equal(sflowProblem({ interfaces: ["eth0"] }, 0), "sflowNeedsCollector");
-    assert.equal(sflowProblem({ interfaces: ["eth0"] }, 1), null);
+    const draft = (interfaces: string[], vpp = false) => ({ interfaces, vpp });
+    assert.equal(sflowProblem(draft([]), 1, false), "lastSflowInterface");
+    assert.equal(sflowProblem(draft(["eth0"]), 0, false), "sflowNeedsCollector");
+    assert.equal(sflowProblem(draft(["eth0"]), 1, false), null);
+    // 1.5: VPP sampling takes the place of the interfaces.
+    assert.equal(sflowProblem(draft([]), 1, true), "sflowNeedsSource");
+    assert.equal(sflowProblem(draft([], true), 1, true), null);
+    assert.equal(sflowProblem(draft([], true), 0, true), "sflowNeedsCollector");
   });
 
   it("a remote syslog host: the source address family and what TLS needs", () => {

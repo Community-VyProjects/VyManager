@@ -361,11 +361,12 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                   <div className="flex items-end gap-3 flex-wrap border-t pt-3">
                     {/* Interface */}
                     <div className="space-y-1.5">
-                      <Label className="text-xs text-muted-foreground">
+                      <Label htmlFor="capture-interface" className="text-xs text-muted-foreground">
                         {t("page.interface")}{" "}
                         <span className="text-destructive">*</span>
                       </Label>
                       <InterfaceSelect
+                        id="capture-interface"
                         value={captureIface}
                         onValueChange={(v) => {
                           setCaptureIface(v);
@@ -386,7 +387,7 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
 
                     {/* Filter bar */}
                     <div className="flex-1 min-w-[200px] space-y-1.5">
-                      <Label className="text-xs text-muted-foreground">
+                      <Label htmlFor="capture-filter" className="text-xs text-muted-foreground">
                         {t("filter.filterExpression")}
                         <span className="ml-1 text-muted-foreground/60 font-normal">
                           {t("page.filterHint")}
@@ -395,6 +396,7 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                       <div className="flex items-center gap-1.5">
                         <div className="relative flex-1">
                           <Input
+                            id="capture-filter"
                             value={captureFilter}
                             onChange={(e) => setCaptureFilter(e.target.value)}
                             // eslint-disable-next-line vymanager/no-untranslated-text -- example value

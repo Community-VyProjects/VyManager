@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import type { HACapabilities, VrrpGroup, VrrpSyncGroup } from "@/lib/api/high-availability";
 import {
+  isHealthCheckProblem,
   vrrpGroupDraft,
   vrrpGroupProblem,
   type HAAddressDraft,
@@ -44,6 +45,7 @@ import { GarpFields, HealthCheckFields, TransitionScriptFields } from "./HaSecti
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 import { isDescriptionProblem } from "@/lib/validators/description";
+import { canonicalAddress } from "@/lib/validators/ip-address";
 import { useOptionalText } from "@/components/ui/optional-text";
 
 interface VrrpGroupModalProps {
@@ -107,7 +109,7 @@ export function VrrpGroupModal({
 
   const problemText = (issue: HAProblem<VrrpGroupProblemKey>): string => {
     if (issue.problem === "outOfRange") return haRangeText(t, tc, issue);
-    if (issue.problem === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
+    if (isHealthCheckProblem(issue.problem)) return t(issue.problem, issue.params);
     if (isSecretMaskProblem(issue.problem)) return tc(issue.problem, { field: tc("password") });
     if (isDescriptionProblem(issue.problem)) return tc(issue.problem, issue.params);
     return t(`vrrpModal.${issue.problem}`, issue.params);
@@ -120,8 +122,8 @@ export function VrrpGroupModal({
   const handleSubmit = async () => {
     setError(null);
     // A peer address typed but not added with + is saved too, not dropped.
-    const saved = { ...draft, peer_addresses: withDraftValue(draft.peer_addresses, peerDraft) };
-    const problem = vrrpGroupProblem(existingGroup ?? null, saved, existingNames, syncGroups, capabilities.ranges);
+    const saved = { ...draft, peer_addresses: withDraftValue(draft.peer_addresses, peerDraft, canonicalAddress) };
+    const problem = vrrpGroupProblem(existingGroup ?? null, saved, existingNames, syncGroups, capabilities);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -155,6 +157,7 @@ export function VrrpGroupModal({
             <InterfaceSelect
               value={addr.interface}
               onValueChange={(v) => setAddress(list, idx, "interface", v)}
+              ariaLabel={t("interface")}
               noneOption={{ label: optionalText(t("interface")), value: "" }}
               disabled={loading}
             />
@@ -353,6 +356,7 @@ export function VrrpGroupModal({
                   onChange={editList(set("peer_addresses"))}
                   draft={peerDraft}
                   onDraftChange={editList(setPeerDraft)}
+                  compareKey={canonicalAddress}
                   placeholder="192.168.1.2"
                   disabled={loading}
                 />

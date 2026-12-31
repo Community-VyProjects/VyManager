@@ -13,7 +13,7 @@ export function useOspfAuthProblemText(): (issue: SaveIssue<OspfAuthProblem>) =>
       const error = tc("rangeError", { field: keyId, min: String(params.min), max: String(params.max) });
       return tc("rowError", { name: `${keyId} ${params.id}`, error });
     }
-    if (!isSecretMaskProblem(problem)) return t(`auth.${problem}`);
+    if (!isSecretMaskProblem(problem)) return t(`auth.${problem}`, params);
     if (params.id === undefined) return tc(problem, { field: t("fields.plaintextPassword") });
     return tc("rowError", {
       name: `${t("interfaceModal.keyId")} ${params.id}`,

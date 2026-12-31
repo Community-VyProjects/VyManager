@@ -54,7 +54,12 @@ CONNTRACK_GLOBAL_TIMEOUT_NODES: Tuple[str, ...] = (
     CONNTRACK_TIMEOUT_TCP_NODE,
     CONNTRACK_TIMEOUT_UDP_NODE,
 )
+FLOW_BUFFER_SIZE_NODE = "flow-accounting buffer-size"
+FLOW_DISABLE_IMT_NODE = "flow-accounting disable-imt"
+FLOW_PACKET_LENGTH_NODE = "flow-accounting packet-length"
+FLOW_SYSLOG_FACILITY_NODE = "flow-accounting syslog-facility"
 NETFLOW_SOURCE_ADDRESS_NODE = "flow-accounting netflow source-address"
+NETFLOW_TIMEOUT_NODE = "flow-accounting netflow timeout"
 FLOW_ACCOUNTING_SFLOW_NODE = "flow-accounting sflow"
 # 1.5
 SYSLOG_MARKER_DISABLE_NODE = "syslog marker disable"
@@ -68,6 +73,7 @@ NETFLOW_INACTIVE_TIMEOUT_NODE = "flow-accounting netflow inactive-timeout"
 NETFLOW_SERVER_SOURCE_ADDRESS_NODE = "flow-accounting netflow server source-address"
 NETFLOW_SERVER_SOURCE_INTERFACE_NODE = "flow-accounting netflow server source-interface"
 SFLOW_ENABLE_EGRESS_NODE = "sflow enable-egress"
+SFLOW_VPP_NODE = "sflow vpp"
 FRR_PROFILE_NODE = "frr profile"
 KERNEL_CPU_NODE = "option kernel cpu"
 KERNEL_MEMORY_NODE = "option kernel memory"
@@ -261,15 +267,34 @@ class SystemMapper(VersionedNodeMapper):
         CONNTRACK_TIMEOUT_OTHER_NODE: ("get_conntrack_timeout_other_path", "get_delete_conntrack_timeout_other_path"),
         CONNTRACK_TIMEOUT_TCP_NODE: ("get_conntrack_timeout_tcp_path", "get_delete_conntrack_timeout_tcp_path"),
         CONNTRACK_TIMEOUT_UDP_NODE: ("get_conntrack_timeout_udp_path", "get_delete_conntrack_timeout_udp_path"),
+        FLOW_BUFFER_SIZE_NODE: (
+            "get_flow_accounting_buffer_size_path",
+            "get_delete_flow_accounting_buffer_size_path",
+        ),
+        FLOW_DISABLE_IMT_NODE: ("get_flow_accounting_disable_imt_path",),
+        FLOW_PACKET_LENGTH_NODE: (
+            "get_flow_accounting_packet_length_path",
+            "get_delete_flow_accounting_packet_length_path",
+        ),
+        FLOW_SYSLOG_FACILITY_NODE: (
+            "get_flow_accounting_syslog_facility_path",
+            "get_delete_flow_accounting_syslog_facility_path",
+        ),
         NETFLOW_SOURCE_ADDRESS_NODE: (
             "get_flow_accounting_netflow_source_address_path",
             "get_delete_flow_accounting_netflow_source_address_path",
+        ),
+        NETFLOW_TIMEOUT_NODE: (
+            "get_flow_accounting_netflow_timeout_path",
+            "get_delete_flow_accounting_netflow_timeout_path",
         ),
         FLOW_ACCOUNTING_SFLOW_NODE: (
             "get_flow_accounting_sflow_agent_address_path",
             "get_delete_flow_accounting_sflow_agent_address_path",
             "get_flow_accounting_sflow_sampling_rate_path",
             "get_delete_flow_accounting_sflow_sampling_rate_path",
+            "get_flow_accounting_sflow_source_address_path",
+            "get_delete_flow_accounting_sflow_source_address_path",
             "get_flow_accounting_sflow_server_path",
             "get_flow_accounting_sflow_server_port_path",
             "get_delete_flow_accounting_sflow_server_port_path",
@@ -308,6 +333,7 @@ class SystemMapper(VersionedNodeMapper):
             "get_delete_flow_accounting_netflow_server_source_interface_path",
         ),
         SFLOW_ENABLE_EGRESS_NODE: ("get_sflow_enable_egress_path",),
+        SFLOW_VPP_NODE: ("get_sflow_vpp_path",),
         FRR_PROFILE_NODE: ("get_frr_profile_path", "get_delete_frr_profile_path"),
         KERNEL_CPU_NODE: (
             "get_option_kernel_cpu_disable_nmi_watchdog_path",
@@ -390,6 +416,14 @@ class SystemMapper(VersionedNodeMapper):
 
     def conntrack_timeout_udp_states(self) -> Tuple[str, ...]:
         """Child nodes of ``conntrack timeout udp``. The node does not exist on 1.5."""
+        return ()
+
+    def flow_syslog_facilities(self) -> Tuple[str, ...]:
+        """``flow-accounting syslog-facility`` values. The leaf does not exist on 1.5."""
+        return ()
+
+    def netflow_timeouts(self) -> Tuple[str, ...]:
+        """Child nodes of ``flow-accounting netflow timeout``. The node does not exist on 1.5."""
         return ()
 
     def lcd_models(self) -> Tuple[str, ...]:

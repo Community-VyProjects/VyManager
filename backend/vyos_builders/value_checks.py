@@ -134,6 +134,13 @@ def secret(label: str, value: str) -> str:
     return unquoted(label, value)
 
 
+def limited_text(label: str, value: str, max_bytes: int) -> str:
+    """Free text of one line the lab takes as ``.{1,max}``, which counts UTF-8 bytes. Spaces are part of it."""
+    if any(unicodedata.category(ch) in ("Cc", "Cs") for ch in value) or not 1 <= len(value.encode("utf-8")) <= max_bytes:
+        raise ValueError(f"{label} must be 1 to {max_bytes} bytes without control characters")
+    return unquoted(label, value)
+
+
 def ipv4_address(label: str, value: str) -> str:
     """A dotted IPv4 address as the lab ``ipv4-address`` validator takes it."""
     try:
@@ -152,6 +159,28 @@ def ip_address(label: str, value: str) -> str:
         ipaddress.ip_address(value)
     except ValueError:
         raise ValueError(f"{label} must be an IPv4 or IPv6 address") from None
+    return value
+
+
+def host_address(label: str, value: str, ipv6_network: bool) -> str:
+    """An address, or an address of a host with its prefix length (the lab ``ip-address`` and ``ip-host`` validators).
+
+    An IPv4 network address below /31 is refused. So is an IPv6 one below /127 unless
+    ``ipv6_network`` (1.5 takes it), and ``::/0`` always.
+    """
+    address, slash, length = value.partition("/")
+    try:
+        ip_address(label, address)
+        if slash:
+            if not _PREFIX_LENGTH.fullmatch(length):
+                raise ValueError
+            host = ipaddress.ip_interface(value)
+            network = host.network
+            if host.ip == network.network_address and network.prefixlen < network.max_prefixlen - 1:
+                if host.version == 4 or not ipv6_network or network.prefixlen == 0:
+                    raise ValueError
+    except ValueError:
+        raise ValueError(f"{label} must be the IPv4 or IPv6 address of a host, with or without a prefix length") from None
     return value
 
 
@@ -229,6 +258,8 @@ def supported(label: str, value: str, allowed: Container[str]) -> str:
 
 # ASCII digits with no leading zero.
 _PLAIN_DECIMAL = re.compile(r"0|[1-9]\d*", re.ASCII)
+# Digits with an optional fraction.
+_DECIMAL = re.compile(r"\d+(?:\.\d+)?", re.ASCII)
 # Prefix length without a leading zero.
 _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 
@@ -252,6 +283,13 @@ def number(label: str, value: str, bounds: Mapping[str, int]) -> str:
     if not _PLAIN_DECIMAL.fullmatch(value):
         raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
     _in_bounds(label, value, bounds)
+    return value
+
+
+def decimal_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A number of a ``--float`` leaf: digits with an optional fraction, inside the inclusive bounds."""
+    if not _DECIMAL.fullmatch(value) or not bounds["min"] <= float(value) <= bounds["max"]:
+        raise ValueError(f"{label} must be a decimal number from {bounds['min']} to {bounds['max']}")
     return value
 
 

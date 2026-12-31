@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { RADIUS_KEY_MAX, hasWhitespaceOrControl, isAsciiText, isPrintableWord, quoteIn } from "./config-value";
+import { RADIUS_KEY_MAX, hasWhitespaceOrControl, isAsciiText, isPrintableWord, quoteIn, isLimitedText, isPasswordWord } from "./config-value";
 
 describe("quoteIn", () => {
   it("returns the first quote character of a value", () => {
@@ -40,6 +40,20 @@ it("isAsciiText takes ASCII text up to its limit", () => {
   assert.equal(isAsciiText("clé", 64), false);
   assert.equal(isAsciiText("k".repeat(5000)), true);
   assert.equal(isAsciiText("key\n\u0080"), false);
+});
+
+it("isPasswordWord counts bytes and refuses whitespace, quotes and control characters", () => {
+  for (const ok of ["a", "12345678", "é".repeat(4)]) assert.equal(isPasswordWord(ok, 8), true, ok);
+  for (const bad of ["", "123456789", "é".repeat(5), "a b", " a", "a'b", 'a"b', "a\u0001b", "a\ud800"]) {
+    assert.equal(isPasswordWord(bad, 8), false, JSON.stringify(bad));
+  }
+});
+
+it("isLimitedText counts bytes, takes spaces and refuses quotes and control characters", () => {
+  for (const ok of ["a", " a b ", "中中"]) assert.equal(isLimitedText(ok, 8), true, ok);
+  for (const bad of ["", "123456789", "中中中", "a'b", 'a"b', "a\tb", "a\nb", "\ud800"]) {
+    assert.equal(isLimitedText(bad, 8), false, JSON.stringify(bad));
+  }
 });
 
 it("isPrintableWord takes printable ASCII with no space, inside its length", () => {

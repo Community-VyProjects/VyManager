@@ -16,7 +16,10 @@
  * `::` prefixes and the hex spelling `::ffff:102:304` pass.
  */
 import { ipv4ToNumber, isIPv4Address } from "./ipv4-address";
+import { isIPAddress } from "./ip-address";
+import { isIPv4Prefix, isIPv4WithLength } from "./ipv4-prefix";
 import { ipv6Groups } from "./ipv6-address";
+import { isIPv6WithLength } from "./ipv6-prefix";
 
 const PREFIX_RE = /^(0|[1-9]\d{0,2})$/;
 
@@ -50,6 +53,18 @@ export function isInterfaceAddress(value: string): boolean {
     return groups !== null && prefix <= 128 && ipv6Allowed(groups, prefix);
   }
   return isIPv4Address(ip) && prefix <= 32 && ipv4Allowed(ip, prefix);
+}
+
+/**
+ * A value of a leaf the lab `ip-address` and `ip-host` validators check (a VRRP virtual address): an
+ * address, or the address of a host with its prefix length. An IPv4 network address below /31 is
+ * refused, and so is an IPv6 one below /127 unless `ipv6Networks` (1.5 takes it); `::/0` always is.
+ */
+export function isVirtualAddress(value: string, ipv6Networks: boolean): boolean {
+  if (isIPv4WithLength(value)) return /\/3[12]$/.test(value) || !isIPv4Prefix(value);
+  if (!isIPv6WithLength(value)) return isIPAddress(value);
+  const net = ipv6Network(value);
+  return net === null || net.prefix >= 127 || (ipv6Networks && net.prefix > 0);
 }
 
 /** An IPv6 `address/prefix` whose host bits are all zero (a network address). */

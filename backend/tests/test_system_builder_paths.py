@@ -338,6 +338,12 @@ V14_CASES = [
     ("delete_conntrack_timeout_tcp", ("_", "established"), "delete", ["system", "conntrack", "timeout", "tcp", "established"]),
     ("delete_conntrack_timeout_udp", ("_", "stream"), "delete", ["system", "conntrack", "timeout", "udp", "stream"]),
     ("delete_flow_accounting_interface", ("_", "eth1"), "delete", ["system", "flow-accounting", "interface", "eth1"]),
+    ("delete_flow_accounting_buffer_size", ("_",), "delete", ["system", "flow-accounting", "buffer-size"]),
+    ("delete_flow_accounting_disable_imt", ("_",), "delete", ["system", "flow-accounting", "disable-imt"]),
+    ("delete_flow_accounting_packet_length", ("_",), "delete", ["system", "flow-accounting", "packet-length"]),
+    ("delete_flow_accounting_syslog_facility", ("_",), "delete", ["system", "flow-accounting", "syslog-facility"]),
+    ("delete_flow_accounting_netflow_timeout", ("_", "tcp-fin"), "delete", ["system", "flow-accounting", "netflow", "timeout", "tcp-fin"]),
+    ("delete_flow_accounting_sflow_source_address", ("_",), "delete", ["system", "flow-accounting", "sflow", "source-address"]),
     ("delete_flow_accounting_netflow_source_address", ("_",), "delete", ["system", "flow-accounting", "netflow", "source-address"]),
     ("delete_flow_accounting_sflow_agent_address", ("_",), "delete", ["system", "flow-accounting", "sflow", "agent-address"]),
     ("delete_flow_accounting_sflow_sampling_rate", ("_",), "delete", ["system", "flow-accounting", "sflow", "sampling-rate"]),
@@ -368,6 +374,12 @@ V14_CASES = [
     ("set_conntrack_timeout_tcp", ("_", "established", "7440"), "set", ["system", "conntrack", "timeout", "tcp", "established", "7440"]),
     ("set_conntrack_timeout_udp", ("_", "stream", "180"), "set", ["system", "conntrack", "timeout", "udp", "stream", "180"]),
     ("set_flow_accounting_interface", ("_", "eth1"), "set", ["system", "flow-accounting", "interface", "eth1"]),
+    ("set_flow_accounting_buffer_size", ("_", "20"), "set", ["system", "flow-accounting", "buffer-size", "20"]),
+    ("set_flow_accounting_disable_imt", ("_",), "set", ["system", "flow-accounting", "disable-imt"]),
+    ("set_flow_accounting_packet_length", ("_", "256"), "set", ["system", "flow-accounting", "packet-length", "256"]),
+    ("set_flow_accounting_syslog_facility", ("_", "local3"), "set", ["system", "flow-accounting", "syslog-facility", "local3"]),
+    ("set_flow_accounting_netflow_timeout", ("_", "tcp-fin", "301"), "set", ["system", "flow-accounting", "netflow", "timeout", "tcp-fin", "301"]),
+    ("set_flow_accounting_sflow_source_address", ("_", "192.0.2.1"), "set", ["system", "flow-accounting", "sflow", "source-address", "192.0.2.1"]),
     ("set_flow_accounting_netflow_source_address", ("_", "192.0.2.1"), "set", ["system", "flow-accounting", "netflow", "source-address", "192.0.2.1"]),
     ("set_flow_accounting_sflow_agent_address", ("_", "192.0.2.1"), "set", ["system", "flow-accounting", "sflow", "agent-address", "192.0.2.1"]),
     ("set_flow_accounting_sflow_sampling_rate", ("_", "512"), "set", ["system", "flow-accounting", "sflow", "sampling-rate", "512"]),
@@ -414,6 +426,7 @@ V15_CASES = [
     ("delete_option_resource_limits_shmmax", ("_",), "delete", ["system", "option", "resource-limits", "shmmax"]),
     ("delete_performance_profile", ("_", "network-throughput"), "delete", ["system", "option", "performance", "network-throughput"]),
     ("delete_sflow_enable_egress", ("_",), "delete", ["system", "sflow", "enable-egress"]),
+    ("delete_sflow_vpp", ("_",), "delete", ["system", "sflow", "vpp"]),
     ("delete_syslog_local", ("_",), "delete", ["system", "syslog", "local"]),
     ("delete_syslog_local_facility", ("all",), "delete", ["system", "syslog", "local", "facility", "all"]),
     ("delete_syslog_marker_disable", ("_",), "delete", ["system", "syslog", "marker", "disable"]),
@@ -463,6 +476,7 @@ V15_CASES = [
     ("set_option_resource_limits_shmmax", ("_", "8589934592"), "set", ["system", "option", "resource-limits", "shmmax", "8589934592"]),
     ("set_performance", ("_", "network-throughput"), "set", ["system", "option", "performance", "network-throughput"]),
     ("set_sflow_enable_egress", ("_",), "set", ["system", "sflow", "enable-egress"]),
+    ("set_sflow_vpp", ("_",), "set", ["system", "sflow", "vpp"]),
     ("set_syslog_local_facility", ("all", "info"), "set", ["system", "syslog", "local", "facility", "all", "level", "info"]),
     ("set_syslog_marker_disable", ("_",), "set", ["system", "syslog", "marker", "disable"]),
     ("set_syslog_marker_interval", ("_", "60"), "set", ["system", "syslog", "marker", "interval", "60"]),
@@ -675,6 +689,62 @@ def test_a_permitted_peer_keeps_its_spaces_and_commas():
     path = ["system", "syslog", "remote", "192.0.2.10", "tls", "permitted-peer", peer]
     assert _run("1.5", "set_syslog_remote_tls_permitted_peer", ("192.0.2.10", peer)) == [("set", path)]
     assert _run("1.5", "delete_syslog_remote_tls_permitted_peer", ("192.0.2.10", peer)) == [("delete", path)]
+
+
+@pytest.mark.parametrize(
+    "method, args, message",
+    [
+        ("set_flow_accounting_syslog_facility", ("_", "local8"), "^flow-accounting syslog facility must be one of"),
+        ("set_flow_accounting_netflow_timeout", ("_", "tcp", "60"), "^NetFlow timeout must be one of: "),
+    ],
+)
+def test_a_1_4_flow_value_outside_the_lab_list_is_rejected(method, args, message):
+    builder = SystemBatchBuilder(version="1.4")
+    with pytest.raises(ValueError, match=message):
+        getattr(builder, method)(*args)
+    assert builder.is_empty()
+
+
+# Every flow-accounting and sFlow address leaf or server tag: (versions, method, args with {} for the address, family).
+FLOW_ADDRESSES = [
+    (("1.4", "1.5"), "set_flow_accounting_netflow_server", ("{}",), "ip"),
+    (("1.4", "1.5"), "set_flow_accounting_netflow_server_port", ("{}", "2055"), "ip"),
+    (("1.4",), "set_flow_accounting_netflow_source_address", ("_", "{}"), "ip"),
+    (("1.5",), "set_flow_accounting_netflow_server_source_address", ("{}", "192.0.2.1"), "ip"),
+    (("1.5",), "set_flow_accounting_netflow_server_source_address", ("192.0.2.40", "{}"), "ip"),
+    (("1.5",), "set_flow_accounting_netflow_server_source_interface", ("{}", "eth0"), "ip"),
+    (("1.4",), "set_flow_accounting_sflow_agent_address", ("_", "{}"), "ipv4"),
+    (("1.4",), "set_flow_accounting_sflow_source_address", ("_", "{}"), "ip"),
+    (("1.4",), "set_flow_accounting_sflow_server", ("{}",), "ip"),
+    (("1.4",), "set_flow_accounting_sflow_server_port", ("{}", "6343"), "ip"),
+    (("1.4", "1.5"), "set_sflow_agent_address", ("_", "{}"), "ip"),
+    (("1.4", "1.5"), "set_sflow_server", ("{}",), "ip"),
+    (("1.4", "1.5"), "set_sflow_server_port", ("{}", "6343"), "ip"),
+]
+
+
+@pytest.mark.parametrize(
+    "version, method, args, family",
+    [(version, method, args, family) for versions, method, args, family in FLOW_ADDRESSES for version in versions],
+)
+def test_a_flow_address_is_checked(version, method, args, family):
+    """The lab refuses ``auto`` too, although its completion lists it for an agent address."""
+    good, bad = ["192.0.2.9"], ["auto", "eth0", "192.0.2.9/24", "", "fe80::1%eth0"]
+    (good if family == "ip" else bad).append("2001:db8::9")
+    for value in good:
+        assert value in _run(version, method, tuple(arg.format(value) for arg in args))[0][1]
+    kind = "an IPv4 or IPv6 address" if family == "ip" else "an IPv4 address"
+    for value in bad:
+        builder = SystemBatchBuilder(version=version)
+        with pytest.raises(ValueError, match=f" must be {kind}$"):
+            getattr(builder, method)(*[arg.format(value) for arg in args])
+        assert builder.is_empty()
+
+
+def test_a_flow_delete_takes_a_stored_value_as_it_is():
+    """No check on a delete, so a stored value stays removable."""
+    for method in ("delete_flow_accounting_netflow_server", "delete_flow_accounting_sflow_server", "delete_sflow_server"):
+        assert _run("1.4", method, ("old.example.net",))[0][1][-1] == "old.example.net"
 
 
 OTP_KEY_TEXT = "one-time password key must be 26 to 10000 letters or digits from 2 to 7"
@@ -1019,6 +1089,9 @@ RANGE_OPS = [
     ("set_syslog_file_archive_size", ("router.log", "{}"), "syslog_file_archive_size", "1.4"),
     ("set_tacacs_server_port", ("192.0.2.6", "{}"), "tacacs_server_port", None),
     ("set_tacacs_timeout", ("_", "{}"), "tacacs_timeout", None),
+    ("set_flow_accounting_buffer_size", ("_", "{}"), "flow_accounting_buffer_size", "1.4"),
+    ("set_flow_accounting_packet_length", ("_", "{}"), "flow_accounting_packet_length", "1.4"),
+    ("set_flow_accounting_netflow_timeout", ("_", "udp", "{}"), "netflow_timeout", "1.4"),
     ("set_flow_accounting_sflow_sampling_rate", ("_", "{}"), "flow_accounting_sflow_sampling_rate", "1.4"),
     ("set_flow_accounting_sflow_server_port", ("192.0.2.20", "{}"), "flow_accounting_sflow_server_port", "1.4"),
     ("set_option_kernel_cpu_isolate", ("_", "{}"), "kernel_cpu", "1.5"),
@@ -1079,8 +1152,11 @@ LAB_RANGES = {
     "1.4": {
         **SHARED_RANGES,
         "conntrack_log_queue_size": (100, 999999),
+        "flow_accounting_buffer_size": (0, 4294967295),
+        "flow_accounting_packet_length": (128, 750),
         "flow_accounting_sflow_sampling_rate": (0, 4294967295),
         "flow_accounting_sflow_server_port": (1025, 65535),
+        "netflow_timeout": (0, 2147483647),
         "syslog_file_archive_file": (0, 4294967295),
         "syslog_file_archive_size": (0, 4294967295),
         "syslog_marker_interval": (1, 4294967295),

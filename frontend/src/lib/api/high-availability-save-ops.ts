@@ -1,5 +1,6 @@
 import type {
   BatchOperation,
+  HACapabilities,
   HAConfig,
   HARangeKey,
   HARanges,
@@ -12,9 +13,13 @@ import type {
   VrrpSyncGroup,
 } from "./high-availability";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { isLimitedText } from "../validators/config-value";
+import { isVirtualAddress } from "../validators/interface-address";
+import { canonicalAddress, canonicalPrefix, isFamilyAddress, isIPAddress } from "../validators/ip-address";
 import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import {
+  addedValues,
   firstDuplicate,
   flag,
   leaf,
@@ -22,6 +27,7 @@ import {
   requiredLeaf,
   requiredSecretLeaf,
   secretMaskProblem,
+  secretText,
   type SecretMaskProblem,
   text,
   textList,
@@ -33,22 +39,17 @@ type Op = BatchOperation;
 /** The fields an out-of-range problem names; ha-field-labels.ts maps each to its label key. */
 export type HAField = HARangeKey | HAV15RangeKey;
 
-/** The VRRP password validator accepts at most this many characters. */
-export const HA_PASSWORD_MAX = 8;
+/** Longest VRRP password in bytes (same on 1.4 and 1.5). */
+const PASSWORD_MAX_BYTES = 8;
 
 export interface HAProblem<K extends string> extends SaveIssue<K | "outOfRange"> {
   field?: HAField;
 }
 
-/** `garp-interval` is the one decimal leaf; more than 3 fraction digits is refused. */
-const GARP_INTERVAL_FRACTION = /\.\d{4,}$/;
-
 /** The out-of-range problem of one field, or null. A blank value is unset and passes. */
 function rangeProblem(field: HAField, value: string, range: NumberRange): HAProblem<never> | null {
-  const ok =
-    field === "garp_interval"
-      ? decimalInRange(value, range) && !GARP_INTERVAL_FRACTION.test(value.trim())
-      : inRange(value, range);
+  // `garp-interval` is the one decimal leaf.
+  const ok = field === "garp_interval" ? decimalInRange(value, range) : inRange(value, range);
   return ok ? null : { ...saveIssue("outOfRange", { min: range.min, max: range.max }), field };
 }
 
@@ -60,6 +61,18 @@ function firstRange(checks: RangeCheck[]): HAProblem<never> | null {
     if (problem) return problem;
   }
   return null;
+}
+
+/** The health-check problems both dialogs share; their keys are at the top of the catalog. */
+type HealthCheckProblemKey = "healthCheckPingAndScript" | "pingTargetInvalid";
+
+export function isHealthCheckProblem(problem: string): problem is HealthCheckProblemKey {
+  return problem === "healthCheckPingAndScript" || problem === "pingTargetInvalid";
+}
+
+function healthCheckProblem({ ping, script }: HAHealthCheckDraft): SaveIssue<HealthCheckProblemKey> | null {
+  if (ping && script) return saveIssue("healthCheckPingAndScript");
+  return ping && !isIPAddress(ping) ? saveIssue("pingTargetInvalid", { address: ping }) : null;
 }
 
 /** Where the script timeout has no bounds the save keeps the stored one (`keepHiddenTimeout`), so there is nothing to check. */
@@ -244,7 +257,7 @@ export interface VrrpGroupDraft {
   addresses: HAAddressDraft[];
   excluded_addresses: HAAddressDraft[];
   auth_type: string;
-  /** Blank keeps the stored password; the lab requires one with a type. */
+  /** Blank (also only spaces, which the lab refuses) keeps the stored password; the lab requires one with a type. */
   auth_password: string;
   preempt_delay: string;
   no_preempt: boolean;
@@ -285,13 +298,33 @@ export function vrrpGroupDraft(group: VrrpGroup | null | undefined): VrrpGroupDr
   };
 }
 
-function addressMap(items: HAAddressDraft[]): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const item of items) {
-    const address = text(item.address);
-    if (address && !out.has(address)) out.set(address, text(item.interface));
+/**
+ * The rows of an address-keyed list an edit removes, and each row it keeps or adds beside the stored
+ * one it edits. An address typed again in another spelling is the stored one; of two stored spellings
+ * of one address, the one taken off is removed.
+ */
+function matchRows<T extends { address: string }>(
+  before: T[], after: T[], key: (address: string) => string,
+): { removed: T[]; rows: { row: T; stored: T | undefined }[] } {
+  const wanted = new Map<string, T>();
+  for (const row of after) if (row.address && !wanted.has(key(row.address))) wanted.set(key(row.address), row);
+  const staying = new Map<string, T>();
+  for (const sameSpelling of [true, false]) {
+    for (const row of before) {
+      const next = wanted.get(key(row.address));
+      if (next && !staying.has(key(row.address)) && (!sameSpelling || next.address === row.address)) {
+        staying.set(key(row.address), row);
+      }
+    }
   }
-  return out;
+  return {
+    removed: before.filter((row) => staying.get(key(row.address)) !== row),
+    rows: [...wanted].map(([address, row]) => ({ row, stored: staying.get(address) })),
+  };
+}
+
+function normalizeAddress(item: HAAddressDraft): HAAddressDraft {
+  return { address: text(item.address), interface: text(item.interface) };
 }
 
 function normalizeVrrpGroup(draft: VrrpGroupDraft): VrrpGroupDraft {
@@ -303,9 +336,10 @@ function normalizeVrrpGroup(draft: VrrpGroupDraft): VrrpGroupDraft {
     description: text(draft.description),
     priority: wholeText(draft.priority),
     advertise_interval: wholeText(draft.advertise_interval),
+    addresses: draft.addresses.map(normalizeAddress),
+    excluded_addresses: draft.excluded_addresses.map(normalizeAddress),
     auth_type: text(draft.auth_type),
-    // A password is sent as typed (the lab accepts spaces); only an empty field means keep.
-    auth_password: draft.auth_password,
+    auth_password: secretText(draft.auth_password),
     preempt_delay: wholeText(draft.preempt_delay),
     peer_addresses: textList(draft.peer_addresses),
     hello_source_address: text(draft.hello_source_address),
@@ -323,12 +357,43 @@ export type VrrpGroupProblemKey =
   | "vridRequired"
   | "interfaceRequired"
   | "addressRequired"
+  | "addressMissing"
+  | "addressInvalid"
   | "duplicateAddress"
+  | "peerAddressInvalid"
+  | "helloSourceAddressInvalid"
+  | "addressFamily"
   | "passwordRequired"
-  | "passwordTooLong"
+  | "passwordInvalid"
   | SecretMaskProblem
-  | "healthCheckPingAndScript"
+  | HealthCheckProblemKey
   | "syncMemberHealthCheck";
+
+/**
+ * The virtual, excluded, peer and hello source addresses. The lab takes one address family for a
+ * group's virtual, peer and hello source addresses; an excluded address may be of the other.
+ */
+function groupAddressProblem(next: VrrpGroupDraft, ipv6Networks: boolean): SaveIssue<VrrpGroupProblemKey> | null {
+  const unaddressed = [...next.addresses, ...next.excluded_addresses].find((item) => item.interface && !item.address);
+  if (unaddressed) return saveIssue("addressMissing", { iface: unaddressed.interface });
+  const addresses = texts(next.addresses.map((item) => item.address));
+  if (addresses.length === 0) return saveIssue("addressRequired");
+  for (const list of [addresses, texts(next.excluded_addresses.map((item) => item.address))]) {
+    const invalid = list.find((address) => !isVirtualAddress(address, ipv6Networks));
+    if (invalid) return saveIssue("addressInvalid", { address: invalid });
+    const repeated = firstDuplicate(list, canonicalPrefix);
+    if (repeated) return saveIssue("duplicateAddress", { address: repeated });
+  }
+  const peer = next.peer_addresses.find((address) => !isIPAddress(address));
+  if (peer) return saveIssue("peerAddressInvalid", { address: peer });
+  const source = next.hello_source_address;
+  if (source && !isIPAddress(source)) return saveIssue("helloSourceAddressInvalid", { address: source });
+  const family = addresses[0].includes(":") ? "ipv6" : "ipv4";
+  const other = texts([...addresses, ...next.peer_addresses, source]).find(
+    (address) => !isFamilyAddress(address.split("/")[0], family),
+  );
+  return other ? saveIssue("addressFamily", { address: other, family: family === "ipv6" ? "IPv6" : "IPv4" }) : null;
+}
 
 /** syncGroups: the configured sync groups (a member must not have its own health-check). */
 export function vrrpGroupProblem(
@@ -336,7 +401,7 @@ export function vrrpGroupProblem(
   draft: VrrpGroupDraft,
   existingNames: string[],
   syncGroups: VrrpSyncGroup[],
-  ranges: HARanges,
+  { ranges, features }: Pick<HACapabilities, "ranges" | "features">,
 ): HAProblem<VrrpGroupProblemKey> | null {
   const next = normalizeVrrpGroup(draft);
   if (!next.name) return saveIssue("nameRequired");
@@ -345,20 +410,19 @@ export function vrrpGroupProblem(
   if (described) return described;
   if (!next.vrid) return saveIssue("vridRequired");
   if (!next.interface) return saveIssue("interfaceRequired");
-  const addresses = texts(draft.addresses.map((item) => item.address));
-  if (addresses.length === 0) return saveIssue("addressRequired");
-  for (const list of [addresses, texts(draft.excluded_addresses.map((item) => item.address))]) {
-    const repeated = firstDuplicate(list);
-    if (repeated) return saveIssue("duplicateAddress", { address: repeated });
-  }
+  const address = groupAddressProblem(next, features.address_ipv6_network.supported);
+  if (address) return address;
   // Without a type the form hides the password and the save does not send it.
   if (next.auth_type) {
     const mask = secretMaskProblem(null, next.auth_password);
     if (mask) return saveIssue(mask);
     if (!next.auth_password && !original?.authentication) return saveIssue("passwordRequired");
-    if (next.auth_password.length > HA_PASSWORD_MAX) return saveIssue("passwordTooLong", { max: HA_PASSWORD_MAX });
+    if (next.auth_password && !isLimitedText(next.auth_password, PASSWORD_MAX_BYTES)) {
+      return saveIssue("passwordInvalid", { max: PASSWORD_MAX_BYTES });
+    }
   }
-  if (next.health_check.ping && next.health_check.script) return saveIssue("healthCheckPingAndScript");
+  const healthCheck = healthCheckProblem(next.health_check);
+  if (healthCheck) return healthCheck;
   const syncGroup = syncGroups.find((group) => group.members.includes(next.name));
   if (syncGroup && HEALTH_CHECK_KEYS.some((key) => next.health_check[key])) {
     return saveIssue("syncMemberHealthCheck", { name: syncGroup.name });
@@ -376,20 +440,17 @@ export function vrrpGroupProblem(
 function addressOps(
   ops: Op[],
   kind: "address" | "excluded_address",
-  before: Map<string, string>,
-  after: Map<string, string>,
+  before: HAAddressDraft[],
+  after: HAAddressDraft[],
 ): void {
-  for (const address of before.keys()) {
-    if (!after.has(address)) ops.push({ op: `delete_vrrp_group_${kind}`, value: address });
-  }
-  for (const [address, iface] of after) {
-    const was = before.get(address);
-    if (was === undefined) {
-      ops.push({ op: `set_vrrp_group_${kind}`, value: address });
-      if (iface) ops.push({ op: `set_vrrp_group_${kind}_interface`, value: `${address}|${iface}` });
-      continue;
-    }
-    leaf(ops, `set_vrrp_group_${kind}_interface`, `delete_vrrp_group_${kind}_interface`, was, iface, address, "|");
+  const { removed, rows } = matchRows(before, after, canonicalPrefix);
+  for (const { address } of removed) ops.push({ op: `delete_vrrp_group_${kind}`, value: address });
+  for (const { row, stored } of rows) {
+    if (!stored) ops.push({ op: `set_vrrp_group_${kind}`, value: row.address });
+    leaf(
+      ops, `set_vrrp_group_${kind}_interface`, `delete_vrrp_group_${kind}_interface`,
+      stored?.interface, row.interface, (stored ?? row).address, "|",
+    );
   }
 }
 
@@ -417,8 +478,8 @@ export function vrrpGroupSaveOps(
     before.advertise_interval, after.advertise_interval,
   );
 
-  addressOps(ops, "address", addressMap(before.addresses), addressMap(after.addresses));
-  addressOps(ops, "excluded_address", addressMap(before.excluded_addresses), addressMap(after.excluded_addresses));
+  addressOps(ops, "address", before.addresses, after.addresses);
+  addressOps(ops, "excluded_address", before.excluded_addresses, after.excluded_addresses);
 
   if (!after.auth_type) {
     if (original?.authentication) ops.push({ op: "delete_vrrp_group_auth" });
@@ -429,7 +490,10 @@ export function vrrpGroupSaveOps(
 
   leaf(ops, "set_vrrp_group_preempt_delay", "delete_vrrp_group_preempt_delay", before.preempt_delay, after.preempt_delay);
   flag(ops, "set_vrrp_group_no_preempt", "delete_vrrp_group_no_preempt", before.no_preempt, after.no_preempt);
-  multi(ops, "set_vrrp_group_peer_address", "delete_vrrp_group_peer_address", before.peer_addresses, after.peer_addresses);
+  multi(
+    ops, "set_vrrp_group_peer_address", "delete_vrrp_group_peer_address",
+    before.peer_addresses, after.peer_addresses, { key: canonicalAddress },
+  );
   leaf(
     ops, "set_vrrp_group_hello_source_address", "delete_vrrp_group_hello_source_address",
     before.hello_source_address, after.hello_source_address,
@@ -496,7 +560,7 @@ export type VrrpSyncGroupProblemKey =
   | "nameRequired"
   | "nameExists"
   | "membersRequired"
-  | "healthCheckPingAndScript"
+  | HealthCheckProblemKey
   | "memberHasHealthCheck";
 
 /** groupsWithHealthCheck: VRRP groups that keep their own health-check (the lab rejects them as members). */
@@ -511,7 +575,8 @@ export function vrrpSyncGroupProblem(
   if (!next.name) return saveIssue("nameRequired");
   if (!original && existingNames.includes(next.name)) return saveIssue("nameExists");
   if (next.members.length === 0) return saveIssue("membersRequired");
-  if (next.health_check.ping && next.health_check.script) return saveIssue("healthCheckPingAndScript");
+  const healthCheck = healthCheckProblem(next.health_check);
+  if (healthCheck) return healthCheck;
   const blocked = next.members.find((member) => groupsWithHealthCheck.includes(member));
   if (blocked) return saveIssue("memberHasHealthCheck", { name: blocked });
   return firstRange(healthCheckRanges(next.health_check, ranges));
@@ -614,13 +679,20 @@ function normalizeVirtualServer(draft: VirtualServerDraft): VirtualServerDraft {
 export type VirtualServerProblemKey =
   | "nameRequired"
   | "nameExists"
+  | "addressInvalid"
   | "addressOrFwmarkRequired"
   | "portOrFwmarkRequired"
   | "portAndFwmark"
   | "realServerRequired"
   | "realServerAddressRequired"
+  | "realServerAddressInvalid"
   | "realServerPortRequired"
   | "duplicateRealServer";
+
+/** The compare key of a real server. The router may store a name there, and `web1` and `WEB1` are two. */
+function realServerKey(address: string): string {
+  return isIPAddress(address) ? canonicalAddress(address) : address;
+}
 
 export function virtualServerProblem(
   original: VirtualServer | null,
@@ -631,16 +703,24 @@ export function virtualServerProblem(
   const next = normalizeVirtualServer(draft);
   if (!next.name) return saveIssue("nameRequired");
   if (!original && existingNames.includes(next.name)) return saveIssue("nameExists");
+  if (next.address && !isIPAddress(next.address)) return saveIssue("addressInvalid", { address: next.address });
   if (!next.address && !next.fwmark) return saveIssue("addressOrFwmarkRequired");
   if (!next.port && !next.fwmark) return saveIssue("portOrFwmarkRequired");
   if (next.port && next.fwmark) return saveIssue("portAndFwmark");
   if (next.real_servers.length === 0) return saveIssue("realServerRequired");
+  // The lab commits a name or a prefix here and keepalived skips the server, so only an added one is checked.
+  const added = new Set(
+    addedValues(original?.real_servers.map((item) => item.address), next.real_servers.map((item) => item.address), realServerKey),
+  );
   const seen = new Set<string>();
   for (const item of next.real_servers) {
     if (!item.address) return saveIssue("realServerAddressRequired");
+    if (added.has(item.address) && !isIPAddress(item.address)) {
+      return saveIssue("realServerAddressInvalid", { address: item.address });
+    }
     if (!item.port) return saveIssue("realServerPortRequired", { address: item.address });
-    if (seen.has(item.address)) return saveIssue("duplicateRealServer", { address: item.address });
-    seen.add(item.address);
+    if (seen.has(realServerKey(item.address))) return saveIssue("duplicateRealServer", { address: item.address });
+    seen.add(realServerKey(item.address));
   }
   const serverRange = firstRange([
     ["port", next.port, ranges.port],
@@ -680,13 +760,10 @@ export function virtualServerSaveOps(original: VirtualServer | null, draft: Virt
     before.persistence_timeout, after.persistence_timeout,
   );
 
-  const was = new Map(before.real_servers.map((item) => [item.address, item]));
-  const now = new Map(after.real_servers.map((item) => [item.address, item]));
-  for (const address of was.keys()) {
-    if (!now.has(address)) ops.push({ op: "delete_virtual_server_real_server", value: address });
-  }
-  for (const [address, item] of now) {
-    const old = was.get(address);
+  const { removed, rows } = matchRows(before.real_servers, after.real_servers, realServerKey);
+  for (const { address } of removed) ops.push({ op: "delete_virtual_server_real_server", value: address });
+  for (const { row: item, stored: old } of rows) {
+    const { address } = old ?? item;
     if (!old) ops.push({ op: "set_virtual_server_real_server", value: address });
     // port is required on a real server: it is replaced, never deleted.
     requiredLeaf(ops, "set_virtual_server_real_server_port", old?.port, item.port, address, "|");

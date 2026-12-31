@@ -1,4 +1,5 @@
 import { first, saveIssue, type SaveIssue } from "../save-issue";
+import { isPasswordWord } from "../validators/config-value";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { wholeText, type NumberRange } from "../validators/number-range";
 import { isOspfAreaId } from "../validators/ospf-area-id";
@@ -159,6 +160,10 @@ function listProblem<T>(
 // Authentication (interface and virtual link)
 // ============================================================================
 
+/** Longest md5 key and plaintext password in bytes (same on 1.4 and 1.5). */
+const OSPF_MD5_KEY_MAX_BYTES = 16;
+const OSPF_PASSWORD_MAX_BYTES = 8;
+
 export type OspfAuthMode = "" | "plaintext-password" | "md5" | "null";
 
 export interface OspfMd5Row {
@@ -256,8 +261,8 @@ export function ospfAuthProblem(
       if (!row.value) return saveIssue("md5KeyValueRequired");
       const mask = rowMaskProblem(storedKeys.get(row.id), row.value, row.id, row.loadedId);
       if (mask) return saveIssue(mask, { id: row.id });
-      if (!isSecretMask(row.value) && (/\s/.test(row.value) || row.value.length > 16)) {
-        return saveIssue("md5KeyInvalid");
+      if (!isSecretMask(row.value) && !isPasswordWord(row.value, OSPF_MD5_KEY_MAX_BYTES)) {
+        return saveIssue("md5KeyInvalid", { max: OSPF_MD5_KEY_MAX_BYTES });
       }
     }
   }
@@ -267,8 +272,8 @@ export function ospfAuthProblem(
     const stored = before === "plaintext-password" ? original?.plaintext_password : null;
     const mask = secretMaskProblem(stored, password, draft.passwordLoaded);
     if (mask) return saveIssue(mask);
-    if (!isSecretMask(password) && (/\s/.test(password) || password.length > 8)) {
-      return saveIssue("plaintextPasswordInvalid");
+    if (!isSecretMask(password) && !isPasswordWord(password, OSPF_PASSWORD_MAX_BYTES)) {
+      return saveIssue("plaintextPasswordInvalid", { max: OSPF_PASSWORD_MAX_BYTES });
     }
   }
   return null;

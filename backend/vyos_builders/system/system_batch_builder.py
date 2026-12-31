@@ -16,7 +16,7 @@ parameter of every op and splits the op's ``value`` on commas into the rest.
   ``GLOBAL_ITEM``. A value or flag leaf, a multi-value leaf (name servers,
   domain search, archive locations, interfaces, RADIUS source addresses) and
   the fixed child nodes of a global node (conntrack modules, log events and
-  timeout states, FRR SNMP daemons) are all global, so one request can carry
+  timeout states, NetFlow timeouts, FRR SNMP daemons) are all global, so one request can carry
   several of them.
 
 A set writes its value; the delete of a single-value leaf takes no value; the
@@ -38,7 +38,7 @@ import unicodedata
 from typing import Any, Dict, List, Sequence, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import IP_PROTOCOL, choice, ip_address, number, secret, stored_number, unquoted, word
+from vyos_builders.value_checks import IP_PROTOCOL, choice, ip_address, ipv4_address, number, secret, stored_number, unquoted, word
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.rule_tree import reorder_moves
@@ -60,6 +60,10 @@ from vyos_mappers.system.system import (
     CONSOLE_SPEEDS,
     CTRL_ALT_DELETE_ACTIONS,
     FLOW_ACCOUNTING_SFLOW_NODE,
+    FLOW_BUFFER_SIZE_NODE,
+    FLOW_DISABLE_IMT_NODE,
+    FLOW_PACKET_LENGTH_NODE,
+    FLOW_SYSLOG_FACILITY_NODE,
     FRR_PROFILE_NODE,
     FRR_SNMP_DAEMONS,
     KERNEL_CPU_NODE,
@@ -73,12 +77,14 @@ from vyos_mappers.system.system import (
     NETFLOW_SERVER_SOURCE_ADDRESS_NODE,
     NETFLOW_SERVER_SOURCE_INTERFACE_NODE,
     NETFLOW_SOURCE_ADDRESS_NODE,
+    NETFLOW_TIMEOUT_NODE,
     NETFLOW_VERSIONS,
     OPERATOR_GROUP_NODE,
     REBOOT_ON_UPGRADE_FAILURE_NODE,
     RESOURCE_LIMITS_NODE,
     SECURITY_MODES,
     SFLOW_ENABLE_EGRESS_NODE,
+    SFLOW_VPP_NODE,
     SSH_KEY_TYPES,
     SYSLOG_FILE_NODE,
     SYSLOG_MARKER_DISABLE_NODE,
@@ -271,6 +277,8 @@ class SystemBatchBuilder(BatchBuilder):
                 "ctrl_alt_delete_actions": list(CTRL_ALT_DELETE_ACTIONS),
                 "amd_pstate_drivers": list(AMD_PSTATE_DRIVERS),
                 "hugepage_sizes": list(m.hugepage_sizes()),
+                "flow_syslog_facilities": list(m.flow_syslog_facilities()),
+                "netflow_timeouts": list(m.netflow_timeouts()),
                 "netflow_versions": list(NETFLOW_VERSIONS),
                 "wireless_country_codes": list(m.wireless_country_codes()),
                 "performance_profiles": list(m.performance_profiles()),
@@ -1756,6 +1764,44 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_flow_accounting_enable_egress(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_flow_accounting_enable_egress_path())
 
+    # Daemon settings (1.4)
+    def set_flow_accounting_buffer_size(self, scope: str, size: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(FLOW_BUFFER_SIZE_NODE, "get_flow_accounting_buffer_size_path", size)
+        self._ranged_number(size, "flow_accounting_buffer_size", "flow-accounting buffer size")
+        return self.add_set(path)
+
+    def delete_flow_accounting_buffer_size(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(FLOW_BUFFER_SIZE_NODE, "get_delete_flow_accounting_buffer_size_path")
+        )
+
+    def set_flow_accounting_disable_imt(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_set(self._versioned_path(FLOW_DISABLE_IMT_NODE, "get_flow_accounting_disable_imt_path"))
+
+    def delete_flow_accounting_disable_imt(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(self._versioned_path(FLOW_DISABLE_IMT_NODE, "get_flow_accounting_disable_imt_path"))
+
+    def set_flow_accounting_packet_length(self, scope: str, length: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(FLOW_PACKET_LENGTH_NODE, "get_flow_accounting_packet_length_path", length)
+        self._ranged_number(length, "flow_accounting_packet_length", "flow-accounting packet length")
+        return self.add_set(path)
+
+    def delete_flow_accounting_packet_length(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(FLOW_PACKET_LENGTH_NODE, "get_delete_flow_accounting_packet_length_path")
+        )
+
+    def set_flow_accounting_syslog_facility(self, scope: str, facility: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(FLOW_SYSLOG_FACILITY_NODE, "get_flow_accounting_syslog_facility_path", facility)
+        choice("flow-accounting syslog facility", facility, self.mapper.flow_syslog_facilities())
+        return self.add_set(path)
+
+    def delete_flow_accounting_syslog_facility(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(FLOW_SYSLOG_FACILITY_NODE, "get_delete_flow_accounting_syslog_facility_path")
+        )
+
+    # Interfaces and NetFlow
     def set_flow_accounting_interface(self, scope: str, iface: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_flow_accounting_interface_path(iface))
 
@@ -1784,12 +1830,14 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_flow_accounting_netflow_sampling_rate_path())
 
     def set_flow_accounting_netflow_server(self, server: str) -> "SystemBatchBuilder":
+        ip_address("NetFlow server", server)
         return self.add_set(self.mapper.get_flow_accounting_netflow_server_path(server))
 
     def delete_flow_accounting_netflow_server(self, server: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_flow_accounting_netflow_server_path(server))
 
     def set_flow_accounting_netflow_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
+        ip_address("NetFlow server", server)
         self._ranged_number(port, "netflow_server_port", "NetFlow server port")
         return self.add_set(self.mapper.get_flow_accounting_netflow_server_port_path(server, port))
 
@@ -1805,11 +1853,11 @@ class SystemBatchBuilder(BatchBuilder):
 
     # One source address for every server (1.4)
     def set_flow_accounting_netflow_source_address(self, scope: str, addr: str) -> "SystemBatchBuilder":
-        return self.add_set(
-            self._versioned_path(
-                NETFLOW_SOURCE_ADDRESS_NODE, "get_flow_accounting_netflow_source_address_path", addr
-            )
+        path = self._versioned_path(
+            NETFLOW_SOURCE_ADDRESS_NODE, "get_flow_accounting_netflow_source_address_path", addr
         )
+        ip_address("NetFlow source address", addr)
+        return self.add_set(path)
 
     def delete_flow_accounting_netflow_source_address(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(
@@ -1818,7 +1866,18 @@ class SystemBatchBuilder(BatchBuilder):
             )
         )
 
-    # Flow timeouts and per-server source (1.5)
+    # Flow timeouts: eight on 1.4, two on 1.5
+    def set_flow_accounting_netflow_timeout(self, scope: str, timer: str, seconds: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(NETFLOW_TIMEOUT_NODE, "get_flow_accounting_netflow_timeout_path", timer, seconds)
+        choice("NetFlow timeout", timer, self.mapper.netflow_timeouts())
+        self._ranged_number(seconds, "netflow_timeout", "NetFlow timeout")
+        return self.add_set(path)
+
+    def delete_flow_accounting_netflow_timeout(self, scope: str, timer: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(NETFLOW_TIMEOUT_NODE, "get_delete_flow_accounting_netflow_timeout_path", timer)
+        )
+
     def set_flow_accounting_netflow_active_timeout(self, scope: str, timeout: str) -> "SystemBatchBuilder":
         path = self._versioned_path(
             NETFLOW_ACTIVE_TIMEOUT_NODE, "get_flow_accounting_netflow_active_timeout_path", timeout
@@ -1845,15 +1904,17 @@ class SystemBatchBuilder(BatchBuilder):
             )
         )
 
+    # Per-server source (1.5)
     def set_flow_accounting_netflow_server_source_address(self, server: str, addr: str) -> "SystemBatchBuilder":
-        return self.add_set(
-            self._versioned_path(
-                NETFLOW_SERVER_SOURCE_ADDRESS_NODE,
-                "get_flow_accounting_netflow_server_source_address_path",
-                server,
-                addr,
-            )
+        path = self._versioned_path(
+            NETFLOW_SERVER_SOURCE_ADDRESS_NODE,
+            "get_flow_accounting_netflow_server_source_address_path",
+            server,
+            addr,
         )
+        ip_address("NetFlow server", server)
+        ip_address("NetFlow server source address", addr)
+        return self.add_set(path)
 
     def delete_flow_accounting_netflow_server_source_address(self, server: str) -> "SystemBatchBuilder":
         return self.add_delete(
@@ -1865,14 +1926,14 @@ class SystemBatchBuilder(BatchBuilder):
         )
 
     def set_flow_accounting_netflow_server_source_interface(self, server: str, iface: str) -> "SystemBatchBuilder":
-        return self.add_set(
-            self._versioned_path(
-                NETFLOW_SERVER_SOURCE_INTERFACE_NODE,
-                "get_flow_accounting_netflow_server_source_interface_path",
-                server,
-                iface,
-            )
+        path = self._versioned_path(
+            NETFLOW_SERVER_SOURCE_INTERFACE_NODE,
+            "get_flow_accounting_netflow_server_source_interface_path",
+            server,
+            iface,
         )
+        ip_address("NetFlow server", server)
+        return self.add_set(path)
 
     def delete_flow_accounting_netflow_server_source_interface(self, server: str) -> "SystemBatchBuilder":
         return self.add_delete(
@@ -1900,6 +1961,7 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def set_sflow_agent_address(self, scope: str, addr: str) -> "SystemBatchBuilder":
+        ip_address("sFlow agent address", addr)
         return self.add_set(self.mapper.get_sflow_agent_address_path(addr))
 
     def delete_sflow_agent_address(self, scope: str) -> "SystemBatchBuilder":
@@ -1925,6 +1987,13 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_sflow_enable_egress(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self._versioned_path(SFLOW_ENABLE_EGRESS_NODE, "get_sflow_enable_egress_path"))
 
+    # VPP sampling (1.5)
+    def set_sflow_vpp(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_set(self._versioned_path(SFLOW_VPP_NODE, "get_sflow_vpp_path"))
+
+    def delete_sflow_vpp(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(self._versioned_path(SFLOW_VPP_NODE, "get_sflow_vpp_path"))
+
     def set_sflow_interface(self, scope: str, iface: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_sflow_interface_path(iface))
 
@@ -1946,12 +2015,14 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_sflow_sampling_rate_path())
 
     def set_sflow_server(self, server: str) -> "SystemBatchBuilder":
+        ip_address("sFlow server", server)
         return self.add_set(self.mapper.get_sflow_server_path(server))
 
     def delete_sflow_server(self, server: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_sflow_server_path(server))
 
     def set_sflow_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
+        ip_address("sFlow server", server)
         self._ranged_number(port, "sflow_server_port", "sFlow server port")
         return self.add_set(self.mapper.get_sflow_server_port_path(server, port))
 
@@ -1969,9 +2040,9 @@ class SystemBatchBuilder(BatchBuilder):
 
     # flow-accounting sflow (1.4, beside ``system sflow``)
     def set_flow_accounting_sflow_agent_address(self, scope: str, addr: str) -> "SystemBatchBuilder":
-        return self.add_set(
-            self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_agent_address_path", addr)
-        )
+        path = self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_agent_address_path", addr)
+        ipv4_address("flow-accounting sFlow agent address", addr)
+        return self.add_set(path)
 
     def delete_flow_accounting_sflow_agent_address(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(
@@ -1988,10 +2059,20 @@ class SystemBatchBuilder(BatchBuilder):
             self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_delete_flow_accounting_sflow_sampling_rate_path")
         )
 
-    def set_flow_accounting_sflow_server(self, server: str) -> "SystemBatchBuilder":
-        return self.add_set(
-            self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_server_path", server)
+    def set_flow_accounting_sflow_source_address(self, scope: str, addr: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_source_address_path", addr)
+        ip_address("flow-accounting sFlow source address", addr)
+        return self.add_set(path)
+
+    def delete_flow_accounting_sflow_source_address(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_delete_flow_accounting_sflow_source_address_path")
         )
+
+    def set_flow_accounting_sflow_server(self, server: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_server_path", server)
+        ip_address("flow-accounting sFlow server", server)
+        return self.add_set(path)
 
     def delete_flow_accounting_sflow_server(self, server: str) -> "SystemBatchBuilder":
         return self.add_delete(
@@ -2002,6 +2083,7 @@ class SystemBatchBuilder(BatchBuilder):
         path = self._versioned_path(
             FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_server_port_path", server, port
         )
+        ip_address("flow-accounting sFlow server", server)
         self._ranged_number(port, "flow_accounting_sflow_server_port", "flow-accounting sFlow server port")
         return self.add_set(path)
 

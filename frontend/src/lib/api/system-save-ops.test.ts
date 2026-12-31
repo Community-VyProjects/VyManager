@@ -14,6 +14,8 @@ import {
   conntrackTcpValues,
   conntrackTimeoutsOps,
   conntrackTimeoutsValues,
+  exportRemovalTurnsImtOn,
+  exportRemoveOps,
   faSflowServerRemovesSflow,
   flowAccountingOps,
   flowAccountingSetupOps,
@@ -382,6 +384,11 @@ describe("general card ops", () => {
 
 const SERVER_NODES_14: NetflowServerNodes = { sourceAddress: false, sourceInterface: false };
 const SERVER_NODES_15: NetflowServerNodes = { sourceAddress: true, sourceInterface: true };
+const FLOW_NODES_14 = { bufferSize: true, disableImt: true, packetLength: true, syslogFacility: true };
+const FLOW_NODES_15 = { bufferSize: false, disableImt: false, packetLength: false, syslogFacility: false };
+const SFLOW_NODES_14 = { enableEgress: false, vpp: false };
+const SFLOW_NODES_15 = { enableEgress: true, vpp: true };
+const TIMERS_14 = ["expiry-interval", "flow-generic", "icmp", "max-active-life", "tcp-fin", "tcp-generic", "tcp-rst", "udp"];
 
 function config(overrides: Partial<SystemConfig> = {}): SystemConfig {
   return {
@@ -643,21 +650,75 @@ describe("conntrack ops", () => {
 describe("flow accounting and sFlow ops", () => {
   it("interfaces, egress and VRF are leaves of flow accounting", () => {
     const before = flowAccountingValues(config());
-    const after = { interfaces: ["eth0", "eth1"], enableEgress: true, vrf: "mgmt" };
-    const ops = flowAccountingOps(before, after);
+    const after = { ...before, interfaces: ["eth0", "eth1"], enableEgress: true, vrf: "mgmt" };
+    const ops = flowAccountingOps(before, after, FLOW_NODES_15);
     assert.deepEqual(ops, [
       { op: "set_flow_accounting_interface", value: "eth0" },
       { op: "set_flow_accounting_interface", value: "eth1" },
       { op: "set_flow_accounting_enable_egress" },
       { op: "set_flow_accounting_vrf", value: "mgmt" },
     ]);
-    assert.deepEqual(flowAccountingOps(after, { ...after, interfaces: ["eth1"] }), [
+    assert.deepEqual(flowAccountingOps(after, { ...after, interfaces: ["eth1"] }, FLOW_NODES_15), [
       { op: "delete_flow_accounting_interface", value: "eth0" },
     ]);
   });
 
+  it("1.4 daemon leaves: set, cleared, and never sent where the device lacks them", () => {
+    const before = flowAccountingValues(config());
+    const loaded = flowAccountingValues(config({
+      flow_accounting: { interfaces: [], buffer_size: 20, disable_imt: true, packet_length: 256, syslog_facility: "local3" },
+    } as unknown as Partial<SystemConfig>));
+    assert.deepEqual(flowAccountingOps(before, loaded, FLOW_NODES_14), [
+      { op: "set_flow_accounting_buffer_size", value: "20" },
+      { op: "set_flow_accounting_disable_imt" },
+      { op: "set_flow_accounting_packet_length", value: "256" },
+      { op: "set_flow_accounting_syslog_facility", value: "local3" },
+    ]);
+    assert.deepEqual(flowAccountingOps(loaded, before, FLOW_NODES_14), [
+      { op: "delete_flow_accounting_buffer_size" },
+      { op: "delete_flow_accounting_disable_imt" },
+      { op: "delete_flow_accounting_packet_length" },
+      { op: "delete_flow_accounting_syslog_facility" },
+    ]);
+    assert.deepEqual(flowAccountingOps(before, loaded, FLOW_NODES_15), []);
+  });
+
+  it("1.4 NetFlow timeouts are sent by their CLI name; a device without them sends none", () => {
+    const loaded = config({
+      flow_accounting: { interfaces: ["eth0"], netflow: { servers: [], timeouts: { tcp_fin: 301, udp: 302 } }, sflow: null },
+    } as unknown as Partial<SystemConfig>);
+    const before = netflowValues(loaded, TIMERS_14);
+    assert.deepEqual(Object.keys(before.timeouts), TIMERS_14);
+    assert.equal(before.timeouts["tcp-fin"], "301");
+    const nodes = { sourceAddress: true, activeTimeout: false, inactiveTimeout: false };
+    const after = { ...before, timeouts: { ...before.timeouts, "expiry-interval": "060", "tcp-fin": "" } };
+    assert.deepEqual(netflowOps(before, after, nodes), [
+      { op: "set_flow_accounting_netflow_timeout", value: "expiry-interval,60" },
+      { op: "delete_flow_accounting_netflow_timeout", value: "tcp-fin" },
+    ]);
+    assert.deepEqual(netflowValues(loaded, []).timeouts, {});
+  });
+
+  it("the last export takes disable-imt with it, which the router refuses alone", () => {
+    const flow = (exports: object, disable_imt = true) =>
+      config({ flow_accounting: { interfaces: ["eth0"], disable_imt, netflow: null, sflow: null, ...exports } } as unknown as Partial<SystemConfig>);
+    const server = { servers: [{ server: "192.0.2.9", port: null }] };
+    assert.deepEqual(exportRemoveOps(flow({ netflow: server }), "netflow"), [
+      { op: "delete_flow_accounting_netflow" },
+      { op: "delete_flow_accounting_disable_imt" },
+    ]);
+    assert.deepEqual(exportRemoveOps(flow({ sflow: server }), "sflow"), [
+      { op: "delete_flow_accounting_sflow" },
+      { op: "delete_flow_accounting_disable_imt" },
+    ]);
+    // The other export is still there, or the table is on.
+    assert.deepEqual(exportRemoveOps(flow({ netflow: server, sflow: server }), "netflow"), [{ op: "delete_flow_accounting_netflow" }]);
+    assert.deepEqual(exportRemoveOps(flow({ sflow: server }, false), "sflow"), [{ op: "delete_flow_accounting_sflow" }]);
+    assert.equal(exportRemovalTurnsImtOn(flow({ netflow: server, sflow: server }), "sflow"), false);
+  });
+
   it("NetFlow version-only leaves follow the device nodes", () => {
-    const before = netflowValues(config());
+    const before = netflowValues(config(), []);
     const after = { ...before, version: "10", sourceAddress: "192.0.2.1", activeTimeout: "60", inactiveTimeout: "15" };
     assert.deepEqual(netflowOps(before, after, { sourceAddress: true, activeTimeout: false, inactiveTimeout: false }), [
       { op: "set_flow_accounting_netflow_version", value: "10" },
@@ -725,13 +786,17 @@ describe("flow accounting and sFlow ops", () => {
 
   it("1.4 flow-accounting sFlow has its own ops", () => {
     const loaded = config({
-      flow_accounting: { interfaces: ["eth0"], netflow: null, sflow: { agent_address: "192.0.2.1", sampling_rate: 100, servers: [] } },
-    } as Partial<SystemConfig>);
+      flow_accounting: { interfaces: ["eth0"], netflow: null, sflow: { agent_address: "192.0.2.1", sampling_rate: 100, source_address: null, servers: [] } },
+    } as unknown as Partial<SystemConfig>);
     const before = flowAccountingSflowValues(loaded);
-    assert.deepEqual(before, { agentAddress: "192.0.2.1", samplingRate: "100" });
-    assert.deepEqual(flowAccountingSflowOps(before, { agentAddress: "", samplingRate: "200" }), [
+    assert.deepEqual(before, { agentAddress: "192.0.2.1", samplingRate: "100", sourceAddress: "" });
+    assert.deepEqual(flowAccountingSflowOps(before, { agentAddress: "", samplingRate: "200", sourceAddress: " 192.0.2.2 " }), [
       { op: "delete_flow_accounting_sflow_agent_address" },
       { op: "set_flow_accounting_sflow_sampling_rate", value: "200" },
+      { op: "set_flow_accounting_sflow_source_address", value: "192.0.2.2" },
+    ]);
+    assert.deepEqual(flowAccountingSflowOps({ ...before, sourceAddress: "192.0.2.2" }, before), [
+      { op: "delete_flow_accounting_sflow_source_address" },
     ]);
     const server = { ...collectorValues(null), server: "192.0.2.7", port: "6343" };
     assert.deepEqual(flowAccountingSflowServerOps(null, server), [
@@ -753,25 +818,28 @@ describe("flow accounting and sFlow ops", () => {
     assert.equal(faSflowServerRemovesSflow(servers(["192.0.2.7", "192.0.2.8"]), "192.0.2.7"), false);
   });
 
-  it("system sFlow writes `system sflow` on both versions; enable-egress only where it exists", () => {
+  it("system sFlow writes `system sflow` on both versions; enable-egress and vpp only where they exist", () => {
     const before = sflowValues(config());
-    const after = { ...before, interfaces: ["eth0"], agentInterface: "eth1", enableEgress: true, polling: "30" };
-    assert.deepEqual(sflowOps(before, after, false), [
+    const after = { ...before, interfaces: ["eth0"], agentInterface: "eth1", enableEgress: true, polling: "30", vpp: true };
+    assert.deepEqual(sflowOps(before, after, SFLOW_NODES_14), [
       { op: "set_sflow_interface", value: "eth0" },
       { op: "set_sflow_agent_interface", value: "eth1" },
       { op: "set_sflow_polling", value: "30" },
     ]);
-    assert.ok(sflowOps(before, after, true).some((op) => op.op === "set_sflow_enable_egress"));
+    const ops15 = sflowOps(before, after, SFLOW_NODES_15).map((op) => op.op);
+    assert.ok(ops15.includes("set_sflow_enable_egress") && ops15.includes("set_sflow_vpp"));
+    assert.deepEqual(sflowOps(after, { ...after, vpp: false }, SFLOW_NODES_15), [{ op: "delete_sflow_vpp" }]);
     const server = { ...collectorValues(null), server: "192.0.2.7", port: "6343" };
     assert.deepEqual(sflowServerOps(null, server), [{ op: "set_sflow_server" }, { op: "set_sflow_server_port", value: "6343" }]);
   });
 
   it("system sFlow: set up with its interfaces and a server; the last server takes sFlow", () => {
     const server = { ...collectorValues(null), server: "192.0.2.7", port: "" };
-    assert.deepEqual(sflowSetupOps(["eth0"], server), [
+    assert.deepEqual(sflowSetupOps(["eth0"], false, server), [
       { op: "set_sflow_interface", value: "eth0" },
       { op: "set_sflow_server" },
     ]);
+    assert.deepEqual(sflowSetupOps([], true, server), [{ op: "set_sflow_vpp" }, { op: "set_sflow_server" }]);
     const loaded = (names: string[]) =>
       config({ sflow: { interfaces: ["eth0"], servers: names.map((name) => ({ server: name, port: null })) } } as Partial<SystemConfig>);
     assert.equal(sflowServerRemovesSflow(loaded(["192.0.2.7"]), "192.0.2.7"), true);
@@ -1117,11 +1185,13 @@ describe("numeric leaves are sent as plain decimals", () => {
     plain(conntrackTcpValues(config()), ["tcpHalfOpen", "tcpMaxRetrans"], conntrackTcpOps);
     plain(conntrackLogValues(config()), ["queueSize"], conntrackLogOps);
     plain(conntrackTimeoutsValues(config(), [], []), ["icmp", "other"], conntrackTimeoutsOps);
-    plain(netflowValues(config()), ["maxFlows", "samplingRate", "activeTimeout", "inactiveTimeout"],
+    plain(flowAccountingValues(config()), ["bufferSize", "packetLength"],
+      (before, after) => flowAccountingOps(before, after, FLOW_NODES_14));
+    plain(netflowValues(config(), []), ["maxFlows", "samplingRate", "activeTimeout", "inactiveTimeout"],
       (before, after) => netflowOps(before, after, { sourceAddress: true, activeTimeout: true, inactiveTimeout: true }));
     plain(flowAccountingSflowValues(config()), ["samplingRate"], flowAccountingSflowOps);
-    plain(sflowValues(config()), ["dropMonitorLimit", "polling", "samplingRate"], (before, after) => sflowOps(before, after, true));
-    assert.equal(checked, 35);
+    plain(sflowValues(config()), ["dropMonitorLimit", "polling", "samplingRate"], (before, after) => sflowOps(before, after, SFLOW_NODES_15));
+    assert.equal(checked, 37);
   });
 
   it("the leaves of a named entry: servers, collectors, a remote syslog host", () => {
@@ -1186,7 +1256,7 @@ describe("numeric leaves are sent as plain decimals", () => {
     ]);
     const general: GeneralValues = { hostname: "", domainName: "", timeZone: "", nameServers: [], domainSearch: [], performance: [] };
     assert.deepEqual(generalOps(general, { ...general, hostname: "007" }, false), [{ op: "set_hostname", value: "007" }]);
-    const netflow = netflowValues(config());
+    const netflow = netflowValues(config(), []);
     const nodes = { sourceAddress: false, activeTimeout: false, inactiveTimeout: false };
     assert.deepEqual(netflowOps({ ...netflow, engineId: "01:02" }, { ...netflow, engineId: "01:02" }, nodes), []);
     assert.deepEqual(kernelOps({ ...KERNEL, isolateCpus: "01-03" }, { ...KERNEL, isolateCpus: "01-03", quiet: true }), [
