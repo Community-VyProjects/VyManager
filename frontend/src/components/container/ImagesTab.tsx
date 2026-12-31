@@ -14,7 +14,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ImageIcon, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ImageIcon, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { containerService, type ContainerConfig, type ContainerSSHResponse } from "@/lib/api/container";
 import { isProtectedStackImage } from "@/lib/appliance";
 import { useSessionStore } from "@/store/session-store";
@@ -24,6 +24,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { caughtMessage } from "@/lib/api-error";
 import { Loads } from "@/lib/overlapping-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PartLoading } from "@/components/ui/part-loading";
 
 interface Props {
   config: ContainerConfig;
@@ -184,9 +185,7 @@ export function ImagesTab({ config, hasWritePermission, refreshing, onReload }: 
         </CardHeader>
         <CardContent className="p-0">
           {imagesLoading ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground px-6 py-8">
-              <Loader2 className="h-4 w-4 animate-spin" />{tc("loading")}
-            </div>
+            <PartLoading />
           ) : imagesError ? (
             <div className="mx-6 mb-6">
               <FormErrorLine message={imagesError} />

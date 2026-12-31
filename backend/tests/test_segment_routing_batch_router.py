@@ -11,6 +11,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.kept_separator_detail import kept_separator_detail
+
 ROUTER = "routers.segment_routing.segment_routing"
 BASE = ["protocols", "segment-routing"]
 
@@ -198,5 +200,7 @@ def test_batch_one_arg_interface_op_refuses_a_comma(client):
     test_client, executed = client
     resp = _post(test_client, [{"op": "delete_interface", "value": "eth0,eth1"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "interface must be an interface name"
+    assert resp.json()["detail"] == kept_separator_detail(
+        "delete_interface", 1, "interface must be an interface name"
+    )
     assert executed == []

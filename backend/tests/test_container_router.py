@@ -18,6 +18,7 @@ from requests.exceptions import ConnectionError as RequestsConnectionError
 import appliance_mode
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.container.container import ContainerMapper
+from tests.kept_separator_detail import kept_separator_detail
 
 ROUTER = "routers.container.container"
 NAME = ["container", "name"]
@@ -200,7 +201,10 @@ def test_config_masks_the_registry_password(client):
     ({"op": "set_registry_insecure", "value": ""}, "Operation set_registry_insecure requires a value"),
     ({"op": "set_name_image", "value": "web,"}, "Operation set_name_image requires 2 values"),
     ({"op": "set_name_label_value", "value": "web,app,"}, "Operation set_name_label_value requires 3 values"),
-    ({"op": "set_name_disable", "value": "web,"}, "Invalid name in operation 'set_name_disable'."),
+    (
+        {"op": "set_name_disable", "value": "web,"},
+        kept_separator_detail("set_name_disable", 1, "Invalid name in operation 'set_name_disable'."),
+    ),
 ])
 def test_batch_missing_value_is_400(client, operation, detail):
     """A missing value is 400, and a single-arg name cannot carry a trailing part."""

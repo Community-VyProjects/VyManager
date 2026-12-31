@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LineLoading } from "@/components/ui/part-loading";
 
 /** Save/Cancel under an inline Edit section, with its error line. */
 export function MplsEditFooter({
@@ -63,7 +64,7 @@ export function interfaceListEmptyText(
 /** Under a multi-select picker: the interface list is still loading, or failed. */
 export function InterfaceListStatus({ loading, error }: { loading: boolean; error: string | null }) {
   const t = useTranslations("sharedUi");
-  if (loading) return <p className="text-xs text-muted-foreground">{t("interfaceSelect.loading")}</p>;
+  if (loading) return <LineLoading message={t("interfaceSelect.loading")} />;
   if (error) return <FormErrorLine message={error} />;
   return null;
 }

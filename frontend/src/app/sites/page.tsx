@@ -22,7 +22,6 @@ import {
 import {
   Building2,
   Users,
-  Loader2,
   RefreshCw,
   Plus,
   Search,
@@ -81,6 +80,7 @@ import { OrgManagement } from "@/components/organizations/OrgManagement";
 import { ApiTokensPanel } from "@/components/tokens/ApiTokensPanel";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import { LanguageSelector } from "@/components/ui/language-selector";
+import { PartLoading } from "@/components/ui/part-loading";
 import { cn } from "@/lib/utils";
 import { hideSiteInventory } from "@/lib/appliance";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
@@ -704,9 +704,7 @@ export default function SitesPage() {
             {/* Site List */}
             <ScrollArea className="flex-1 px-3 min-h-0">
               {!sitesCurrent ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
+                <PartLoading />
               ) : sitesError ? (
                 <div className="py-3">
                   <LoadFailedLine message={sitesError} onRetry={reloadSites} busy={sitesLoading} />

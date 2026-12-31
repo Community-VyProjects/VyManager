@@ -12,6 +12,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.kept_separator_detail import kept_separator_detail
+
 ROUTER = "routers.dhcpv6_server.dhcpv6_server"
 BASE = ["service", "dhcpv6-server"]
 LAN = BASE + ["shared-network-name", "LAN"]
@@ -212,10 +214,17 @@ def test_batch_value_the_builder_rejects_is_400(client):
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 @pytest.mark.parametrize("op, value, detail", [
     ("set_static_mapping", "LAN,2001:db8::/64,h 1", "Invalid static mapping name"),
-    ("set_static_mapping", "LAN,2001:db8::/64,a,b", "Invalid static mapping name"),
+    (
+        "set_static_mapping", "LAN,2001:db8::/64,a,b",
+        kept_separator_detail("set_static_mapping", 3, "Invalid static mapping name"),
+    ),
     ("delete_static_mapping_duid", "LAN,2001:db8::/64,a b", "Invalid static mapping name"),
     ("set_subnet", "LAN,2001:db8::", "Subnet must be an IPv6 prefix with no host bits set"),
     ("set_subnet", "LAN,a,b", "Subnet must be an IPv6 prefix with no host bits set"),
+    (
+        "set_subnet", "LAN,2001:db8::/64,b",
+        kept_separator_detail("set_subnet", 2, "Subnet must be an IPv6 prefix with no host bits set"),
+    ),
     ("set_subnet_name_server", "LAN,x,2001:db8::53", "Subnet must be an IPv6 prefix with no host bits set"),
 ])
 def test_batch_bad_mapping_or_subnet_is_400(client, commit, version, op, value, detail):

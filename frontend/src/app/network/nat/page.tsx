@@ -54,9 +54,9 @@ import { cn } from "@/lib/utils";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
 import { SourceNATModal } from "@/components/network/SourceNATModal";
 import { DestinationNATModal } from "@/components/network/DestinationNATModal";
 import { StaticNATModal } from "@/components/network/StaticNATModal";
@@ -442,9 +442,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           {/* Rule Type List */}
           <ScrollArea className="flex-1 px-3 min-h-0">
             {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <LoadingSpinner message="" size="sm" />
-              </div>
+              <PartLoading />
             ) : error ? (
               <div className="p-4">
                 <FormErrorLine message={t("page.failedToLoad")} />

@@ -2,10 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
 import { sessionService } from "@/lib/api/session";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
 import { OwnCertificateOffer } from "./OwnCertificateOffer";
@@ -57,7 +57,7 @@ export function ApiCertificatePin({ instanceId, instanceName, setupBlocked }: Ap
   }, [instanceId, t, reads]);
 
   if (loading) {
-    return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
+    return <PartLoading />;
   }
 
   return (

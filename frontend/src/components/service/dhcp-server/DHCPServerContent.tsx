@@ -24,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, Search, RefreshCw, AlertCircle, Server, Network, Clock, Pencil, Trash2, MapPin, Activity, Wifi, Monitor, Globe, Settings2, Loader2, Power, PowerOff } from "lucide-react";
+import { Plus, Search, RefreshCw, AlertCircle, Server, Network, Clock, Pencil, Trash2, MapPin, Activity, Wifi, Monitor, Globe, Settings2, Power, PowerOff } from "lucide-react";
 import { useEffect, useState, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import {
@@ -38,6 +38,7 @@ import {
 } from "@/lib/api/dhcp-server";
 import { cn } from "@/lib/utils";
 import { ClickableSubnet } from "@/components/ui/clickable-items";
+import { PartLoading } from "@/components/ui/part-loading";
 import { DHCPServerModal } from "./DHCPServerModal";
 import { isIPInSubnet } from "./dhcp-server-form";
 import {
@@ -1227,12 +1228,7 @@ export function DHCPServerContent() {
                     <Card className="flex-1 overflow-hidden">
                       <ScrollArea className="h-full">
                         {leasesLoading ? (
-                          <div className="flex items-center justify-center py-12">
-                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                              {t("page.loadingLeases")}
-                            </div>
-                          </div>
+                          <PartLoading message={t("page.loadingLeases")} />
                         ) : leasesError ? (
                           <div className="m-4">
                             <FormErrorLine message={leasesError} />

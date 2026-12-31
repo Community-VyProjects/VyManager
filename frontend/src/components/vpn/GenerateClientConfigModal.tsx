@@ -48,6 +48,7 @@ import { copyText } from "@/lib/clipboard";
 import { downloadText } from "@/lib/download";
 import { useWireGuardProblemText } from "./wireguard-problem";
 import { OptionalText } from "@/components/ui/optional-text";
+import { LineLoading } from "@/components/ui/part-loading";
 
 interface GenerateClientConfigModalProps {
   open: boolean;
@@ -342,9 +343,8 @@ export function GenerateClientConfigModal({
                     <Key className="h-4 w-4 text-muted-foreground" />
                     <span className="text-sm font-medium">{t("shared.serverPublicKey")}</span>
                     {loadingServerKey ? (
-                      <span className="text-xs text-muted-foreground flex items-center gap-1 ml-auto">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        {tc("loading")}
+                      <span className="ml-auto">
+                        <LineLoading />
                       </span>
                     ) : serverPublicKey ? (
                       <span className="text-xs text-green-600 ml-auto flex items-center gap-1">
@@ -374,13 +374,7 @@ export function GenerateClientConfigModal({
               <div className="space-y-4">
                 <div className="flex justify-center">
                   <div className="rounded-lg border bg-white p-4">
-                    {config ? (
-                      <QRCodeSVG value={config} size={192} level="H" />
-                    ) : (
-                      <div className="h-48 w-48 flex items-center justify-center bg-muted rounded">
-                        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-                      </div>
-                    )}
+                    {config && <QRCodeSVG value={config} size={192} level="H" />}
                   </div>
                 </div>
                 <p className="text-sm text-center text-muted-foreground">

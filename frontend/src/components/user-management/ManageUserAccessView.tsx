@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Label } from "@/components/ui/label";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { LineLoading, PartLoading } from "@/components/ui/part-loading";
 import {
   Select,
   SelectContent,
@@ -16,7 +17,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Loader2,
   ArrowLeft,
   Plus,
   Trash2,
@@ -353,7 +353,11 @@ export function ManageUserAccessView({
               </SelectContent>
             </Select>
           </div>
-          {savingSiteRole && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground mb-2" />}
+          {savingSiteRole && (
+            <span className="mb-2">
+              <LineLoading message={tc("saving")} />
+            </span>
+          )}
           {roleLocked && (
             <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground mb-2">
               <Lock className="h-3 w-3" />
@@ -368,9 +372,7 @@ export function ManageUserAccessView({
         // Kept while the retry runs, so the view does not flash back to the spinner.
         <LoadFailedLine message={error} onRetry={reloadAccess} busy={refreshing} />
       ) : load === null ? (
-        <div className="flex items-center justify-center py-16">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
+        <PartLoading />
       ) : isAdmin ? (
         <p className="text-sm text-muted-foreground rounded-lg bg-muted/50 px-4 py-3">
           {t("access.adminNotice")}

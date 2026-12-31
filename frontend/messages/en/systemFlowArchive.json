@@ -76,7 +76,6 @@
     "manualEntry": "Or enter filename manually",
     "selectPrompt": "Select a backup to preview changes",
     "selectHint": "The diff between that backup and your current running config will appear here.",
-    "loadingDiff": "Loading diff…",
     "diffUnavailableHint": "You can still restore this backup — the diff preview is unavailable for this protocol or file.",
     "restoreSelected": "Restore Selected",
     "confirmRestore": "Confirm Restore",

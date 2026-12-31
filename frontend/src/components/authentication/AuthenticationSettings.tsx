@@ -5,8 +5,8 @@ import { useTranslations } from "next-intl";
 import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
 import {
-  Loader2,
   RefreshCw,
   Settings,
   Trash2,
@@ -184,9 +184,7 @@ export function AuthenticationSettings() {
         // Kept while the retry runs, so the panel does not flash back to the spinner.
         <LoadFailedLine message={error} onRetry={reloadConfigs} busy={refreshing} />
       ) : load === null ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <PartLoading />
       ) : configs.length === 0 ? (
         /* Empty state */
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-20 text-center">

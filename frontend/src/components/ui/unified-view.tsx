@@ -5,9 +5,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PartLoading } from "@/components/ui/part-loading";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
-import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   getUnifiedViewConfig,
@@ -174,9 +174,7 @@ export function UnifiedView({ isOpen, onClose, type, data }: UnifiedViewProps) {
           </CardHeader>
           <CardContent>
             {isLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
+              <PartLoading />
             ) : items.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">
                 {section.emptyIcon && <section.emptyIcon className="h-8 w-8 mx-auto mb-2 opacity-50" />}

@@ -7,6 +7,7 @@ import { Search, X, Star, ArrowRight, Command, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PartLoading } from "@/components/ui/part-loading";
 import { cn } from "@/lib/utils";
 import { useSearch } from "@/contexts/SearchContext";
 import { useUnifiedView } from "@/contexts/UnifiedViewContext";
@@ -279,10 +280,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
           {/* Scrollable results */}
           <div className="scrollbar-themed min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {!indexReady && query.trim() && displayResults.length === 0 ? (
-              <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t("buildingIndex")}
-              </div>
+              <PartLoading message={t("buildingIndex")} />
             ) : displayResults.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
                 {query.trim()

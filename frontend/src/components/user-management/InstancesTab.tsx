@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PartLoading } from "@/components/ui/part-loading";
 import {
   Table,
   TableBody,
@@ -15,7 +16,6 @@ import {
 } from "@/components/ui/table";
 import {
   Search,
-  Loader2,
   RefreshCw,
   Server,
   Building2,
@@ -107,9 +107,7 @@ export function InstancesTab() {
           // Kept while the retry runs, so the tab does not flash back to the spinner.
           <LoadFailedLine message={error} onRetry={reloadInstances} busy={refreshing} />
         ) : load === null ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
+          <PartLoading />
         ) : (
           <>
             {/* Search */}

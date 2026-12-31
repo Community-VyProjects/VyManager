@@ -10,7 +10,8 @@ import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, Pencil, Server, Users, KeyRound, Key, Download } from "lucide-react";
+import { PartLoading } from "@/components/ui/part-loading";
+import { Pencil, Server, Users, KeyRound, Key, Download } from "lucide-react";
 import {
   administrationPathAfterEditorClose,
   administrationTabFromSearch,
@@ -184,10 +185,7 @@ function AdministrationPageInner() {
               // Kept while the retry runs, so the page does not flash back to the spinner.
               <LoadFailedLine message={error} onRetry={reloadInstance} busy={loading} />
             ) : loading ? (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t("page.loadingInstance")}
-              </div>
+              <PartLoading message={t("page.loadingInstance")} />
             ) : !instance ? (
               <p className="text-sm text-muted-foreground">{t("page.noInstance")}</p>
             ) : (

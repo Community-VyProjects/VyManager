@@ -19,6 +19,7 @@ from vyos_builders.vrf.vrf_protocol import DEFAULT_VRF_ONLY, vrf_protocol_capabi
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.ospf.ospf_versions.v1_5 import OspfMapperV1_5
+from tests.kept_separator_detail import kept_separator_detail
 
 PREFIX = ["vrf", "name", "T-V", "protocols", "ospf"]
 VERSIONS = ["1.4", "1.4.3", "1.5", "2026.09.23-0027-rolling"]
@@ -229,12 +230,23 @@ def test_15_leaf_gate_reads_the_mapper_not_the_version(monkeypatch):
 
 @pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("verb", ["set", "delete"])
-@pytest.mark.parametrize("name", ["eth 0", "eth0,eth1", "eth'0", 'eth"0', "eth0\x07"])
+@pytest.mark.parametrize("name", ["eth 0", "eth'0", 'eth"0', "eth0\x07"])
 def test_interface_name_is_checked_below_a_vrf(version, verb, name):
     """The VRF op runs the global builder, so the global mapper checks the name."""
     builder = VrfBatchBuilder(version)
     with pytest.raises(ValueError, match="^interface must be an interface name$"):
         getattr(builder, f"{verb}_vrf_ospf_interface")("T-V", name)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("verb", ["set", "delete"])
+def test_extra_part_on_an_interface_op_names_the_value_count(version, verb):
+    builder = VrfBatchBuilder(version)
+    op = f"{verb}_vrf_ospf_interface"
+    with pytest.raises(ValueError) as error:
+        getattr(builder, op)("T-V", "eth0,eth1")
+    assert str(error.value) == kept_separator_detail(op, 1, "interface must be an interface name")
     assert builder.get_operations() == []
 
 

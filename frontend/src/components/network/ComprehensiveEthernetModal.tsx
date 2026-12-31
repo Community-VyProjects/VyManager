@@ -18,6 +18,7 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LineLoading } from "@/components/ui/part-loading";
 import { Loader2 } from "lucide-react";
 import { ethernetService } from "@/lib/api/ethernet";
 import { showService } from "@/lib/api/show";
@@ -200,9 +201,8 @@ export function ComprehensiveEthernetModal({
               {isEdit ? (
                 <Input id="eth-name" value={lockedName.value} disabled className="bg-muted font-mono" />
               ) : available.loading ? (
-                <div className="flex h-9 items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {t("modal.loadingInterfaces")}
+                <div className="flex h-9 items-center">
+                  <LineLoading message={t("modal.loadingInterfaces")} />
                 </div>
               ) : noFreePorts ? (
                 <p className="text-sm text-muted-foreground">{t("modal.allConfigured")}</p>

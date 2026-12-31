@@ -39,6 +39,7 @@ import {
 } from "@/lib/error-capture";
 import { Loads } from "@/lib/overlapping-reads";
 import { OptionalText } from "@/components/ui/optional-text";
+import { LineLoading, PartLoading } from "@/components/ui/part-loading";
 
 interface BugReportModalProps {
   open: boolean;
@@ -275,11 +276,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
           </DialogDescription>
         </DialogHeader>
 
-        {step === "loading" && (
-          <div className="flex items-center justify-center py-10 text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" />
-          </div>
-        )}
+        {step === "loading" && <PartLoading />}
 
         {step === "connect" && (
           <div className="space-y-4 py-2">
@@ -310,12 +307,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
                     {t("bugReport.openGithub")}
                   </a>
                 </Button>
-                {polling && (
-                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {t("bugReport.waiting")}
-                  </p>
-                )}
+                {polling && <LineLoading message={t("bugReport.waiting")} />}
               </div>
             )}
           </div>

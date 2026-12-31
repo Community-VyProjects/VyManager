@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 interface LoadingSpinnerProps {
   message?: string;
   className?: string;
-  size?: "sm" | "md" | "lg";
+  size?: "md" | "lg";
 }
 
 export function LoadingSpinner({
@@ -15,7 +15,6 @@ export function LoadingSpinner({
 }: LoadingSpinnerProps) {
   const tc = useTranslations("common");
   const sizeClasses = {
-    sm: "h-5 w-5",
     md: "h-8 w-8",
     lg: "h-12 w-12"
   };
