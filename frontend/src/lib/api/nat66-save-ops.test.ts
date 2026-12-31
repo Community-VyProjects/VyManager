@@ -16,8 +16,6 @@ import {
 } from "./nat66";
 import { caughtMessage } from "../api-error";
 
-/** As the capabilities serve it. */
-
 const GROUP_TYPES = ["address-group", "domain-group", "mac-group", "network-group", "port-group"];
 
 const SOURCE_RULE: NAT66SourceRule = {
