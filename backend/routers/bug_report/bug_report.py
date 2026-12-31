@@ -378,7 +378,7 @@ async def device_poll(request: Request) -> DevicePollResponse:
     data = _json_object(resp) if resp.status_code == 200 else {}
 
     access_token = data.get("access_token")
-    if access_token:
+    if isinstance(access_token, str) and access_token:
         _store_token(user_id, access_token)
         _drop_pending(user_id, pending)
         return DevicePollResponse(status="connected")

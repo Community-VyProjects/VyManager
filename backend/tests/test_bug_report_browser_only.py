@@ -174,6 +174,14 @@ def test_a_late_answer_leaves_the_code_started_meanwhile(connected, github, answ
     assert bug_report._pending_device[OWNER] is newer
 
 
+@pytest.mark.parametrize("wrong", [5, ["x"], {"a": 1}, ""], ids=repr)
+def test_only_a_token_connects(connected, github, wrong):
+    bug_report._wipe_token(OWNER)
+    github.answer = httpx.Response(200, json={"access_token": wrong})
+    assert _client().post("/vyos/bug-report/github/device/poll").json() == {"status": "pending"}
+    assert bug_report._tokens == {}
+
+
 def test_github_is_asked_less_often_once_it_says_so(connected, github, monkeypatch):
     """The dialog polls every 5 seconds; GitHub asks for 5 more, and later for 5 more again."""
     start = bug_report._now()
