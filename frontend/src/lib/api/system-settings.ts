@@ -11,6 +11,7 @@ import {
   conntrackTcpOps,
   conntrackTimeoutsOps,
   configManagementOps,
+  exportRemoveOps,
   faSflowServerRemovesSflow,
   flowAccountingOps,
   flowAccountingSetupOps,
@@ -62,6 +63,7 @@ import {
   type ConntrackTcpValues,
   type ConntrackTimeoutsValues,
   type FlowAccountingSflowValues,
+  type FlowAccountingNodes,
   type FlowAccountingValues,
   type FrrValues,
   type GeneralValues,
@@ -77,6 +79,7 @@ import {
   type NetflowValues,
   type ProxyValues,
   type RadiusGlobalValues,
+  type SflowNodes,
   type SflowValues,
   type StaticHostValues,
   type SyslogFacilityTarget,
@@ -154,6 +157,12 @@ export interface SystemRanges {
   syslog_remote_port: NumberRange;
   tacacs_server_port: NumberRange;
   tacacs_timeout: NumberRange;
+  /** 1.4 only: MiB. */
+  flow_accounting_buffer_size?: NumberRange;
+  /** 1.4 only: bytes of each packet. */
+  flow_accounting_packet_length?: NumberRange;
+  /** 1.4 only: every `netflow timeout` leaf. */
+  netflow_timeout?: NumberRange;
   /** 1.4 only */
   flow_accounting_sflow_sampling_rate?: NumberRange;
   /** 1.4 only */
@@ -229,6 +238,10 @@ export interface SystemCapabilities {
     ctrl_alt_delete_actions: string[];
     amd_pstate_drivers: string[];
     hugepage_sizes: string[];
+    /** `flow-accounting syslog-facility` (1.4). */
+    flow_syslog_facilities: string[];
+    /** The CLI names under `flow-accounting netflow timeout` (1.4). */
+    netflow_timeouts: string[];
     netflow_versions: string[];
     wireless_country_codes: string[];
     /** ``option performance`` CLI values (1.4: throughput, latency; 1.5: five others). */
@@ -474,7 +487,7 @@ export interface NetflowServer {
   source_interface: string | null;
 }
 
-/** ``flow-accounting netflow timeout`` (1.4, read only). */
+/** ``flow-accounting netflow timeout`` (1.4). */
 export interface NetflowTimeouts {
   expiry_interval: number | null;
   flow_generic: number | null;
@@ -512,6 +525,7 @@ export interface SflowServer {
 export interface FlowAccountingSflow {
   agent_address: string | null;
   sampling_rate: number | null;
+  source_address: string | null;
   servers: SflowServer[];
 }
 
@@ -527,6 +541,8 @@ export interface SflowConfig {
   vrf: string | null;
   /** 1.5 only */
   enable_egress: boolean;
+  /** 1.5 only */
+  vpp: boolean;
 }
 
 export interface FlowAccountingConfig {
@@ -534,6 +550,14 @@ export interface FlowAccountingConfig {
   enable_egress: boolean;
   vrf: string | null;
   netflow: NetflowConfig | null;
+  /** 1.4 only: MiB. */
+  buffer_size: number | null;
+  /** 1.4 only: the in-memory table is off. */
+  disable_imt: boolean;
+  /** 1.4 only: bytes of each packet. */
+  packet_length: number | null;
+  /** 1.4 only */
+  syslog_facility: string | null;
   /** 1.4 only */
   sflow: FlowAccountingSflow | null;
 }
@@ -1154,8 +1178,8 @@ class SystemSettingsService {
     return this.send(item, flowAccountingSetupOps(interfaces, collector, serverNodes));
   }
 
-  async saveFlowAccounting(before: FlowAccountingValues, after: FlowAccountingValues): Promise<VyOSResponse> {
-    return this.send(GLOBAL_ITEM, flowAccountingOps(before, after));
+  async saveFlowAccounting(before: FlowAccountingValues, after: FlowAccountingValues, nodes: FlowAccountingNodes): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, flowAccountingOps(before, after, nodes));
   }
 
   /** Removes ``system flow-accounting`` with NetFlow (and the 1.4 flow-accounting sFlow). */
@@ -1175,7 +1199,7 @@ class SystemSettingsService {
   async deleteNetflowServer(config: SystemConfig, server: string, netflowOptional: boolean): Promise<VyOSResponse> {
     const removal = netflowServerRemoval(config, server, netflowOptional);
     if (removal === "flowAccounting") return this.deleteFlowAccounting();
-    if (removal === "netflow") return this.send(GLOBAL_ITEM, [{ op: "delete_flow_accounting_netflow" }]);
+    if (removal === "netflow") return this.send(GLOBAL_ITEM, exportRemoveOps(config, "netflow"));
     return this.send(server, [{ op: "delete_flow_accounting_netflow_server" }]);
   }
 
@@ -1187,9 +1211,9 @@ class SystemSettingsService {
     return this.send((before?.server ?? after.server).trim(), flowAccountingSflowServerOps(before, after));
   }
 
-  /** The last collector takes ``flow-accounting sflow`` with it (agent address and sampling rate included). */
+  /** The last collector takes ``flow-accounting sflow`` with it (its own leaves included). */
   async deleteFlowAccountingSflowServer(config: SystemConfig, server: string): Promise<VyOSResponse> {
-    if (faSflowServerRemovesSflow(config, server)) return this.send(GLOBAL_ITEM, [{ op: "delete_flow_accounting_sflow" }]);
+    if (faSflowServerRemovesSflow(config, server)) return this.send(GLOBAL_ITEM, exportRemoveOps(config, "sflow"));
     return this.send(server, [{ op: "delete_flow_accounting_sflow_server" }]);
   }
 
@@ -1197,13 +1221,13 @@ class SystemSettingsService {
   // sFlow (`system sflow`)
   // --------------------------------------------------------------------------
 
-  /** New ``system sflow``: the interfaces with the first collector in one commit. */
-  async createSflow(interfaces: string[], collector: CollectorValues): Promise<VyOSResponse> {
-    return this.send(collector.server.trim(), sflowSetupOps(interfaces, collector));
+  /** New ``system sflow``: the interfaces and VPP sampling (1.5) with the first collector in one commit. */
+  async createSflow(interfaces: string[], vpp: boolean, collector: CollectorValues): Promise<VyOSResponse> {
+    return this.send(collector.server.trim(), sflowSetupOps(interfaces, vpp, collector));
   }
 
-  async saveSflow(before: SflowValues, after: SflowValues, enableEgressNode: boolean): Promise<VyOSResponse> {
-    return this.send(GLOBAL_ITEM, sflowOps(before, after, enableEgressNode));
+  async saveSflow(before: SflowValues, after: SflowValues, nodes: SflowNodes): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, sflowOps(before, after, nodes));
   }
 
   async saveSflowServer(before: CollectorValues | null, after: CollectorValues): Promise<VyOSResponse> {

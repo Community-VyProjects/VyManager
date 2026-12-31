@@ -18,7 +18,7 @@ and these nodes exist only here (lab template tree)::
   login user <name> authentication principal <name>               multi
   flow-accounting netflow active-timeout|inactive-timeout <0-2147483647>
   flow-accounting netflow server <ip> source-address|source-interface <value>
-  sflow enable-egress
+  sflow enable-egress | vpp
   frr profile <traditional|datacenter>
   option kernel cpu disable-nmi-watchdog
   option kernel cpu isolate-cpus|nohz-full|rcu-no-cbs <cpu list>
@@ -235,11 +235,14 @@ class SystemMapperV1_5(SystemMapper):
         return NETFLOW + ["server", server, "source-interface"]
 
     # =========================================================================
-    # sFlow egress sampling
+    # sFlow egress and VPP sampling
     # =========================================================================
 
     def get_sflow_enable_egress_path(self) -> List[str]:
         return SFLOW + ["enable-egress"]
+
+    def get_sflow_vpp_path(self) -> List[str]:
+        return SFLOW + ["vpp"]
 
     # =========================================================================
     # FRR profile

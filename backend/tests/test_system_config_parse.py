@@ -85,8 +85,8 @@ def test_bare_containers_read_by_key_membership(version):
             "console": {"powersave": {}},
             "conntrack": {"flow-accounting": {}, "log": {"timestamp": {}}},
             "frr": {"bmp": {}, "irdp": {}},
-            "flow-accounting": {"enable-egress": {}},
-            "sflow": {"enable-egress": {}},
+            "flow-accounting": {"enable-egress": {}, "disable-imt": {}},
+            "sflow": {"enable-egress": {}, "vpp": {}},
             "login": {"radius": {}, "tacacs": {}},
             "ip": {},
             "watchdog": {},
@@ -100,7 +100,8 @@ def test_bare_containers_read_by_key_membership(version):
     assert parsed["conntrack_log"]["timestamp"] is True
     assert parsed["frr"]["bmp"] is True and parsed["frr"]["irdp"] is True
     assert parsed["flow_accounting"]["enable_egress"] is True
-    assert parsed["sflow"]["enable_egress"] is True
+    assert parsed["flow_accounting"]["disable_imt"] is True
+    assert parsed["sflow"]["enable_egress"] is True and parsed["sflow"]["vpp"] is True
     assert parsed["login_radius"] == {"servers": [], "security_mode": None, "source_addresses": [], "vrf": None}
     assert parsed["login_tacacs"]["servers"] == []
     assert parsed["ip"]["disable_forwarding"] is False

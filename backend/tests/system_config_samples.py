@@ -250,6 +250,10 @@ _FLOW_V1_5: Dict[str, Any] = {
 
 _FLOW_V1_4: Dict[str, Any] = {
     "interface": ["eth0"],
+    "buffer-size": "20",
+    "disable-imt": {},
+    "packet-length": "256",
+    "syslog-facility": "local3",
     "netflow": {
         "engine-id": "7:1",
         "max-flows": "1000",
@@ -271,6 +275,7 @@ _FLOW_V1_4: Dict[str, Any] = {
     "sflow": {
         "agent-address": "10.0.0.2",
         "sampling-rate": "512",
+        "source-address": "192.0.2.1",
         "server": {"192.0.2.9": {"port": "6343"}, "192.0.2.8": {}},
     },
 }
@@ -352,7 +357,7 @@ TREE_V1_5: Dict[str, Any] = _tree(
         "watchdog": {"timeout": "30", "reboot-timeout": "120", "shutdown-timeout": "300", "module": "softdog"},
         "wireless": {"country-code": "nl"},
         "frr": {"profile": "datacenter"},
-        "sflow": {"enable-egress": {}},
+        "sflow": {"enable-egress": {}, "vpp": {}},
     }
 )
 

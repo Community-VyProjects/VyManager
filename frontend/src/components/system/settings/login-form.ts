@@ -6,6 +6,7 @@ import type { LoginUserValues } from "@/lib/api/system-save-ops";
 import type { LoginUser } from "@/lib/api/system-settings";
 import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { addedValues, changedValue, isSecretMask, secretMaskProblem, type SecretMaskProblem, secretText, text } from "@/lib/save-ops";
+import { canonicalAddress } from "@/lib/validators/ip-address";
 
 /** Keys under `userModal` in the systemLogin messages; `exists` is the shared "already configured". */
 export type UserProblem =
@@ -121,7 +122,7 @@ export function authServerProblem(
   if (!editing) {
     const server = draft.server.trim();
     if (!server) return "serverRequired";
-    if (servers.some((s) => s.server === server)) return "exists";
+    if (servers.some((s) => canonicalAddress(s.server) === canonicalAddress(server))) return "exists";
     if (!secretText(draft.key)) return "keyRequired";
   }
   const mask = secretMaskProblem(null, draft.key);
