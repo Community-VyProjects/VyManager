@@ -37,7 +37,7 @@ from typing import Deque, Dict, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from middleware.session import _SecureStr
 from fastapi_permissions import require_browser_login
@@ -212,8 +212,8 @@ class StatusResponse(BaseModel):
 
 
 class DeviceStartResponse(BaseModel):
-    user_code: str
-    verification_uri: str
+    user_code: str = Field(..., min_length=1)
+    verification_uri: str = Field(..., min_length=1)
     expires_in: int
     interval: int
 
@@ -335,29 +335,21 @@ async def device_start(request: Request) -> DeviceStartResponse:
 
     data = _json_object(resp)
     device_code = data.get("device_code")
-    user_code = data.get("user_code")
-    verification_uri = data.get("verification_uri")
-    interval = data.get("interval", 5)
-    expires_in = data.get("expires_in", DEVICE_TTL_SECONDS)
-    if (
-        not device_code or not user_code or not verification_uri
-        or not isinstance(interval, int) or not isinstance(expires_in, int)
-    ):
+    try:
+        started = DeviceStartResponse.model_validate({"interval": 5, "expires_in": DEVICE_TTL_SECONDS, **data})
+    except ValidationError:
+        started = None
+    if not started or not isinstance(device_code, str) or not device_code:
         raise HTTPException(status_code=502, detail="Unexpected response from GitHub.")
 
     _pending_device[user_id] = {
         "device_code": _SecureStr(device_code),
-        "interval": interval,
+        "interval": started.interval,
         "next_poll": 0.0,
-        "expires": _now() + min(expires_in, DEVICE_TTL_SECONDS),
+        "expires": _now() + min(started.expires_in, DEVICE_TTL_SECONDS),
     }
 
-    return DeviceStartResponse(
-        user_code=user_code,
-        verification_uri=verification_uri,
-        expires_in=expires_in,
-        interval=interval,
-    )
+    return started
 
 
 @router.post("/github/device/poll", response_model=DevicePollResponse)
@@ -453,9 +445,10 @@ async def submit(request: Request, body: ReportRequest) -> SubmitResponse:
     if resp.status_code == 201:
         _record_submit(user_id)
         data = _json_object(resp)
-        if not data.get("html_url") or not data.get("number"):
+        try:
+            return SubmitResponse.model_validate({"url": data.get("html_url"), "number": data.get("number")})
+        except ValidationError:
             raise HTTPException(status_code=502, detail=REPORT_UNANSWERED)
-        return SubmitResponse(url=data["html_url"], number=data["number"])
 
     if resp.status_code in (401, 403):
         raise HTTPException(status_code=401, detail="GitHub authorization failed or was revoked. Please reconnect.")

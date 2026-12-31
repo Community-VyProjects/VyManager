@@ -142,7 +142,7 @@ def test_a_github_that_does_not_answer_is_said(connected, github, path, body, de
     ("/vyos/bug-report/github/device/poll", None, 200, (200, {"status": "pending"})),
     ("/vyos/bug-report/submit", REPORT, 201, (502, {"detail": bug_report.REPORT_UNANSWERED})),
 ], ids=["start", "poll", "submit"])
-@pytest.mark.parametrize("page", ["<html>proxy</html>", "[]"])
+@pytest.mark.parametrize("page", ["<html>proxy</html>", "[]", '{"html_url": {}, "number": 7}'])
 def test_an_answer_that_is_not_githubs(connected, github, path, body, status, expected, page):
     github.answer = httpx.Response(status, text=page)
     answer = _client().post(path, json=body)
@@ -192,11 +192,12 @@ def test_github_is_asked_less_often_once_it_says_so(connected, github, monkeypat
     assert asked == [0, 5, 10, 20, 30, 40, 55, 70, 85]
 
 
-@pytest.mark.parametrize("field", ["interval", "expires_in"])
-def test_a_code_without_a_usable_time_is_not_started(connected, github, field):
+@pytest.mark.parametrize("wrong", [None, {}])
+@pytest.mark.parametrize("field", ["device_code", "user_code", "verification_uri", "interval", "expires_in"])
+def test_a_code_the_owner_could_not_use_is_not_started(connected, github, field, wrong):
     before = dict(bug_report._pending_device)
     github.answer = httpx.Response(200, json={
-        "device_code": "d", "user_code": "u", "verification_uri": "v", field: None})
+        "device_code": "d", "user_code": "u", "verification_uri": "v", field: wrong})
     answer = _client().post("/vyos/bug-report/github/device/start")
     assert (answer.status_code, answer.json()) == (502, {"detail": "Unexpected response from GitHub."})
     assert bug_report._pending_device == before
