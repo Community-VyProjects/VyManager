@@ -51,4 +51,4 @@ Token clients have no `active_sessions` row. They select the target router per r
 
 Tokens are managed in the settings UI. `GET /tokens` lists your own; creating and revoking one takes a browser login.
 
-A token can expire, be revoked and be limited, so it must not be able to make something that is none of those. The routes that change who can sign in or what they may do refuse every token through `require_browser_login` (`fastapi_permissions.py`); a new route of that kind takes the same dependency. They are listed in [Authentication](../reference/authentication#api-tokens).
+A token can expire, be revoked and be limited, so it must not be able to make something that is none of those. The routes that change who can sign in or what they may do refuse every token through `require_browser_login` (`fastapi_permissions.py`); a new route of that kind takes the same dependency. The bug reporter takes it too: it posts with the GitHub account the owner connected in the browser. They are listed in [Authentication](../reference/authentication#api-tokens).
