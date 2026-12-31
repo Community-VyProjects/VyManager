@@ -50,7 +50,7 @@ PostgreSQL 16. The schema is defined once, in `frontend/prisma/schema.prisma`; t
 | `active_sessions` | Which instance each user is currently connected to |
 | `user_instance_roles`, `user_feature_permissions` | RBAC grants |
 | `api_tokens` | Personal access tokens (hashed) |
-| `audit_logs` | Config-mutating API calls |
+| `audit_logs` | API calls that change router configuration, sites, users, tokens, organizations or single sign-on |
 | `dashboard_layouts`, `user_table_layouts`, `firewall_separators`, `scheduled_power_actions` | UI and scheduling state |
 | `oauth_providers`, `oauth_role_mappings` | External OAuth login configuration |
 | `staged_changes` | Config changes staged for a router and not committed yet, encrypted |

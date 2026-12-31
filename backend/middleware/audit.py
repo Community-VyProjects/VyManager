@@ -1,14 +1,16 @@
 """
 Audit Middleware
 
-Records config-mutating API calls into the audit_logs table for attribution.
+Records the API calls that change a router's config, or who can sign in and what
+they may do, into the audit_logs table for attribution.
 Runs inner to AuthenticationMiddleware and SessionMiddleware, so request.state
 already carries the resolved user, active instance, and (for non-cookie clients)
 the API token provenance.
 
 Design notes:
-- Only mutating methods on the /vyos/* surface are audited (config writes); reads
-  are skipped to avoid noise.
+- Only mutating methods under AUDITED_PREFIXES are audited; reads are skipped to
+  avoid noise. A new router with a mutating route goes into that list, or into the
+  exceptions of tests/test_audited_routes.py.
 - The request body is never consumed here, so the batch handlers are unaffected.
   Field-level operation capture is intentionally deferred to a later enhancement.
 - Audit logging must never break the underlying request: any failure is swallowed
@@ -28,8 +30,16 @@ class AuditMiddleware(BaseHTTPMiddleware):
     AUDITED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
     # Prefixes whose mutating calls are authz-relevant: VyOS config changes
-    # plus the admin surface (site/instance/user/grant/token/backup lifecycle).
-    AUDITED_PREFIXES = ("/vyos/", "/session/", "/user-management", "/tokens")
+    # plus the admin surface (site/instance/backup, user/grant, token,
+    # organization/membership, single sign-on provider/role mapping lifecycle).
+    AUDITED_PREFIXES = (
+        "/vyos/",
+        "/session/",
+        "/user-management",
+        "/tokens",
+        "/organizations",
+        "/oauth-config",
+    )
 
     def _should_audit(self, request) -> bool:
         if request.method not in self.AUDITED_METHODS:
@@ -73,8 +83,13 @@ class AuditMiddleware(BaseHTTPMiddleware):
         site = getattr(request.state, "site", None) or {}
         org = getattr(request.state, "org", None) or {}
         # Admin-surface endpoints have no active instance, so state.org is
-        # unset; the org they acted in is the org_conn_admin acting org.
-        org_id = org.get("id") or getattr(request.state, "acting_org_id", None)
+        # unset; the org they acted in is the org_conn_admin acting org. A
+        # change to an organization itself belongs to that organization.
+        org_id = (
+            getattr(request.state, "changed_org_id", None)
+            or org.get("id")
+            or getattr(request.state, "acting_org_id", None)
+        )
         success = response.status_code < 400
 
         details = {

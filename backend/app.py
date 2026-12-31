@@ -403,7 +403,7 @@ app.add_middleware(
     expose_headers=["*"],
 )
 
-# Audit Middleware - Records config-mutating /vyos/* calls into audit_logs.
+# Audit Middleware - Records mutating config and admin calls into audit_logs.
 # Added before Session/Auth so it nests inside them and sees the resolved user,
 # active instance, and API-token provenance when it records.
 app.add_middleware(AuditMiddleware)

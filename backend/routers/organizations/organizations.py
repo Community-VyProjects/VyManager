@@ -21,7 +21,17 @@ from org_scope import multi_org_warning, org_conn_admin, org_enforcement_enabled
 from fastapi_permissions import reject_limited_token, require_browser_login, require_super_admin
 from record_name import RecordName
 
-router = APIRouter(prefix="/organizations", tags=["organizations"])
+
+def _record_changed_org(request: Request) -> None:
+    """Have the audit log name the organization in the path, not the caller's own."""
+    request.state.changed_org_id = request.path_params.get("organization_id")
+
+
+router = APIRouter(
+    prefix="/organizations",
+    tags=["organizations"],
+    dependencies=[Depends(_record_changed_org)],
+)
 logger = logging.getLogger(__name__)
 
 _ORG_ROLES = {"OWNER", "ADMIN", "MEMBER"}
@@ -131,6 +141,7 @@ async def create_organization(
         raise HTTPException(
             status_code=409, detail="An organization with this name already exists"
         )
+    request.state.changed_org_id = organization_id
     result: Dict[str, Any] = {"organization": _serialize_org(row)}
     if not org_enforcement_enabled():
         count = await conn.fetchval("SELECT COUNT(*) FROM organizations")

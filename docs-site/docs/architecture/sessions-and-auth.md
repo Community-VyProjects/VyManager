@@ -24,7 +24,7 @@ Requests pass through three middlewares, in this order:
 
 1. **AuthenticationMiddleware** — verifies the cookie signature or API token, loads the session, attaches `request.state.user`. Rejects with 401 otherwise. A small set of paths is public (`/`, `/docs`, `/openapi.json`, `/session/onboarding-status`, sign-in/sign-up, and `/vyos/version/check`). `/session/restore` authenticates only if a session is present — the handler decides, so a backup can be restored on a system that has no users yet.
 2. **SessionMiddleware** — resolves which VyOS instance the user is connected to and attaches `request.state.instance` and `request.state.site`, including the instance's API key (wrapped so it never appears in logs or serialized output).
-3. **AuditMiddleware** — records config-mutating calls (POST/PUT/PATCH/DELETE under `/vyos/*`) to the `audit_logs` table: user, action, path, status code, auth method, token ID and target instance. Audit failures never break the request being recorded.
+3. **AuditMiddleware** — records mutating calls (POST/PUT/PATCH/DELETE) to the `audit_logs` table: router configuration (`/vyos/*`), sites, instances, connections and backups (`/session/*`), users and their permissions (`/user-management`), API tokens (`/tokens`), organizations and their members (`/organizations`), and single sign-on providers and role mappings (`/oauth-config`). Each row holds the user, action, path, status code, auth method, token ID, organization and target instance. Audit failures never break the request being recorded.
 
 CORS is handled before all of these and allows exactly one origin: `FRONTEND_URL`.
 
