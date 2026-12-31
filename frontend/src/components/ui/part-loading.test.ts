@@ -5,8 +5,8 @@ import { bare, classes, nameOf, parse, sourcesUnder, tags, type Tag } from "@/li
 
 // A part of a page or dialog that waits shows PartLoading or LineLoading; the page-wide waits are in
 // PageStates.tsx. No other file draws a spinner outside a button, or writes a loading text of its own.
-// A loading text is known by its key, which starts or ends with one of the verbs below. Not read: a key
-// under another word ("waiting", which is mostly a stream with no data yet), a spinner drawn without a
+// A loading text is known by its key: it starts with one of the verbs below, or ends with "Loading". Not
+// read: a key under another word ("waiting", which is mostly a stream with no data yet), a spinner drawn without a
 // loader icon and without `animate-spin`, and a waiting part that shows nothing at all.
 
 const VIEWS = "src/components/ui/part-loading.tsx";
