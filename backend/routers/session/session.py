@@ -1059,6 +1059,10 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
                 detail="Only site ADMIN users can delete sites"
             )
 
+        # An edit of an instance holds its row and may then wait for its site's, so the rows are
+        # locked in that order here too.
+        await conn.fetch('SELECT id FROM instances WHERE "siteId" = $1 ORDER BY id FOR UPDATE', site_id)
+
         # Verify site exists and belongs to the caller's organization. The row is locked: no
         # instance is moved into the site between the list below and the delete.
         site_org = await conn.fetchval(

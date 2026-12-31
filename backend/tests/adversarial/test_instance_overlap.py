@@ -13,8 +13,8 @@ from conftest import IDS, as_user
 INSTANCE = f"/session/instances/{IDS['instance_a']}"
 
 
-async def _while_uncommitted(statements, send) -> Any:
-    """Run the statements, have ``send`` wait for them in a thread, commit, and give its answer."""
+async def _while_uncommitted(statements, send, then) -> Any:
+    """Run the statements, have ``send`` wait for them in a thread, run ``then``, commit, and give its answer."""
     conn = await asyncpg.connect(os.environ["DATABASE_URL"])
     try:
         answers: List[Any] = []
@@ -31,6 +31,8 @@ async def _while_uncommitted(statements, send) -> Any:
                 if waited:
                     break
                 await asyncio.sleep(0.05)
+            for statement in then:
+                await conn.execute(*statement)
         await asyncio.to_thread(thread.join, 20)
         assert waited and answers
         return answers[0]
@@ -38,25 +40,25 @@ async def _while_uncommitted(statements, send) -> Any:
         await conn.close()
 
 
-def _run(*statements, send):
-    return asyncio.run(_while_uncommitted(statements, send))
+async def _execute(*statement) -> None:
+    conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+    try:
+        await conn.execute(*statement)
+    finally:
+        await conn.close()
+
+
+def _run(*statements, send, then=()):
+    return asyncio.run(_while_uncommitted(statements, send, then))
 
 
 @pytest.fixture
 def browser(adversarial_world):
     """The administrator's browser; the instance is put back afterwards."""
-
-    async def put_back():
-        conn = await asyncpg.connect(os.environ["DATABASE_URL"])
-        try:
-            await conn.execute(
-                'UPDATE instances SET host = $2, name = $3, "siteId" = $4, "apiKey" = NULL WHERE id = $1',
-                IDS["instance_a"], "192.0.2.31", "adv-router-a1", IDS["site_a"])
-        finally:
-            await conn.close()
-
     yield as_user(adversarial_world, "sys")
-    asyncio.run(put_back())
+    asyncio.run(_execute(
+        'UPDATE instances SET host = $2, name = $3, "siteId" = $4, "apiKey" = NULL WHERE id = $1',
+        IDS["instance_a"], "192.0.2.31", "adv-router-a1", IDS["site_a"]))
 
 
 def test_the_address_compared_is_the_one_being_changed(browser):
@@ -88,16 +90,9 @@ NEW_SITE = """INSERT INTO sites (id, name, "orgId", "createdAt", "updatedAt")
 
 @pytest.fixture
 def leaving_site(browser):
-    async def execute(*statement):
-        conn = await asyncpg.connect(os.environ["DATABASE_URL"])
-        try:
-            await conn.execute(*statement)
-        finally:
-            await conn.close()
-
-    asyncio.run(execute(NEW_SITE, IDS["org_a"]))
+    asyncio.run(_execute(NEW_SITE, IDS["org_a"]))
     yield "s_adv_gone"
-    asyncio.run(execute("DELETE FROM sites WHERE id = 's_adv_gone'"))
+    asyncio.run(_execute("DELETE FROM sites WHERE id = 's_adv_gone'"))
 
 
 @pytest.mark.parametrize("send, detail", [
@@ -111,26 +106,40 @@ def test_a_site_deleted_meanwhile_is_not_found(browser, leaving_site, send, deta
     assert (answer.status_code, answer.json()["detail"]) == (404, detail)
 
 
-def test_an_instance_moved_in_meanwhile_is_retired_with_the_site(browser, leaving_site, monkeypatch):
+@pytest.fixture
+def late_instance(browser):
+    """An instance of a test's own, in the first site; it goes with the site it is deleted with."""
+    asyncio.run(_execute(
+        """INSERT INTO instances (id, "siteId", name, host, username, password, "createdAt", "updatedAt")
+           VALUES ('i_adv_late', $1, 'adv-late', '192.0.2.41', 'vyos', '', NOW(), NOW())""", IDS["site_a"]))
+    yield "i_adv_late"
+    asyncio.run(_execute("DELETE FROM instances WHERE id = 'i_adv_late'"))
+
+
+def test_a_site_delete_that_waits_for_an_edit_of_its_instance_is_no_deadlock(browser, leaving_site, late_instance):
+    """The edit writes the row twice (an SSH user, then the rest), and the second write reads the site again."""
+    moved = browser.put(f"/session/instances/{late_instance}", json={"site_id": leaving_site})
+    assert moved.status_code == 200
+    answer = _run(
+        ('UPDATE instances SET "sshUsername" = $2 WHERE id = $1', late_instance, "ops"),
+        send=lambda: browser.delete(f"/session/sites/{leaving_site}"),
+        then=[("UPDATE instances SET name = $2 WHERE id = $1", late_instance, "adv-late-2")],
+    )
+    assert answer.status_code == 200
+
+
+def test_an_instance_moved_in_meanwhile_is_retired_with_the_site(
+    browser, leaving_site, late_instance, monkeypatch,
+):
     from routers.session import session as session_router
 
     retired: List[str] = []
     monkeypatch.setattr(
         session_router, "_retire_once_committed", lambda _request, ids: retired.extend(ids))
 
-    async def add_late():
-        conn = await asyncpg.connect(os.environ["DATABASE_URL"])
-        try:
-            await conn.execute(
-                """INSERT INTO instances (id, "siteId", name, host, username, password, "createdAt", "updatedAt")
-                   VALUES ('i_adv_late', $1, 'adv-late', '192.0.2.41', 'vyos', '', NOW(), NOW())""", IDS["site_a"])
-        finally:
-            await conn.close()
-
-    asyncio.run(add_late())
     answer = _run(
-        ("UPDATE instances SET \"siteId\" = $1 WHERE id = 'i_adv_late'", leaving_site),
+        ('UPDATE instances SET "siteId" = $2 WHERE id = $1', late_instance, leaving_site),
         send=lambda: browser.delete(f"/session/sites/{leaving_site}"),
     )
     assert answer.status_code == 200
-    assert retired == ["i_adv_late"]
+    assert retired == [late_instance]
