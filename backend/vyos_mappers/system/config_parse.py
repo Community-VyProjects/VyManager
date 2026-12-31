@@ -202,6 +202,19 @@ def parse_syslog_facilities(raw: dict) -> List[Dict[str, str]]:
     ]
 
 
+def parse_syslog_tls(host_cfg: dict) -> Optional[Dict[str, Any]]:
+    """The TLS settings of a remote host; a bare node is TLS on with the defaults."""
+    if "tls" not in host_cfg:
+        return None
+    tls_raw = _node(host_cfg, "tls")
+    return {
+        "auth_mode": tls_raw.get("auth-mode"),
+        "ca_certificate": tls_raw.get("ca-certificate"),
+        "certificate": tls_raw.get("certificate"),
+        "permitted_peers": _as_list(tls_raw.get("permitted-peer")),
+    }
+
+
 def parse_syslog(system_config: dict, mapper: "SystemMapper") -> Dict[str, Any]:
     syslog_raw = _node(system_config, "syslog")
     remote_hosts = []
@@ -213,6 +226,9 @@ def parse_syslog(system_config: dict, mapper: "SystemMapper") -> Dict[str, Any]:
                 "facilities": parse_syslog_facilities(host_cfg),
                 "port": _int(host_cfg.get("port")),
                 "protocol": host_cfg.get("protocol"),
+                "source_address": host_cfg.get("source-address"),
+                "vrf": host_cfg.get("vrf"),
+                "tls": parse_syslog_tls(host_cfg),
                 "format_include_timezone": "include-timezone" in format_cfg,
                 "format_octet_counted": "octet-counted" in format_cfg,
             }
@@ -223,13 +239,19 @@ def parse_syslog(system_config: dict, mapper: "SystemMapper") -> Dict[str, Any]:
         "remote_hosts": remote_hosts,
         "console_facilities": parse_syslog_facilities(_node(syslog_raw, "console")),
         "files": [
-            {"filename": name, "facilities": parse_syslog_facilities(cfg)}
+            {
+                "filename": name,
+                "facilities": parse_syslog_facilities(cfg),
+                "archive_file": _int(_node(cfg, "archive").get("file")),
+                "archive_size": _int(_node(cfg, "archive").get("size")),
+            }
             for name, cfg in _entries(syslog_raw, "file").items()
         ],
         "users": [
             {"username": name, "facilities": parse_syslog_facilities(cfg)}
             for name, cfg in _entries(syslog_raw, "user").items()
         ],
+        "vrf": syslog_raw.get("vrf"),
     }
 
 

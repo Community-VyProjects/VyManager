@@ -4,6 +4,9 @@
  */
 
 import { nextRuleNumber } from "@/lib/rule-list";
+import { isIPAddress } from "@/lib/validators/ip-address";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 
 /** A tag name (host, file, user, collector): not blank, no whitespace. */
@@ -24,6 +27,42 @@ export function validToken(text: string): boolean {
 export function validPortList(text: string): boolean {
   const value = text.trim();
   return value === "" || /^\S+$/.test(value);
+}
+
+/** Keys under `targetModal` in the systemSyslog messages. */
+export type SyslogRemoteProblem =
+  | "sourceAddressInvalid"
+  | "sourceAddressFamily"
+  | "tlsNeedsTcp"
+  | "tlsNeedsCa"
+  | "tlsNeedsPeer";
+
+/**
+ * What the commit refuses in a remote host (lab): a source address of the other family than the host's
+ * address (both versions); on 1.5 TLS without protocol tcp (unset is udp), an auth mode other than
+ * `anon` (the default) without a CA certificate, and `fingerprint` or `name` without a permitted peer.
+ */
+export function syslogRemoteProblem(draft: {
+  name: string;
+  protocol: string;
+  sourceAddress: string;
+  tls: boolean;
+  tlsAuthMode: string;
+  tlsCaCertificate: string;
+  tlsPermittedPeers: string[];
+}): SyslogRemoteProblem | null {
+  const host = draft.name.trim();
+  const source = draft.sourceAddress.trim();
+  if (source !== "") {
+    if (!isIPAddress(source)) return "sourceAddressInvalid";
+    if (isIPv4Address(source) ? isIPv6Address(host) : isIPv4Address(host)) return "sourceAddressFamily";
+  }
+  if (!draft.tls) return null;
+  if (draft.protocol !== "tcp") return "tlsNeedsTcp";
+  if (draft.tlsAuthMode === "" || draft.tlsAuthMode === "anon") return null;
+  if (draft.tlsCaCertificate === "") return "tlsNeedsCa";
+  if (draft.tlsAuthMode !== "certvalid" && draft.tlsPermittedPeers.length === 0) return "tlsNeedsPeer";
+  return null;
 }
 
 /** NetFlow `engine-id`: a number in `whole`, or `<a>:<b>` with each part in `part`; no leading zero (lab regex). */
