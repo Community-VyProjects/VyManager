@@ -16,10 +16,11 @@ const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
   .filter((path) => path.endsWith(".tsx"));
 const read = (path: string) => readFileSync(new URL(path, SRC), "utf8");
 
+const COLUMNS = "components/column-toggle/ColumnToggleButton.tsx";
 /** Drag contexts that sort something other than rules, saved as it is dropped. */
 const NOT_RULES: Record<string, string> = {
   "app/page.tsx": "the dashboard's cards",
-  "components/column-toggle/ColumnToggleButton.tsx": "a table's columns",
+  [COLUMNS]: "a table's columns",
 };
 
 /**
@@ -239,7 +240,7 @@ describe("the rule reorder banner", () => {
   });
 
   it("can be reached from the keyboard, with translated drag texts, on every screen", () => {
-    for (const path of hosts) {
+    for (const path of [...hosts, COLUMNS]) {
       const host = read(path);
       const count = (pattern: RegExp) => host.match(pattern)?.length ?? 0;
       const contexts = count(/<DndContext\b/g);
@@ -254,8 +255,12 @@ describe("the rule reorder banner", () => {
     const conntrack = read("components/system/settings/ConntrackPanel.tsx");
     assert.match(conntrack, /const dragTexts = ruleDragAccessibility\(tc, ruleName\);/);
     assert.match(conntrack, /over: over && familyOfKey\(over\.id\) === familyOfKey\(active\.id\) \? over : null,/);
+    // A popover would take Escape before the drag does: while a column is moved it only cancels that.
+    const columns = read(COLUMNS);
+    assert.match(columns, /onEscapeKeyDown=\{\(event\) => \{ if \(dragging\) event\.preventDefault\(\); \}\}/);
+    assert.match(columns, /onDragStart=\{\(\) => setDragging\(true\)\}\n\s*onDragCancel=\{\(\) => setDragging\(false\)\}/);
     // Every sortable row names its role from the catalog.
-    const rows = files.filter((path) => /\buseSortable\(/.test(read(path)) && !Object.keys(NOT_RULES).some((exempt) => path === exempt));
+    const rows = files.filter((path) => /\buseSortable\(/.test(read(path)) && path !== "app/page.tsx");
     assert.ok(rows.length >= hosts.length - 2, String(rows.length));
     for (const path of rows) {
       const row = read(path);

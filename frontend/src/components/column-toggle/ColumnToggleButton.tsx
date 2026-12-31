@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { SlidersHorizontal, GripVertical, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type UniqueIdentifier,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -22,6 +24,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import type { ColumnDef } from "@/hooks/useColumnVisibility";
 
 interface SortableColumnItemProps {
@@ -31,9 +34,9 @@ interface SortableColumnItemProps {
 }
 
 function SortableColumnItem({ column, checked, onToggle }: SortableColumnItemProps) {
-  const t = useTranslations("common.columnToggle");
+  const t = useTranslations("common");
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: column.id });
+    useSortable({ id: column.id, attributes: { roleDescription: t("columnToggle.roleDescription") } });
 
   return (
     <div
@@ -45,7 +48,7 @@ function SortableColumnItem({ column, checked, onToggle }: SortableColumnItemPro
         type="button"
         {...attributes}
         {...listeners}
-        aria-label={t("drag", { name: column.label })}
+        aria-label={t("columnToggle.drag", { name: column.label })}
         className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none"
       >
         <GripVertical className="h-3.5 w-3.5" />
@@ -81,12 +84,16 @@ export function ColumnToggleButton({
   onReset,
 }: ColumnToggleButtonProps) {
   const t = useTranslations("common.columnToggle");
+  const tc = useTranslations("common");
+  const [dragging, setDragging] = useState(false);
+  const columnName = (id: UniqueIdentifier) => columns.find((column) => column.id === id)?.label ?? String(id);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
   const handleDragEnd = (event: DragEndEvent) => {
+    setDragging(false);
     const { active, over } = event;
     if (over && active.id !== over.id) {
       onReorder(String(active.id), String(over.id));
@@ -101,12 +108,20 @@ export function ColumnToggleButton({
           {t("columns")}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-52 p-2" align="end">
+      <PopoverContent
+        className="w-52 p-2"
+        align="end"
+        // Escape while a column is moved cancels the move only.
+        onEscapeKeyDown={(event) => { if (dragging) event.preventDefault(); }}
+      >
         <p className="text-xs font-medium text-muted-foreground px-2 py-1">{t("hint")}</p>
         <Separator className="my-1" />
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
+          accessibility={ruleDragAccessibility(tc, columnName)}
+          onDragStart={() => setDragging(true)}
+          onDragCancel={() => setDragging(false)}
           onDragEnd={handleDragEnd}
         >
           <SortableContext
