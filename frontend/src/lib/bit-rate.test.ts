@@ -7,8 +7,8 @@ import { formatBitRate } from "./bit-rate";
 describe("a bit rate", () => {
   const cases: [number | null | undefined, string][] = [
     [undefined, "—"], [null, "—"], [0, "0 bps"], [-5, "0 bps"], [NaN, "0 bps"], [Infinity, "0 bps"],
-    [1, "1 bps"], [999, "999 bps"], [1_000, "1.0 Kbps"], [1_500_000, "1.5 Mbps"], [150_000_000, "150 Mbps"],
-    [999_960, "1.0 Mbps"], [2.5e9, "2.5 Gbps"], [3e12, "3.0 Tbps"], [5e15, "5000 Tbps"],
+    [1, "1 bps"], [999, "999 bps"], [1_000, "1.00 Kbps"], [1_500_000, "1.50 Mbps"], [15_250_000, "15.3 Mbps"], [150_000_000, "150 Mbps"],
+    [9_996_000, "10.0 Mbps"], [999_600, "1.00 Mbps"], [2.5e9, "2.50 Gbps"], [3e12, "3.00 Tbps"], [5e15, "5000 Tbps"],
   ];
   for (const [bps, text] of cases) it(`${bps} is ${text}`, () => assert.equal(formatBitRate(bps), text));
 });
@@ -19,7 +19,7 @@ describe("every traffic graph and rate", () => {
     .map((name) => ({ name, source: readFileSync(join("src", name), "utf8") }));
 
   it("scales bits per second in one place", () => {
-    const own = sources.filter(({ source }) => /["`} ](?:[KMGk]bps|[kKMG]bit\/s)[`"]/.test(source) && /toFixed/.test(source));
+    const own = sources.filter(({ source }) => /["`} ](?:[KMGk]bps|[kKMG]bit\/s)[`"]/.test(source) && /toFixed|toPrecision/.test(source));
     assert.deepEqual(own.map(({ name }) => name), [join("lib", "bit-rate.ts")]);
   });
 

@@ -100,9 +100,10 @@ def test_every_write_outside_a_router_takes_a_browser_login_or_says_why_not():
 
 
 def test_the_reads_refused_to_every_token():
-    """The owner's logins, answered with the session token of each, and their GitHub connection."""
+    """The owner's logins, answered with the session token of each, their GitHub connection, and a page's stream."""
     assert {key for key in BROWSER_ONLY if key[0] == "GET"} == {
-        ("GET", "/session/auth-sessions"), ("GET", "/vyos/bug-report/status")}
+        ("GET", "/session/auth-sessions"), ("GET", "/vyos/bug-report/status"),
+        ("GET", "/vyos/sites/{site_id}/overview/stream")}
 
 
 def test_every_read_outside_a_router_is_refused_to_a_limited_token_or_says_why_not():
@@ -124,7 +125,8 @@ def test_a_token_is_refused_before_a_connection_opens(key, guard):
     """A connection would first ask a token of a member of several organizations to name one."""
     calls = [dependency.call for dependency in ROUTES[key].dependant.dependencies]
     connections = [call for call in calls if getattr(call, "__module__", None) == org_scope.__name__]
-    assert connections or key[1].startswith("/vyos/bug-report/")
+    # The stream opens its connections itself, once its guards have passed.
+    assert connections or key[1].startswith("/vyos/bug-report/") or key[1].endswith("/overview/stream")
     assert all(calls.index(guard) < calls.index(call) for call in connections)
 
 

@@ -33,7 +33,7 @@
     "inactive": "Inactive",
     "healthy": "Healthy",
     "unseen": "Online",
-    "reading": "Reading..."
+    "waiting": "Reading..."
   },
   "problems": {
     "down": "No answer",

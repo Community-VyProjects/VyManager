@@ -33,7 +33,7 @@
     "inactive": "未启用",
     "healthy": "正常",
     "unseen": "在线",
-    "reading": "正在读取..."
+    "waiting": "正在读取..."
   },
   "problems": {
     "down": "无响应",

@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException
-from fastapi_permissions import reject_api_token
+from fastapi_permissions import require_browser_login
 
 import routers.site_overview.site_overview as so
 from rbac_permissions import FeatureGroup, PermissionLevel
@@ -147,7 +147,7 @@ def test_a_request_without_a_user_is_refused(env):
 
 def test_api_tokens_are_refused_before_any_connection():
     route = next(r for r in so.router.routes if cast(Any, r).path.endswith("/overview/stream"))
-    assert [d.call for d in cast(Any, route).dependant.dependencies] == [reject_api_token]
+    assert [d.call for d in cast(Any, route).dependant.dependencies] == [require_browser_login]
 
 
 def test_the_first_event_lists_the_routers_without_their_keys(env):

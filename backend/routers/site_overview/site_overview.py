@@ -27,7 +27,7 @@ from fastapi.responses import StreamingResponse
 
 import device_keys
 import revocation_bus
-from fastapi_permissions import reject_api_token
+from fastapi_permissions import require_browser_login
 from middleware.session import read_login, service_instance
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup
@@ -135,7 +135,7 @@ class _Overview:
         pump.unsubscribe(queue)
 
 
-@router.get("/{site_id}/overview/stream", dependencies=[Depends(reject_api_token)])
+@router.get("/{site_id}/overview/stream", dependencies=[Depends(require_browser_login)])
 async def stream_site_overview(request: Request, site_id: str) -> StreamingResponse:
     """
     Server-Sent Events with the live state of every router in a site.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import {
@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LineLoading } from "@/components/ui/part-loading";
 import { useSiteOverview } from "@/hooks/useSiteOverview";
 import { formatBitRate } from "@/lib/bit-rate";
 import {
@@ -237,7 +238,7 @@ function RouterRow({ row, filter, serverNow, connecting, connectError, busy, onO
 
       <div className={cn(STATUS_CELL, "pl-5 text-xs @6xl:pl-0 @6xl:text-sm")}>
         {connecting
-          ? <p role="status" className="text-muted-foreground">{t("status.connecting")}</p>
+          ? <div role="status"><LineLoading message={t("status.connecting")} /></div>
           : <StatusText router={router} problems={problems} filter={filter} serverNow={serverNow} />}
         {connectError && <FormErrorLine message={connectError} />}
       </div>
@@ -268,9 +269,7 @@ function RouterRow({ row, filter, serverNow, connecting, connectError, busy, onO
       </div>
 
       <div className={OPEN_CELL}>
-        {connecting
-          ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-          : !inactive && <ChevronRight className="h-4 w-4 text-muted-foreground/60 transition-colors group-hover:text-foreground" />}
+        {!connecting && !inactive && <ChevronRight className="h-4 w-4 text-muted-foreground/60 transition-colors group-hover:text-foreground" />}
       </div>
     </li>
   );
@@ -288,7 +287,7 @@ function StatusText({ router, problems, filter, serverNow }: {
     if (router.state === "connecting") return <p className="text-muted-foreground">{t("status.connecting")}</p>;
     if (router.state === "inactive") return <p className="text-muted-foreground">{t("status.inactive")}</p>;
     const reading = readingOf(router);
-    if (reading === "waiting") return <p className="text-muted-foreground">{t("status.reading")}</p>;
+    if (reading === "waiting") return <p className="text-muted-foreground">{t("status.waiting")}</p>;
     if (reading === "partly") return <p className="text-muted-foreground">{t("problems.partly")}</p>;
     // Healthy is said only of a router whose readings the user may see.
     return <p className="text-muted-foreground">{router.shows.includes("system") ? t("status.healthy") : t("status.unseen")}</p>;
