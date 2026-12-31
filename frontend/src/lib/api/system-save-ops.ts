@@ -968,7 +968,7 @@ export interface ConntrackTimeoutsValues {
   udp: Record<string, string>;
 }
 
-/** A loaded state map (`close_wait`) by CLI state (`close-wait`), as form text. */
+/** A loaded map (`close_wait`) by CLI name (`close-wait`), as form text. */
 function statesByCliName(loaded: object | null | undefined, states: string[]): Record<string, string> {
   const values = (loaded ?? {}) as Record<string, number | null>;
   return Object.fromEntries(states.map((state) => [state, text(values[state.replace(/-/g, "_")])]));
@@ -1123,19 +1123,56 @@ export interface FlowAccountingValues {
   interfaces: string[];
   enableEgress: boolean;
   vrf: string;
+  /** 1.4 only, like the three below. */
+  bufferSize: string;
+  /** The in-memory table is off; the router takes it only with NetFlow or flow-accounting sFlow. */
+  disableImt: boolean;
+  packetLength: string;
+  syslogFacility: string;
 }
 
 export function flowAccountingValues(config: SystemConfig): FlowAccountingValues {
   const fa = config.flow_accounting;
-  return { interfaces: fa?.interfaces ?? [], enableEgress: fa?.enable_egress ?? false, vrf: text(fa?.vrf) };
+  return {
+    interfaces: fa?.interfaces ?? [],
+    enableEgress: fa?.enable_egress ?? false,
+    vrf: text(fa?.vrf),
+    bufferSize: text(fa?.buffer_size),
+    disableImt: fa?.disable_imt ?? false,
+    packetLength: text(fa?.packet_length),
+    syslogFacility: text(fa?.syslog_facility),
+  };
 }
 
-export function flowAccountingOps(before: FlowAccountingValues, after: FlowAccountingValues): BatchOp[] {
+/** Which version-only leaves of `flow-accounting` itself this device has (`versioned_nodes`, 1.4). */
+export interface FlowAccountingNodes {
+  bufferSize: boolean;
+  disableImt: boolean;
+  packetLength: boolean;
+  syslogFacility: boolean;
+}
+
+/** Version-only leaves are sent only where the device has their node. */
+export function flowAccountingOps(before: FlowAccountingValues, after: FlowAccountingValues, nodes: FlowAccountingNodes): BatchOp[] {
   const ops: BatchOp[] = [];
   multi(ops, "set_flow_accounting_interface", "delete_flow_accounting_interface", before.interfaces, after.interfaces);
   flag(ops, "set_flow_accounting_enable_egress", "delete_flow_accounting_enable_egress",
     before.enableEgress, after.enableEgress);
   leaf(ops, "set_flow_accounting_vrf", "delete_flow_accounting_vrf", before.vrf, after.vrf);
+  if (nodes.bufferSize) {
+    wholeLeaf(ops, "set_flow_accounting_buffer_size", "delete_flow_accounting_buffer_size", before.bufferSize, after.bufferSize);
+  }
+  if (nodes.disableImt) {
+    flag(ops, "set_flow_accounting_disable_imt", "delete_flow_accounting_disable_imt", before.disableImt, after.disableImt);
+  }
+  if (nodes.packetLength) {
+    wholeLeaf(ops, "set_flow_accounting_packet_length", "delete_flow_accounting_packet_length",
+      before.packetLength, after.packetLength);
+  }
+  if (nodes.syslogFacility) {
+    leaf(ops, "set_flow_accounting_syslog_facility", "delete_flow_accounting_syslog_facility",
+      before.syslogFacility, after.syslogFacility);
+  }
   return ops;
 }
 
@@ -1149,9 +1186,12 @@ export interface NetflowValues {
   /** 1.5 only. */
   activeTimeout: string;
   inactiveTimeout: string;
+  /** 1.4 `netflow timeout`, keyed by the CLI name (`tcp-fin`). */
+  timeouts: Record<string, string>;
 }
 
-export function netflowValues(config: SystemConfig): NetflowValues {
+/** `timers`: the `netflow timeout` names of this device (`values.netflow_timeouts`), none on 1.5. */
+export function netflowValues(config: SystemConfig, timers: string[]): NetflowValues {
   const nf = config.flow_accounting?.netflow;
   return {
     version: text(nf?.version),
@@ -1161,6 +1201,7 @@ export function netflowValues(config: SystemConfig): NetflowValues {
     sourceAddress: text(nf?.source_address),
     activeTimeout: text(nf?.active_timeout),
     inactiveTimeout: text(nf?.inactive_timeout),
+    timeouts: statesByCliName(nf?.timeouts, timers),
   };
 }
 
@@ -1195,6 +1236,10 @@ export function netflowOps(before: NetflowValues, after: NetflowValues, nodes: N
   if (nodes.inactiveTimeout) {
     wholeLeaf(ops, "set_flow_accounting_netflow_inactive_timeout", "delete_flow_accounting_netflow_inactive_timeout",
       before.inactiveTimeout, after.inactiveTimeout);
+  }
+  for (const [timer, value] of Object.entries(after.timeouts)) {
+    wholeLeaf(ops, "set_flow_accounting_netflow_timeout", "delete_flow_accounting_netflow_timeout",
+      before.timeouts[timer], value, timer);
   }
   return ops;
 }
@@ -1267,17 +1312,42 @@ export function netflowServerRemoval(config: SystemConfig, server: string, netfl
   return netflowOptional ? "netflow" : "flowAccounting";
 }
 
+/** The exports of `flow-accounting` that go with their last collector. */
+export type FlowExport = "netflow" | "sflow";
+
+/**
+ * Whether removing this export turns the in-memory table back on: the router refuses `disable-imt`
+ * with neither NetFlow nor flow-accounting sFlow left (lab, 1.4).
+ */
+export function exportRemovalTurnsImtOn(config: SystemConfig, removed: FlowExport): boolean {
+  const fa = config.flow_accounting;
+  const other = removed === "netflow" ? fa?.sflow : fa?.netflow;
+  return fa?.disable_imt === true && !other;
+}
+
+/** Removes NetFlow or flow-accounting sFlow, and `disable-imt` with it where it cannot stay. */
+export function exportRemoveOps(config: SystemConfig, removed: FlowExport): BatchOp[] {
+  const ops: BatchOp[] = [{ op: removed === "netflow" ? "delete_flow_accounting_netflow" : "delete_flow_accounting_sflow" }];
+  if (exportRemovalTurnsImtOn(config, removed)) ops.push({ op: "delete_flow_accounting_disable_imt" });
+  return ops;
+}
+
 // --- 1.4 flow-accounting sFlow ------------------------------------------------------
 
-/** `flow-accounting sflow` (1.4): the agent address and sampling rate; its collectors are entries. */
+/** `flow-accounting sflow` (1.4): its own leaves; its collectors are entries. */
 export interface FlowAccountingSflowValues {
   agentAddress: string;
   samplingRate: string;
+  sourceAddress: string;
 }
 
 export function flowAccountingSflowValues(config: SystemConfig): FlowAccountingSflowValues {
   const sf = config.flow_accounting?.sflow;
-  return { agentAddress: text(sf?.agent_address), samplingRate: text(sf?.sampling_rate) };
+  return {
+    agentAddress: text(sf?.agent_address),
+    samplingRate: text(sf?.sampling_rate),
+    sourceAddress: text(sf?.source_address),
+  };
 }
 
 export function flowAccountingSflowOps(before: FlowAccountingSflowValues, after: FlowAccountingSflowValues): BatchOp[] {
@@ -1286,6 +1356,8 @@ export function flowAccountingSflowOps(before: FlowAccountingSflowValues, after:
     before.agentAddress, after.agentAddress);
   wholeLeaf(ops, "set_flow_accounting_sflow_sampling_rate", "delete_flow_accounting_sflow_sampling_rate",
     before.samplingRate, after.samplingRate);
+  leaf(ops, "set_flow_accounting_sflow_source_address", "delete_flow_accounting_sflow_source_address",
+    before.sourceAddress, after.sourceAddress);
   return ops;
 }
 
@@ -1297,7 +1369,7 @@ export function flowAccountingSflowServerOps(before: CollectorValues | null, aft
   return ops;
 }
 
-/** `flow-accounting sflow` needs a server (lab): the last one goes with the tree, agent address and sampling rate included. */
+/** `flow-accounting sflow` needs a server (lab): the last one goes with the tree, its own leaves included. */
 export function faSflowServerRemovesSflow(config: SystemConfig, server: string): boolean {
   return (config.flow_accounting?.sflow?.servers ?? []).every((entry) => entry.server === server);
 }
@@ -1312,6 +1384,8 @@ export interface SflowValues {
   interfaces: string[];
   polling: string;
   samplingRate: string;
+  /** 1.5 only. */
+  vpp: boolean;
   vrf: string;
 }
 
@@ -1325,23 +1399,31 @@ export function sflowValues(config: SystemConfig): SflowValues {
     interfaces: sf?.interfaces ?? [],
     polling: text(sf?.polling),
     samplingRate: text(sf?.sampling_rate),
+    vpp: sf?.vpp ?? false,
     vrf: text(sf?.vrf),
   };
 }
 
-/** The 1.5 enable-egress flag is sent only where the device has its node. */
-export function sflowOps(before: SflowValues, after: SflowValues, enableEgressNode: boolean): BatchOp[] {
+/** Which version-only flags of `system sflow` this device has (`versioned_nodes`, 1.5). */
+export interface SflowNodes {
+  enableEgress: boolean;
+  vpp: boolean;
+}
+
+/** Version-only flags are sent only where the device has their node. */
+export function sflowOps(before: SflowValues, after: SflowValues, nodes: SflowNodes): BatchOp[] {
   const ops: BatchOp[] = [];
   multi(ops, "set_sflow_interface", "delete_sflow_interface", before.interfaces, after.interfaces);
   leaf(ops, "set_sflow_agent_address", "delete_sflow_agent_address", before.agentAddress, after.agentAddress);
   leaf(ops, "set_sflow_agent_interface", "delete_sflow_agent_interface", before.agentInterface, after.agentInterface);
   wholeLeaf(ops, "set_sflow_drop_monitor_limit", "delete_sflow_drop_monitor_limit",
     before.dropMonitorLimit, after.dropMonitorLimit);
-  if (enableEgressNode) {
+  if (nodes.enableEgress) {
     flag(ops, "set_sflow_enable_egress", "delete_sflow_enable_egress", before.enableEgress, after.enableEgress);
   }
   wholeLeaf(ops, "set_sflow_polling", "delete_sflow_polling", before.polling, after.polling);
   wholeLeaf(ops, "set_sflow_sampling_rate", "delete_sflow_sampling_rate", before.samplingRate, after.samplingRate);
+  if (nodes.vpp) flag(ops, "set_sflow_vpp", "delete_sflow_vpp", before.vpp, after.vpp);
   leaf(ops, "set_sflow_vrf", "delete_sflow_vrf", before.vrf, after.vrf);
   return ops;
 }
@@ -1353,10 +1435,14 @@ export function sflowServerOps(before: CollectorValues | null, after: CollectorV
   return ops;
 }
 
-/** New `system sflow`: its interfaces and first collector in one commit (it needs both, lab). */
-export function sflowSetupOps(interfaces: string[], collector: CollectorValues): BatchOp[] {
+/**
+ * New `system sflow`: its interfaces, VPP sampling (1.5) or both, with the first collector in one
+ * commit (it needs a collector and one of the two, lab).
+ */
+export function sflowSetupOps(interfaces: string[], vpp: boolean, collector: CollectorValues): BatchOp[] {
   const ops: BatchOp[] = [];
   multi(ops, "set_sflow_interface", "delete_sflow_interface", [], interfaces);
+  flag(ops, "set_sflow_vpp", "delete_sflow_vpp", false, vpp);
   ops.push(...sflowServerOps(null, collector));
   return ops;
 }

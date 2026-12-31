@@ -158,6 +158,8 @@ describe("authServerProblem", () => {
   it("needs a new address and a key on add", () => {
     assert.equal(authServerProblem({ server: "", key: "k", disable: false }, servers, null), "serverRequired");
     assert.equal(authServerProblem({ server: " 10.0.0.1 ", key: "k", disable: false }, servers, null), "exists");
+    const ipv6 = [{ server: "2001:db8::1", disable: false }];
+    assert.equal(authServerProblem({ server: "2001:DB8:0::1", key: "k", disable: false }, ipv6, null), "exists");
     assert.equal(authServerProblem({ server: "10.0.0.3", key: "", disable: false }, servers, null), "keyRequired");
     assert.equal(authServerProblem({ server: "10.0.0.3", key: "k", disable: false }, servers, null), null);
   });
