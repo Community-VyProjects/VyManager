@@ -251,7 +251,7 @@ METHOD_SAMPLES: Dict[Tuple[str, str], Union[Dict[str, Any], Tuple[Dict[str, Any]
 POOL: Tuple[Any, ...] = (
     "10", "1", GOOD_NAME, "ipv4", "ipv6", "192.0.2.1", "sample", "in", "input", "forward", "2001:db8::1",
     "198.51.100.0/24", "2001:db8::/64", "00:11:22:33:44:55", "ingress", "source", "enable", "tcp", "tun0",
-    "strict", "576", "1400", "v0", "A" * 43 + "=",
+    "ttyS0", "strict", "576", "1400", "v0", "A" * 43 + "=",
 )  # fmt: skip
 # Of one value list of the mapper, and of the combinations of one method.
 LIST_VALUES = 6

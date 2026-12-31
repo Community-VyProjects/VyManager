@@ -50,7 +50,9 @@ commands and the allowed values.
         type <inform|trap>
         user <name>
 """
+import re
 from typing import Any, Dict, List
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "snmp"]
@@ -72,6 +74,15 @@ SECLEVEL_VALUES = ["noauth", "auth", "priv"]
 AUTH_TYPE_VALUES = ["md5", "sha"]
 PRIVACY_TYPE_VALUES = ["des", "aes"]
 TRAP_TYPE_VALUES = ["inform", "trap"]
+
+# Tag regexes from the lab node.def, the same on 1.4 and 1.5. The lab takes a
+# comma in a v3 user or view name and any text as a v3 group name; a comma is
+# refused in all three because the batch value splits on it.
+COMMUNITY_NAME_MAX_LENGTH = 100
+_COMMUNITY_NAME = re.compile(rf"[A-Za-z0-9\-_!@*#]{{1,{COMMUNITY_NAME_MAX_LENGTH}}}")
+_EXTENSION_NAME = re.compile(r"[a-z0-9.\-_]+")
+_V3_USER_OR_VIEW_NAME = re.compile(r"[^(),|\-]+")
+_V3_GROUP_NAME = re.compile(r"[^,]+")
 
 # Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
 RANGES: Dict[str, Dict[str, int]] = {
@@ -122,6 +133,9 @@ class SNMPMapper(BaseFeatureMapper):
 
     def trap_type_values(self) -> List[str]:
         return list(TRAP_TYPE_VALUES)
+
+    def community_name_max_length(self) -> int:
+        return COMMUNITY_NAME_MAX_LENGTH
 
     # ========================================================================
     # Global service
@@ -197,26 +211,33 @@ class SNMPMapper(BaseFeatureMapper):
     # Community (tag node)
     # ========================================================================
 
-    def get_community(self, name: str) -> List[str]:
+    def _community(self, name: str) -> List[str]:
+        if not _COMMUNITY_NAME.fullmatch(name):
+            raise ValueError(
+                f"community name must be 1-{COMMUNITY_NAME_MAX_LENGTH} letters, digits or any of - _ ! @ * #"
+            )
         return BASE + ["community", name]
 
+    def get_community(self, name: str) -> List[str]:
+        return self._community(name)
+
     def get_community_authorization(self, name: str, value: str) -> List[str]:
-        return BASE + ["community", name, "authorization", value]
+        return self._community(name) + ["authorization", value]
 
     def get_community_authorization_delete(self, name: str) -> List[str]:
-        return BASE + ["community", name, "authorization"]
+        return self._community(name) + ["authorization"]
 
     def get_community_client(self, name: str, client: str) -> List[str]:
-        return BASE + ["community", name, "client", client]
+        return self._community(name) + ["client", client]
 
     def get_community_clients_delete(self, name: str) -> List[str]:
-        return BASE + ["community", name, "client"]
+        return self._community(name) + ["client"]
 
     def get_community_network(self, name: str, network: str) -> List[str]:
-        return BASE + ["community", name, "network", network]
+        return self._community(name) + ["network", network]
 
     def get_community_networks_delete(self, name: str) -> List[str]:
-        return BASE + ["community", name, "network"]
+        return self._community(name) + ["network"]
 
     # ========================================================================
     # MIB (plain node; deleting its last leaf leaves a bare `mib`)
@@ -244,14 +265,21 @@ class SNMPMapper(BaseFeatureMapper):
     def get_script_extensions_delete(self) -> List[str]:
         return BASE + ["script-extensions"]
 
-    def get_script_extension(self, name: str) -> List[str]:
+    def _script_extension(self, name: str) -> List[str]:
+        if not _EXTENSION_NAME.fullmatch(name):
+            raise ValueError(
+                "extension name may only contain lowercase letters, digits, dot, hyphen and underscore"
+            )
         return BASE + ["script-extensions", "extension-name", name]
 
+    def get_script_extension(self, name: str) -> List[str]:
+        return self._script_extension(name)
+
     def get_script_extension_script(self, name: str, script: str) -> List[str]:
-        return BASE + ["script-extensions", "extension-name", name, "script", script]
+        return self._script_extension(name) + ["script", script]
 
     def get_script_extension_script_delete(self, name: str) -> List[str]:
-        return BASE + ["script-extensions", "extension-name", name, "script"]
+        return self._script_extension(name) + ["script"]
 
     # ========================================================================
     # Trap-target (tag node) — SNMPv1/v2c
@@ -287,97 +315,112 @@ class SNMPMapper(BaseFeatureMapper):
         return BASE + ["v3", "engineid"]
 
     # ----------------------------------------------------------- v3 group (tag)
-    def get_v3_group(self, name: str) -> List[str]:
+    def _v3_group(self, name: str) -> List[str]:
+        if not _V3_GROUP_NAME.fullmatch(name):
+            raise ValueError("v3 group name must not be empty or contain a comma")
         return BASE + ["v3", "group", name]
 
+    def get_v3_group(self, name: str) -> List[str]:
+        return self._v3_group(name)
+
     def get_v3_group_mode(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "group", name, "mode", value]
+        return self._v3_group(name) + ["mode", value]
 
     def get_v3_group_mode_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "group", name, "mode"]
+        return self._v3_group(name) + ["mode"]
 
     def get_v3_group_seclevel(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "group", name, "seclevel", value]
+        return self._v3_group(name) + ["seclevel", value]
 
     def get_v3_group_seclevel_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "group", name, "seclevel"]
+        return self._v3_group(name) + ["seclevel"]
 
     def get_v3_group_view(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "group", name, "view", value]
+        return self._v3_group(name) + ["view", value]
 
     def get_v3_group_view_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "group", name, "view"]
+        return self._v3_group(name) + ["view"]
 
     # ------------------------------------------------------------ v3 user (tag)
-    def get_v3_user(self, name: str) -> List[str]:
+    def _v3_user(self, name: str) -> List[str]:
+        if not _V3_USER_OR_VIEW_NAME.fullmatch(name):
+            raise ValueError("v3 user name must not be empty or contain a parenthesis, comma, hyphen or |")
         return BASE + ["v3", "user", name]
 
+    def get_v3_user(self, name: str) -> List[str]:
+        return self._v3_user(name)
+
     def get_v3_user_group(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "user", name, "group", value]
+        return self._v3_user(name) + ["group", value]
 
     def get_v3_user_group_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "user", name, "group"]
+        return self._v3_user(name) + ["group"]
 
     def get_v3_user_mode(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "user", name, "mode", value]
+        return self._v3_user(name) + ["mode", value]
 
     def get_v3_user_mode_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "user", name, "mode"]
+        return self._v3_user(name) + ["mode"]
 
     def get_v3_user_auth_type(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "user", name, "auth", "type", value]
+        return self._v3_user(name) + ["auth", "type", value]
 
     def get_v3_user_auth_type_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "user", name, "auth", "type"]
+        return self._v3_user(name) + ["auth", "type"]
 
     def get_v3_user_auth_plaintext_password(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "user", name, "auth", "plaintext-password", value]
+        return self._v3_user(name) + ["auth", "plaintext-password", value]
 
     def get_v3_user_auth_plaintext_password_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "user", name, "auth", "plaintext-password"]
+        return self._v3_user(name) + ["auth", "plaintext-password"]
 
     def get_v3_user_auth_encrypted_password(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "user", name, "auth", "encrypted-password", value]
+        return self._v3_user(name) + ["auth", "encrypted-password", value]
 
     def get_v3_user_auth_encrypted_password_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "user", name, "auth", "encrypted-password"]
+        return self._v3_user(name) + ["auth", "encrypted-password"]
 
     def get_v3_user_privacy_type(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "user", name, "privacy", "type", value]
+        return self._v3_user(name) + ["privacy", "type", value]
 
     def get_v3_user_privacy_type_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "user", name, "privacy", "type"]
+        return self._v3_user(name) + ["privacy", "type"]
 
     def get_v3_user_privacy_plaintext_password(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "user", name, "privacy", "plaintext-password", value]
+        return self._v3_user(name) + ["privacy", "plaintext-password", value]
 
     def get_v3_user_privacy_plaintext_password_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "user", name, "privacy", "plaintext-password"]
+        return self._v3_user(name) + ["privacy", "plaintext-password"]
 
     def get_v3_user_privacy_encrypted_password(self, name: str, value: str) -> List[str]:
-        return BASE + ["v3", "user", name, "privacy", "encrypted-password", value]
+        return self._v3_user(name) + ["privacy", "encrypted-password", value]
 
     def get_v3_user_privacy_encrypted_password_delete(self, name: str) -> List[str]:
-        return BASE + ["v3", "user", name, "privacy", "encrypted-password"]
+        return self._v3_user(name) + ["privacy", "encrypted-password"]
 
     # ------------------------------------------------------------ v3 view (tag)
-    def get_v3_view(self, name: str) -> List[str]:
+    def _v3_view(self, name: str) -> List[str]:
+        if not _V3_USER_OR_VIEW_NAME.fullmatch(name):
+            raise ValueError("v3 view name must not be empty or contain a parenthesis, comma, hyphen or |")
         return BASE + ["v3", "view", name]
 
+    def get_v3_view(self, name: str) -> List[str]:
+        return self._v3_view(name)
+
     def get_v3_view_oid(self, view: str, oid: str) -> List[str]:
-        return BASE + ["v3", "view", view, "oid", oid]
+        return self._v3_view(view) + ["oid", oid]
 
     def get_v3_view_oid_mask(self, view: str, oid: str, mask: str) -> List[str]:
-        return BASE + ["v3", "view", view, "oid", oid, "mask", mask]
+        return self._v3_view(view) + ["oid", oid, "mask", mask]
 
     def get_v3_view_oid_mask_delete(self, view: str, oid: str) -> List[str]:
-        return BASE + ["v3", "view", view, "oid", oid, "mask"]
+        return self._v3_view(view) + ["oid", oid, "mask"]
 
     def get_v3_view_oid_exclude(self, view: str, oid: str, exclude: str) -> List[str]:
-        return BASE + ["v3", "view", view, "oid", oid, "exclude", exclude]
+        return self._v3_view(view) + ["oid", oid, "exclude", exclude]
 
     def get_v3_view_oid_excludes_delete(self, view: str, oid: str) -> List[str]:
-        return BASE + ["v3", "view", view, "oid", oid, "exclude"]
+        return self._v3_view(view) + ["oid", oid, "exclude"]
 
     # ----------------------------------------------------- v3 trap-target (tag)
     def get_v3_trap_target(self, address: str) -> List[str]:

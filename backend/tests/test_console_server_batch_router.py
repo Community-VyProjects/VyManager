@@ -121,16 +121,26 @@ def test_batch_keeps_a_device_name_with_a_separator_whole(client, device):
     {"op": "set_device"},
     {"op": "delete_device", "value": "ttyS0"},
     {"op": "set_device_speed", "device": "", "value": "9600"},
+])
+def test_batch_missing_device_is_400(client, operation):
+    """A device op without a device is 400, never a path from the value."""
+    resp = _post(client, [operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Operation {operation['op']} requires a device"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "delete_device", "device": "usb0"},
     {"op": "set_device_speed", "device": "eth0", "value": "9600"},
     {"op": "set_device_speed", "device": "ttyS0\n", "value": "9600"},
     {"op": "set_device_speed", "device": "ttyS0 x", "value": "9600"},
     {"op": "set_device_speed", "device": "ttyS\u0661", "value": "9600"},
 ])
-def test_batch_missing_or_invalid_device_is_400(client, operation):
-    """A device op without a device the tag regex takes is 400, never a path from the value."""
+def test_batch_device_the_mapper_refuses_is_400(client, operation):
     resp = _post(client, [operation])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Invalid device in operation '{operation['op']}'."
+    assert resp.json()["detail"] == "device must be named ttyS<number> or usb<number>b<bus>p<port>"
     assert client.executed == []
 
 

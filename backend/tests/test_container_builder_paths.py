@@ -210,3 +210,32 @@ def test_every_builder_op_has_a_golden_row():
     rows = [row[0] for row in COMMON_CASES + V15_ONLY_CASES]
     assert len(rows) == len(set(rows))
     assert ops == set(rows)
+
+
+@pytest.mark.parametrize("method, args, tag", [
+    (row[0], row[1], row[3][1]) for row in COMMON_CASES + V15_ONLY_CASES if len(row[3]) > 2
+])
+def test_every_op_refuses_a_name_outside_its_tag_regex(method, args, tag):
+    refusal, names = {
+        "name": ("container name must be", ("", "-web", "we_b", "web\n", "w" * 64)),
+        "network": ("network name must be", ("", "my.net", "net\n", "n" * 12)),
+        "registry": ("registry name must be", ("", "-docker.io", "docker io", "docker.io:", "docker.io:123456", "docker.io\n")),
+    }[tag]
+    for name in names:
+        builder = ContainerBatchBuilder(version="1.5")
+        with pytest.raises(ValueError, match=refusal):
+            getattr(builder, method)(name, *args[1:])
+        assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("method, name", [
+    ("set_name", "w" * 63),
+    ("set_name", "9-"),
+    ("set_network", "-_aZ0123456"),
+    ("set_registry", "registry.example.com:5000"),
+])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_a_name_the_tag_regex_takes_reaches_the_path(method, name, version):
+    builder = ContainerBatchBuilder(version=version)
+    getattr(builder, method)(name)
+    assert [item["path"][-1] for item in builder.get_operations()] == [name]

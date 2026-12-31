@@ -13,6 +13,7 @@ op-mode show paths and the GraphQL mutation documents the router sends are
 here too.
 """
 
+import re
 from typing import Any, Dict, List, NamedTuple, Tuple
 
 from gql_show import KEY_VARIABLE, Variable, op_field
@@ -20,6 +21,14 @@ from gql_show import KEY_VARIABLE, Variable, op_field
 from ..base import VersionedNodeMapper
 
 BASE = ["container"]
+
+# The lab tag regex is [-a-zA-Z0-9]+. A leading hyphen would read as an option
+# where the name is a command argument, and 63 is the longest DNS label.
+_CONTAINER_NAME = re.compile(r"[a-zA-Z0-9][-a-zA-Z0-9]{0,62}")
+# The lab tag regex, the same on 1.4 and 1.5.
+_NETWORK_NAME = re.compile(r"[-_a-zA-Z0-9]{1,11}")
+# The lab takes any text. A registry is a host name with an optional port.
+_REGISTRY_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.\-]{0,252}(?::[0-9]{1,5})?")
 
 # Numeric bounds from the lab validators.
 RANGES: Dict[str, Dict[str, int]] = {
@@ -208,8 +217,16 @@ class ContainerMapper(VersionedNodeMapper):
     # Container name paths
     # ========================================================================
 
+    def container_name(self, name: str) -> str:
+        """The name of a container, else ValueError; the op-mode routes check theirs here too."""
+        if not _CONTAINER_NAME.fullmatch(name):
+            raise ValueError(
+                "container name must be 1-63 letters, digits or hyphens and start with a letter or digit"
+            )
+        return name
+
     def _name(self, name: str) -> List[str]:
-        return BASE + ["name", name]
+        return BASE + ["name", self.container_name(name)]
 
     def get_name(self, name: str) -> List[str]:
         return self._name(name)
@@ -438,6 +455,8 @@ class ContainerMapper(VersionedNodeMapper):
     # ========================================================================
 
     def _network(self, network: str) -> List[str]:
+        if not _NETWORK_NAME.fullmatch(network):
+            raise ValueError("network name must be 1-11 letters, digits, hyphens or underscores")
         return BASE + ["network", network]
 
     def get_network(self, network: str) -> List[str]:
@@ -469,6 +488,8 @@ class ContainerMapper(VersionedNodeMapper):
     # ========================================================================
 
     def _registry(self, registry: str) -> List[str]:
+        if not _REGISTRY_NAME.fullmatch(registry):
+            raise ValueError("registry name must be a host name with an optional port")
         return BASE + ["registry", registry]
 
     def get_registry(self, registry: str) -> List[str]:
