@@ -2522,18 +2522,6 @@ CHOICE_EXEMPTIONS: List[Tuple[str, str, str]] = [
         "list holds urls with their passwords, so choice would print them in the answer",
     ),
     (
-        "routers/firewall/family.py",
-        "reorder_rules",
-        "the memberships look rule numbers up among the rules the device holds in the chain, read in the "
-        "same request (a rule to move that is not there, a new number that is taken): device state, not a "
-        "list of allowed values",
-    ),
-    (
-        "routers/nat/nat.py",
-        "_check_interface",
-        "the structure of a request body: the key set of the interface object is exactly {name} or {group}",
-    ),
-    (
         "routers/pki/pki.py",
         "_normalize_pem",
         "the membership picks, among the armored blocks of a pasted PEM text, the first whose label the "
