@@ -15,6 +15,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.backend_routes import backend_routes
+
 
 @dataclass
 class Feature:
@@ -213,9 +215,7 @@ def test_what_is_no_rule_number_is_a_422(monkeypatch, name, number):
 
 def test_every_reorder_route_is_covered():
     """A new numbered feature adds its row above."""
-    from app import app
-
-    urls = {route.path for route in app.routes if getattr(route, "path", "").endswith("/reorder")}
+    urls = {path for _method, path in backend_routes() if path.endswith("/reorder")}
     covered = {f"{f.url}/conntrack/reorder" if f.number == "rule_id" else f"{f.url}/reorder" for f in FEATURES.values()}
     same_module = {f"/vyos/{kind}/reorder" for kind in ("community-list", "extcommunity-list", "large-community-list")}
     assert urls == covered | same_module | {"/vyos/firewall/ipv6/reorder"}
