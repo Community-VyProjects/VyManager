@@ -6,8 +6,7 @@ what a row shows: the interface byte counters every ``_COUNTERS_EVERY`` seconds
 and, every ``_SLOW_EVERY`` polls, load, memory, disk, the default route and the
 VRRP configuration. All of it is GraphQL, and never the whole configuration.
 
-The ops are the cheap ones, measured on both labs: ``SystemStatus`` takes 0.3 to
-0.5 s where ``ShowUptime``, ``ShowMemory`` and ``ShowVersion`` take 0.05 s together.
+Load, memory, version and disk are the dashboard's own cheap reads.
 ``show vrrp`` has no cheap form (over 2 s, most of it CPU), so only a router
 with VRRP groups is asked, less often, and in a request of its own that holds
 up nothing else.
@@ -21,7 +20,13 @@ from typing import Any, Dict, List, Optional, Tuple, cast
 
 import httpx
 
-from dashboard_broadcaster import DeviceDataBroadcaster, _interface_counters_field, _wraps, parse_gql_load
+from dashboard_broadcaster import (
+    DeviceDataBroadcaster,
+    _interface_counters_field,
+    _wraps,
+    parse_gql_load,
+    system_gql_fields,
+)
 from gql_show import gql_errors, gql_result, gql_succeeded, gql_text, op_field
 from utils.vyos_config_parser import parse_vyos_config
 from vrrp_status import build_vrrp_status, vrrp_gql_fields
@@ -67,10 +72,7 @@ def build_summary_query(api_key: str, version: str, *, slow: bool) -> dict:
     fields = [_interface_counters_field(k)]
     if slow:
         fields += [
-            op_field("Uptime", "ShowUptime", k),
-            op_field("Memory", "ShowMemory", k),
-            op_field("Version", "ShowVersion", k),
-            op_field("Storage", "ShowStorage", k),
+            *system_gql_fields(k),
             *_default_route(version).gql_fields(k),
             op_field(_HA_CONFIG, "ShowConfig", k, {"path": _high_availability(version).get_ha_config_path()}),
         ]

@@ -185,7 +185,9 @@ def test_slow_payload_reads_every_op_with_success_and_errors(version):
     query = pump._build_gql_payload("key", version, include_vrrp=True)["query"]
     for field in (
         'Storage: ShowStorage(data: {key: "key"}) ' + SELECTION,
-        'SystemStatus: SystemStatus(data: {key: "key"}) ' + SELECTION,
+        'Uptime: ShowUptime(data: {key: "key"}) ' + SELECTION,
+        'Memory: ShowMemory(data: {key: "key"}) ' + SELECTION,
+        'Version: ShowVersion(data: {key: "key"}) ' + SELECTION,
         'InterfaceCounters: ShowCountersInterfaces(data: {key: "key"}) ' + SELECTION,
         'HardwareSensors: Show(data: {key: "key", path: ["environment", "sensors"]}) ' + SELECTION,
         'Vrrp: Show(data: {key: "key", path: ["vrrp"]}) ' + SELECTION,
@@ -193,6 +195,8 @@ def test_slow_payload_reads_every_op_with_success_and_errors(version):
         assert field in query
     # WireGuard interfaces come from the cached config, not a ShowConfig field.
     assert "ShowConfig" not in query
+    # ShowUptime, ShowMemory and ShowVersion give the same in a tenth of the time.
+    assert "SystemStatus" not in query
 
 
 def test_gated_fields_are_left_out():
@@ -421,7 +425,12 @@ def _types(pushed):
 
 GOOD_SLOW = {
     "InterfaceCounters": _ok([]),
-    "SystemStatus": _ok({"ram": {}, "version": {}, "uptime": {"uptime": 60, "load_average": {"1": 0.5}}}),
+    "Uptime": _ok({"uptime": "1w 1d", "load_average": {"1": 0.5, "5": 0.25, "15": 0.0}}),
+    "Memory": _ok({"total": 4096, "free": 1024, "used": 3072}),
+    "Version": _ok({
+        "version": "1.4.3", "hardware_vendor": "Xen", "hardware_model": "HVM domU",
+        "release_train": "sagitta", "built_on": "Mon 07 Jul 2025 14:34 UTC", "flavor": "generic",
+    }),
     "Storage": _ok({"filesystem": "/dev/xvda3", "size": 1024, "used": 512, "avail": 512, "use_percentage": "50"}),
     "Vrrp": _ok("VRRP not configured!\n"),
     "HardwareSensors": _ok("No sensors found\n"),
@@ -476,10 +485,40 @@ def test_load_is_the_per_core_average_vyos_reports():
     assert pump.parse_gql_load({"uptime": "1m"})["load_1min"] is None
 
 
-def test_system_info_without_system_status_keeps_the_last_snapshot():
+def test_system_info_is_built_from_the_separate_reads():
     broadcaster, pushed = _pump()
-    broadcaster._broadcast_system_info({**GOOD_SLOW, "SystemStatus": FAILED})
-    assert _types(pushed) == ["error"]
+    broadcaster._broadcast_system_info(GOOD_SLOW)
+    assert pushed == [{
+        "type": "system-info",
+        "data": {
+            "memory": {"total": "4.00 KB", "used": "3.00 KB", "free": "1.00 KB"},
+            "version": {
+                "version": "1.4.3", "hardware_vendor": "Xen", "hardware_model": "HVM domU",
+                "release_train": "sagitta", "built_on": "Mon 07 Jul 2025 14:34 UTC",
+            },
+            "disk": pump.parse_gql_storage(GOOD_SLOW["Storage"]["data"]["result"]),
+            "load": {"uptime": "1w 1d", "load_1min": 50.0, "load_5min": 25.0, "load_15min": 0.0},
+        },
+    }]
+
+
+@pytest.mark.parametrize("alias", ["Uptime", "Memory", "Version"])
+@pytest.mark.parametrize("answer, message", [
+    (FAILED, "ConfigSessionError('Invalid command')"),
+    (None, ""),  # a field error leaves the alias null
+    (_ok(None), ""),
+])
+def test_system_info_missing_one_read_keeps_the_last_snapshot(alias, answer, message):
+    broadcaster, pushed = _pump()
+    broadcaster._broadcast_system_info({**GOOD_SLOW, alias: answer})
+    assert pushed == [_error("system-info", message)]
+
+
+def test_system_info_names_each_different_failure_once():
+    broadcaster, pushed = _pump()
+    other = {"success": False, "errors": ["OSError('no meminfo')"], "data": None}
+    broadcaster._broadcast_system_info({**GOOD_SLOW, "Uptime": FAILED, "Memory": other, "Version": FAILED})
+    assert pushed == [_error("system-info", "ConfigSessionError('Invalid command')\nOSError('no meminfo')")]
 
 
 def test_unconfigured_features_get_their_empty_payloads():
