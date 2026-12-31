@@ -2,10 +2,10 @@
 
 The mapper refuses a name with a ``ValueError`` and the batch route answers 400; an interface type's router
 matches the request's interface with the ``*_NAME_PATTERN`` of its mapper module. This test lists every
-regex a router module writes: a name assigned from ``re.compile``, a ``re`` call given its pattern in
-place, and a ``pattern=`` keyword of a request model or a route parameter. A new one needs a row in
-``ROUTER_REGEXES`` with the reason it is not the syntax of a config name. A regex kept in a plain string
-and handed on by name is not read.
+regex a router module writes: what a ``re`` call or a ``pattern=``, ``regex=`` or ``name_pattern=`` keyword
+is given, in place or as a name the same module assigns. A name imported from a mapper is not one. A new
+regex needs a row in ``ROUTER_REGEXES`` with the reason it is not the syntax of a config name. Not read: a
+pattern taken out of a table or an attribute, and one handed on through another parameter.
 """
 
 import ast
@@ -14,6 +14,7 @@ from typing import Dict, Iterator, Set, Tuple
 
 BACKEND = Path(__file__).resolve().parents[1]
 CALLS = {"compile", "fullmatch", "match", "search", "sub", "subn", "split", "findall", "finditer"}
+KEYWORDS = {"pattern", "regex", "name_pattern"}
 
 # (path below routers/, the name the regex is kept under or the scope that writes it) -> why it is there
 ROUTER_REGEXES: Dict[Tuple[str, str], str] = {
@@ -30,6 +31,7 @@ ROUTER_REGEXES: Dict[Tuple[str, str], str] = {
     ("container/container.py", "_SAFE_CONTAINER_SUBPATH_RE"): "a file path under /config/containers",
     ("igmp_proxy/igmp_proxy.py", "IgmpProxyBatchGroup"): "one word; the mapper checks the interface name",
     ("interfaces/ethernet.py", "get_ethernet_transceiver"): "built from the mapper's ETHERNET_NAME_PATTERN",
+    ("interfaces/openvpn.py", "REMOTE_HOST_PATTERN"): "the host written into an exported client profile, no config name",
     ("internal/sso_reconcile.py", "_normalize_claim_value"): "a group id of the identity provider",
     ("organizations/organizations.py", "slug"): "turns an organization name into a URL part",
     ("pki/pki.py", "_ARMOR_LINE"): "reads a pasted PEM file",
@@ -59,7 +61,17 @@ def _is_regex_call(node: ast.AST) -> bool:
     )
 
 
-def regexes_of(node: ast.AST, scope: str = "<module>") -> Iterator[str]:
+def _assigned_names(tree: ast.AST) -> Set[str]:
+    return {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
+    }
+
+
+def regexes_of(node: ast.AST, assigned: Set[str], scope: str = "<module>") -> Iterator[str]:
     """Where each regex below the node is written: the assigned name, else the function or class around it."""
     for child in ast.iter_child_nodes(node):
         inner = scope
@@ -70,20 +82,18 @@ def regexes_of(node: ast.AST, scope: str = "<module>") -> Iterator[str]:
         elif isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name) and scope == "<module>":
             inner = child.target.id
         if isinstance(child, ast.Call):
-            written = [keyword.value for keyword in child.keywords if keyword.arg in ("pattern", "regex")]
+            written = [keyword.value for keyword in child.keywords if keyword.arg in KEYWORDS]
             if _is_regex_call(child):
                 written += child.args[:1]
             if any(isinstance(value, (ast.Constant, ast.JoinedStr, ast.BinOp)) for value in written):
                 yield scope
-        yield from regexes_of(child, inner)
+            yield from (value.id for value in written if isinstance(value, ast.Name) and value.id in assigned)
+        yield from regexes_of(child, assigned, inner)
 
 
 def router_regexes(root: Path) -> Set[Tuple[str, str]]:
-    return {
-        (path.relative_to(root).as_posix(), where)
-        for path in sorted(root.rglob("*.py"))
-        for where in regexes_of(ast.parse(path.read_text()))
-    }
+    trees = {path.relative_to(root).as_posix(): ast.parse(path.read_text()) for path in sorted(root.rglob("*.py"))}
+    return {(path, where) for path, tree in trees.items() for where in regexes_of(tree, _assigned_names(tree))}
 
 
 def test_every_router_regex_is_listed_with_its_reason():
@@ -102,8 +112,18 @@ def test_the_scan_reads_every_spelling(tmp_path):
         "class Body(BaseModel):\n    name: str = Field(None, pattern='x+')\n"
         "def check(v):\n    return re.fullmatch('x+', v)\n"
         "async def route(v: str = Query(pattern='x+')):\n    return v\n"
-        "def by_name(v):\n    return re.fullmatch(NAME_PATTERN, v)\n"
+        "TEXT = 'x+'\n"
+        "def by_name(v):\n    return re.fullmatch(TEXT, v)\n"
+        "FIELD: str = 'x+'\n"
+        "class Other(BaseModel):\n    name: str = Field(None, pattern=FIELD)\n"
+        "def batch(v):\n    return run_interface_batch(v, name_pattern='x+')\n"
+        "BATCH = 'x+'\n"
+        "def batch_by_name(v):\n    return run_interface_batch(v, name_pattern=BATCH)\n"
+        "UNUSED = 'x+'\n"
+        "from vyos_mappers.interfaces.dummy import DUMMY_NAME_PATTERN\n"
+        "def imported(v):\n    return re.fullmatch(DUMMY_NAME_PATTERN, v)\n"
     )
     assert router_regexes(tmp_path) == {
-        ("x.py", where) for where in ("NAME", "OPS", "BUILT", "Body", "check", "route")
+        ("x.py", where)
+        for where in ("NAME", "OPS", "BUILT", "Body", "check", "route", "TEXT", "FIELD", "batch", "BATCH")
     }
