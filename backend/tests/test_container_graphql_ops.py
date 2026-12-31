@@ -532,15 +532,26 @@ def test_a_timeout_is_a_failed_command_or_a_504(monkeypatch):
     assert resp.json()["detail"] == "Failed to read the image the container runs"
 
 
-def test_running_image_refuses_a_bad_name_and_needs_only_read(monkeypatch):
+def test_running_image_refuses_a_bad_name(monkeypatch):
     client = _build_client(monkeypatch, {})
+    resp = client.get(RUNNING, params={"container_name": "web;id"})
+    assert resp.status_code == 400, resp.text
+    assert _FakeAsyncClient.last_url is None
+
+
+def test_running_image_needs_the_read_permission_and_no_ssh_key(monkeypatch):
+    client = _build_client(monkeypatch, _running_body([_container()], [_image("i1")]))
     asked = []
 
     async def read(_req, feature):
         asked.append(feature)
 
+    async def refused(*_args, **_kwargs):
+        raise AssertionError("not needed for a read")
+
     monkeypatch.setattr(container_mod, "require_read_permission", read)
-    resp = client.get(RUNNING, params={"container_name": "web;id"})
-    assert resp.status_code == 400, resp.text
-    assert _FakeAsyncClient.last_url is None
+    monkeypatch.setattr(container_mod, "require_write_permission", refused)
+    monkeypatch.setattr(container_mod, "_require_ssh_key_configured", refused)
+    resp = client.get(RUNNING, params={"container_name": "web"})
+    assert resp.status_code == 200, resp.text
     assert asked == [container_mod.FeatureGroup.CONTAINER]

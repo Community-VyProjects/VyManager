@@ -505,3 +505,29 @@ def test_file_path_outside_the_base_is_400(client, shell, path):
     resp = client.http.get("/vyos/container/file", params={"path": path})
     assert resp.status_code == 400, resp.text
     assert shell["commands"] == []
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("post", "/vyos/container/image/pull", {"image": "nginx:1.27"}),
+    ("post", "/vyos/container/image/delete-ref", {"image": "nginx:1.27"}),
+    ("post", "/vyos/container/image/update", {"container_name": "web"}),
+    ("post", "/vyos/container/image/delete", {"container_name": "web"}),
+    ("post", "/vyos/container/restart", {"container_name": "web"}),
+    ("get", "/vyos/container/base-dir", None),
+    ("post", "/vyos/container/base-dir", None),
+    ("post", "/vyos/container/mkdir", {"paths": ["/config/containers/web"]}),
+    ("post", "/vyos/container/touch", {"paths": ["/config/containers/web/a"]}),
+    ("get", "/vyos/container/file?path=/config/containers/web/a", None),
+    ("post", "/vyos/container/file", {"path": "/config/containers/web/a", "content": "x"}),
+    ("post", "/vyos/container/rmdir", {"path": "/config/containers/web"}),
+])
+def test_an_unexpected_error_of_a_command_is_a_500_with_a_detail(client, monkeypatch, method, path, body):
+    """Without a detail the screens take a 500 for an answer that was lost on the way."""
+    async def boom(*_args, **_kwargs):
+        raise RuntimeError("T-boom")
+
+    monkeypatch.setattr(f"{ROUTER}._run_container_gql_command", boom)
+    monkeypatch.setattr(f"{ROUTER}._get_ssh_connection", boom)
+    resp = getattr(client.http, method)(path, **({"json": body} if body is not None else {}))
+    assert resp.status_code == 500, resp.text
+    assert resp.json()["detail"] == "Internal server error"

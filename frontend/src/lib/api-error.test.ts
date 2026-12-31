@@ -131,46 +131,36 @@ describe("throwIfFailed", () => {
 });
 
 describe("isDisconnectError", () => {
-  it("treats the Next.js proxy 500 as a drop", () => {
+  it("treats a request without a status as lost, whatever text the browser gives it", () => {
+    for (const message of ["Failed to fetch", "The network connection was lost.", "Error in input stream"]) {
+      assert.equal(isDisconnectError({ message, details: new Error(message) }), true, message);
+    }
+  });
+
+  it("treats a 5xx that a server in between answered as lost", () => {
     assert.equal(
-      isDisconnectError({ message: "Failed to proxy request to backend" }),
+      isDisconnectError({ message: "x", status: 500, details: { error: "Failed to proxy request to backend" } }),
       true,
     );
+    assert.equal(isDisconnectError({ message: "Internal Server Error", status: 500 }), true);
+    assert.equal(isDisconnectError({ message: "Server returned an error page (502)", status: 502 }), true);
   });
 
-  it("treats Internal Server Error as a drop", () => {
-    assert.equal(isDisconnectError({ message: "Internal Server Error" }), true);
-  });
-
-  it("treats a gateway's error page as a drop", () => {
-    for (const status of [502, 503, 504]) {
-      assert.equal(isDisconnectError({ message: `Server returned an error page (${status})`, status }), true);
-    }
-    assert.equal(isDisconnectError({ message: "Server returned an error page (500)", status: 500 }), false);
-  });
-
-  it("treats a failure the backend gave a text for as an answer", () => {
+  it("treats a failure the backend gave a text for, and any 4xx, as an answer", () => {
     for (const [status, detail] of [[500, "Internal server error"], [502, "GraphQL request failed"]] as const) {
       assert.equal(isDisconnectError({ message: detail, status, details: { detail } }), false);
     }
-  });
-
-  it("treats a failed fetch as a drop, and a refusal or a failure without a text as none", () => {
-    assert.equal(isDisconnectError(new Error("Failed to fetch")), true);
-    assert.equal(isDisconnectError({ message: "Commit failed" }), false);
-    for (const err of [null, undefined, "network error", {}, { message: 42 }]) assert.equal(isDisconnectError(err), false);
+    assert.equal(isDisconnectError({ message: "x", status: 422, details: { detail: [] } }), false);
+    assert.equal(isDisconnectError({ message: "x", status: 200 }), false);
+    for (const err of [null, undefined, "network error"]) assert.equal(isDisconnectError(err), false);
   });
 });
 
 describe("stackRestartOrder", () => {
-  it("restarts frontend last so the UI can wait on the API", () => {
-    const names = ["vymanager-backend", "vymanager-postgres", "vymanager-frontend"];
+  it("restarts the frontend, which migrates the database, before the backend that needs the tables", () => {
+    const names = ["vymanager-other", "vymanager-backend", "vymanager-postgres", "vymanager-frontend"];
     names.sort((a, b) => stackRestartOrder(a) - stackRestartOrder(b));
-    assert.deepEqual(names, [
-      "vymanager-postgres",
-      "vymanager-backend",
-      "vymanager-frontend",
-    ]);
+    assert.deepEqual(names, ["vymanager-postgres", "vymanager-frontend", "vymanager-backend", "vymanager-other"]);
   });
 });
 

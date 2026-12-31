@@ -9,8 +9,7 @@ Shared ``container`` commands for VyOS 1.4 and 1.5:
 The 1.5-only leaves (allow-host-cgroups, health-check, log-driver,
 stop-timeout, tmpfs, network <net> mac, network gateway/mtu/type, registry
 insecure/mirror) live on the 1.5 subclass in ``container_versions``. The
-op-mode show paths and the GraphQL mutation documents the router sends are
-here too.
+op-mode show paths and the GraphQL documents the router sends are here too.
 """
 
 import re
@@ -191,7 +190,7 @@ class ContainerMapper(VersionedNodeMapper):
         return parse_container_config(self, full_config)
 
     # ========================================================================
-    # Op-mode show paths and GraphQL mutations
+    # Op-mode show paths and GraphQL documents
     # ========================================================================
 
     def get_image_show_path(self) -> List[str]:

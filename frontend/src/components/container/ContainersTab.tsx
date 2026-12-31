@@ -207,7 +207,8 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
       },
     );
     if (!result.ok) {
-      show({ loading: false, success: false, error: result.error || t(`tab.${result.failed}`, { name: result.name }) });
+      const said = [t(`tab.${result.failed}`, { name: result.name }), result.error].filter(Boolean);
+      show({ loading: false, success: false, error: said.join("\n") });
       return;
     }
     if (names.includes(FRONTEND)) {

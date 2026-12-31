@@ -38,7 +38,10 @@ function router(overrides: Partial<StackActions> = {}) {
     },
     apiAnswers: async () => true,
     uiAnswers: async () => true,
-    becomes: async (check) => (await check()) || (await check()),
+    becomes: async (check) => {
+      for (let i = 0; i < 40; i += 1) if (await check()) return true;
+      return false;
+    },
     ...overrides,
   };
   const run = (names: string[], pull: boolean): Promise<StackResult> =>
@@ -50,16 +53,16 @@ function router(overrides: Partial<StackActions> = {}) {
 }
 
 describe("restartStack", () => {
-  it("pulls every image, then restarts postgres, backend and frontend", async () => {
+  it("pulls every image, then restarts postgres, frontend and backend", async () => {
     const r = router();
     assert.deepEqual(await r.run(STACK, true), { ok: true });
     assert.deepEqual(r.calls, [
       ...STACK.map((name) => `pull ${name}`),
-      ...[POSTGRES, BACKEND, FRONTEND].map((name) => `restart ${name}`),
+      ...[POSTGRES, FRONTEND, BACKEND].map((name) => `restart ${name}`),
     ]);
     assert.deepEqual(r.steps, [
       ...STACK.map((name) => `pulled ${name}`),
-      ...[POSTGRES, BACKEND, FRONTEND].flatMap((name) => [`restarting ${name}`, `restarted ${name}`]),
+      ...[POSTGRES, FRONTEND, BACKEND].flatMap((name) => [`restarting ${name}`, `restarted ${name}`]),
     ]);
   });
 
@@ -69,16 +72,18 @@ describe("restartStack", () => {
     assert.deepEqual(r.calls, [`restart ${BACKEND}`]);
   });
 
-  it("leaves the frontend alone when the backend still runs its old image", async () => {
-    const r = router();
-    const { restart } = r.actions;
-    r.actions.restart = async (name) => {
-      if (name !== BACKEND) return restart(name);
-      r.calls.push(`restart ${name}`);
-      throw { message: "Internal Server Error", status: 500 };
-    };
-    assert.deepEqual(await r.run(STACK, true), { ok: false, failed: "notUpdated", name: BACKEND, error: "" });
-    assert.ok(!r.calls.includes(`restart ${FRONTEND}`));
+  it("fails when the backend still runs its old image, and leaves the rest alone when the frontend does", async () => {
+    for (const kept of [BACKEND, FRONTEND]) {
+      const r = router();
+      const { restart } = r.actions;
+      r.actions.restart = async (name) => {
+        if (name !== kept) return restart(name);
+        r.calls.push(`restart ${name}`);
+        throw { message: "Internal Server Error", status: 500 };
+      };
+      assert.deepEqual(await r.run(STACK, true), { ok: false, failed: "notUpdated", name: kept, error: "" });
+      assert.equal(r.calls.at(-1), `restart ${kept}`);
+    }
   });
 
   it("does not take the same container for a restarted one, although its image did not change", async () => {
@@ -105,6 +110,30 @@ describe("restartStack", () => {
     });
     assert.deepEqual(await r.run([BACKEND], false), { ok: true });
     assert.equal(asked, 3);
+  });
+
+  it("waits for a slow start however often the read fails, and gives a stop two answers of the old container", async () => {
+    let asked = 0;
+    const r = router({
+      runningImage: async () => {
+        asked += 1;
+        if (asked > 3 && asked < 38) throw LOST;
+        return { running: true, container_id: asked < 38 ? "old" : "new", up_to_date: true };
+      },
+    });
+    assert.deepEqual(await r.run([FRONTEND], false), { ok: true });
+  });
+
+  it("says that it could not check when no read is answered, not that the restart failed", async () => {
+    let asked = 0;
+    const r = router({
+      runningImage: async () => {
+        asked += 1;
+        if (asked > 1) throw { message: "x", status: 502, details: { detail: "GraphQL request failed" } };
+        return { running: true, container_id: "1", up_to_date: true };
+      },
+    });
+    assert.deepEqual(await r.run([POSTGRES], false), { ok: false, failed: "checkFailed", name: POSTGRES, error: "GraphQL request failed" });
   });
 
   it("stops at a failed pull before any restart, a lost one included", async () => {
@@ -136,7 +165,7 @@ describe("restartStack", () => {
   });
 
   describe("with a backend from before it could tell which image runs", () => {
-    it("gets it updated", async () => {
+    it("gets it updated, and does not claim to have checked the others", async () => {
       let old = true;
       const r = router();
       const { restart, runningImage } = r.actions;
@@ -149,19 +178,48 @@ describe("restartStack", () => {
         return runningImage(name);
       };
       assert.deepEqual(await r.run(STACK, true), { ok: true });
-      assert.ok(r.calls.includes(`restart ${FRONTEND}`));
+      assert.deepEqual(r.steps.slice(STACK.length), [
+        `restarting ${POSTGRES}`, `notChecked ${POSTGRES}`,
+        `restarting ${FRONTEND}`, `notChecked ${FRONTEND}`,
+        `restarting ${BACKEND}`, `restarted ${BACKEND}`,
+      ]);
     });
 
-    it("stops when that backend is still the one answering after its restart", async () => {
+    it("fails an update when that backend is still the one answering after its restart", async () => {
       const r = router({ runningImage: async () => { throw NO_ROUTE; } });
       assert.deepEqual(await r.run(STACK, true), { ok: false, failed: "notUpdated", name: BACKEND, error: "" });
+    });
+
+    it("does not fail a plain restart onto an image that has no such route either", async () => {
+      const r = router({ runningImage: async () => { throw NO_ROUTE; } });
+      assert.deepEqual(await r.run([BACKEND], false), { ok: true });
+      assert.deepEqual(r.steps, [`restarting ${BACKEND}`, `notChecked ${BACKEND}`]);
+    });
+
+    it("is not taken for one by the route's own 404", async () => {
+      const text = "No active VyOS instance";
+      const r = router({ runningImage: async () => { throw { message: text, status: 404, details: { detail: text } }; } });
+      assert.deepEqual(await r.run([POSTGRES], false), { ok: false, failed: "restartFailed", name: POSTGRES, error: text });
+      assert.deepEqual(r.calls, []);
+    });
+
+    it("is not assumed for a container whose state was read before", async () => {
+      let asked = 0;
+      const r = router({
+        runningImage: async () => {
+          asked += 1;
+          if (asked > 1) throw NO_ROUTE;
+          return { running: true, container_id: "1", up_to_date: true };
+        },
+      });
+      assert.deepEqual(await r.run([POSTGRES], false), { ok: false, failed: "notUpdated", name: POSTGRES, error: "" });
     });
   });
 
   it("has a text for every step and failure", () => {
     const keys = [
-      "pulling", "pulled", "restarting", "waitingApi", "waitingUi", "checking", "restarted",
-      "pullFailed", "restartFailed", "apiNotAnswering", "uiNotAnswering", "notUpdated",
+      "pulling", "pulled", "restarting", "waitingApi", "waitingUi", "checking", "restarted", "notChecked",
+      "pullFailed", "restartFailed", "apiNotAnswering", "uiNotAnswering", "notUpdated", "checkFailed",
     ];
     for (const key of keys) assert.ok(key in en.tab, key);
   });

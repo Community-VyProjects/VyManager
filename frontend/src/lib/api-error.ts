@@ -65,33 +65,25 @@ export function throwIfFailed<T extends { success: boolean; error?: string | nul
   return result;
 }
 
-/** What a reverse proxy in front of the UI answers while the UI restarts. */
-const GATEWAY_STATUSES = new Set<unknown>([502, 503, 504]);
-
 /**
- * Whether the answer was lost, so what was asked may have been done: read from the API client's own
- * English text or a gateway's status. A failure the backend gave a text for is an answer.
+ * Whether the answer to a request was lost, so what it asked may have been done: the connection
+ * dropped (the API client then gives no status), or a server in between answered for the backend
+ * (a proxy's 5xx). A failure the backend gave a text for is an answer.
  */
 export function isDisconnectError(err: unknown): boolean {
-  if (answeredMessage(err, "")) return false;
-  if (err && typeof err === "object" && GATEWAY_STATUSES.has((err as { status?: unknown }).status)) return true;
-  const said = err && typeof err === "object" ? (err as { message?: unknown }).message : null;
-  const message = typeof said === "string" ? said.toLowerCase() : "";
-  return (
-    message.includes("failed to fetch") ||
-    message.includes("network error") ||
-    message.includes("load failed") ||
-    message.includes("networkerror") ||
-    message.includes("failed to proxy request to backend") ||
-    message.includes("internal server error")
-  );
+  if (!err || typeof err !== "object" || answeredMessage(err, "")) return false;
+  const { status } = err as { status?: unknown };
+  return status === undefined || (typeof status === "number" && status >= 500);
 }
 
-/** Postgres, then backend (UI can wait), frontend last then reload. */
+/**
+ * Postgres, then the frontend, which migrates the database when it starts, then the backend: a new
+ * backend on the old tables may not reach the router any more, and so could not restart the frontend.
+ */
 export function stackRestartOrder(name: string): number {
   if (name === "vymanager-postgres") return 0;
-  if (name === "vymanager-backend") return 1;
-  if (name === "vymanager-frontend") return 2;
+  if (name === "vymanager-frontend") return 1;
+  if (name === "vymanager-backend") return 2;
   return 3;
 }
 
