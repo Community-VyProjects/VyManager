@@ -214,244 +214,247 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
 
         <Progress value={result ? 100 : (index / SETUP_STEPS.length) * 100} className="h-1" />
 
-        {/* Nothing is edited while a call runs: what it answers is shown for what was sent. */}
-        <fieldset disabled={busy} className="flex-1 min-h-0 min-w-0 overflow-y-auto pr-4 space-y-4 py-2">
-          {!result && step === "wan" && (
-            <>
-              <div className="space-y-2">
-                <Label htmlFor="setup-wan-port">{t("wanPort")}</Label>
-                <InterfaceSelect
-                  id="setup-wan-port"
-                  className="w-full"
-                  value={draft.wanPort}
-                  onValueChange={pickWan}
-                  interfaces={interfaces.filter((port) => port.name !== offer.published_on)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("wanMode")}</Label>
-                <RadioGroup
-                  value={draft.mode}
-                  onValueChange={(mode) => update({ mode: mode as WanMode })}
-                  className="flex flex-wrap gap-6"
-                >
-                  {WAN_MODES.map((mode) => (
-                    <div key={mode} className="flex items-center gap-2">
-                      <RadioGroupItem id={`setup-mode-${mode}`} value={mode} />
-                      <Label htmlFor={`setup-mode-${mode}`} className="font-normal">
-                        {t(`modes.${mode}`)}
-                      </Label>
+        {/* The div scrolls: Chrome does not scroll a fieldset that gives way. Each step starts at its top. */}
+        <div key={result ? "done" : step} className="flex-1 min-h-0 overflow-y-auto pr-4">
+          {/* Nothing is edited while a call runs: what it answers is shown for what was sent. */}
+          <fieldset disabled={busy} className="min-w-0 space-y-4 py-2">
+            {!result && step === "wan" && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="setup-wan-port">{t("wanPort")}</Label>
+                  <InterfaceSelect
+                    id="setup-wan-port"
+                    className="w-full"
+                    value={draft.wanPort}
+                    onValueChange={pickWan}
+                    interfaces={interfaces.filter((port) => port.name !== offer.published_on)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>{t("wanMode")}</Label>
+                  <RadioGroup
+                    value={draft.mode}
+                    onValueChange={(mode) => update({ mode: mode as WanMode })}
+                    className="flex flex-wrap gap-6"
+                  >
+                    {WAN_MODES.map((mode) => (
+                      <div key={mode} className="flex items-center gap-2">
+                        <RadioGroupItem id={`setup-mode-${mode}`} value={mode} />
+                        <Label htmlFor={`setup-mode-${mode}`} className="font-normal">
+                          {t(`modes.${mode}`)}
+                        </Label>
+                      </div>
+                    ))}
+                  </RadioGroup>
+                </div>
+                {draft.mode === "static" && (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="setup-wan-address">{t("wanAddress")}</Label>
+                        <Input
+                          id="setup-wan-address"
+                          className="font-mono"
+                          value={draft.wanAddress}
+                          placeholder="203.0.113.2/24"
+                          onChange={(e) => update({ wanAddress: e.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="setup-gateway">{t("gateway")}</Label>
+                        <Input
+                          id="setup-gateway"
+                          className="font-mono"
+                          value={draft.gateway}
+                          placeholder="203.0.113.1"
+                          onChange={(e) => update({ gateway: e.target.value })}
+                        />
+                      </div>
                     </div>
-                  ))}
-                </RadioGroup>
-              </div>
-              {draft.mode === "static" && (
-                <>
+                    <MultiValueInput
+                      id="setup-name-servers"
+                      label={t("nameServers")}
+                      values={draft.nameServers}
+                      onChange={(nameServers) => update({ nameServers })}
+                      draft={draft.nameServerDraft}
+                      onDraftChange={(nameServerDraft) => update({ nameServerDraft })}
+                      compareKey={canonicalAddress}
+                      placeholder="9.9.9.9"
+                    />
+                  </>
+                )}
+                {draft.mode === "pppoe" && (
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <Label htmlFor="setup-wan-address">{t("wanAddress")}</Label>
+                      <Label htmlFor="setup-username">{tc("username")}</Label>
                       <Input
-                        id="setup-wan-address"
-                        className="font-mono"
-                        value={draft.wanAddress}
-                        placeholder="203.0.113.2/24"
-                        onChange={(e) => update({ wanAddress: e.target.value })}
+                        id="setup-username"
+                        autoComplete="off"
+                        value={draft.username}
+                        onChange={(e) => update({ username: e.target.value })}
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="setup-gateway">{t("gateway")}</Label>
-                      <Input
-                        id="setup-gateway"
-                        className="font-mono"
-                        value={draft.gateway}
-                        placeholder="203.0.113.1"
-                        onChange={(e) => update({ gateway: e.target.value })}
+                      <Label htmlFor="setup-password">{tc("password")}</Label>
+                      <SecretInput
+                        id="setup-password"
+                        value={draft.password}
+                        onChange={(e) => update({ password: e.target.value })}
                       />
                     </div>
                   </div>
-                  <MultiValueInput
-                    id="setup-name-servers"
-                    label={t("nameServers")}
-                    values={draft.nameServers}
-                    onChange={(nameServers) => update({ nameServers })}
-                    draft={draft.nameServerDraft}
-                    onDraftChange={(nameServerDraft) => update({ nameServerDraft })}
-                    compareKey={canonicalAddress}
-                    placeholder="9.9.9.9"
-                  />
-                </>
-              )}
-              {draft.mode === "pppoe" && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="setup-username">{tc("username")}</Label>
-                    <Input
-                      id="setup-username"
-                      autoComplete="off"
-                      value={draft.username}
-                      onChange={(e) => update({ username: e.target.value })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="setup-password">{tc("password")}</Label>
-                    <SecretInput
-                      id="setup-password"
-                      value={draft.password}
-                      onChange={(e) => update({ password: e.target.value })}
-                    />
-                  </div>
-                </div>
-              )}
-              <NumberField
-                id="setup-vlan"
-                label={t("vlan")}
-                optional
-                value={draft.vlan}
-                onChange={(vlan) => update({ vlan })}
-                range={offer.ranges.vlan}
-              />
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="setup-ipv6"
-                  checked={draft.ipv6}
-                  onCheckedChange={(checked) => update({ ipv6: checked === true })}
-                />
-                <Label htmlFor="setup-ipv6">{t("ipv6")}</Label>
-              </div>
-              {draft.ipv6 && (
+                )}
                 <NumberField
-                  id="setup-prefix-length"
-                  label={t("prefixLength")}
-                  value={draft.prefixLength}
-                  onChange={(prefixLength) => update({ prefixLength })}
-                  range={offer.ranges.prefix_length}
+                  id="setup-vlan"
+                  label={t("vlan")}
+                  optional
+                  value={draft.vlan}
+                  onChange={(vlan) => update({ vlan })}
+                  range={offer.ranges.vlan}
                 />
-              )}
-            </>
-          )}
-
-          {!result && step === "lan" && (
-            <>
-              <div className="space-y-2">
-                <Label htmlFor="setup-lan-port">{t("lanPort")}</Label>
-                <InterfaceSelect
-                  id="setup-lan-port"
-                  className="w-full"
-                  value={draft.lanPort}
-                  onValueChange={(lanPort) => update({ lanPort, lanAddress: null })}
-                  interfaces={interfaces.filter((port) => port.name !== draft.wanPort)}
-                  disabled={offer.published_on !== null}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="setup-lan-address">{t("lanAddress")}</Label>
-                <Input
-                  id="setup-lan-address"
-                  className="font-mono"
-                  value={draft.lanAddress ?? suggestion.address}
-                  onChange={(e) => update({ lanAddress: e.target.value })}
-                />
-              </div>
-              {draft.lanAddress === null && suggestion.instead !== null && (
-                <p className="text-sm text-muted-foreground">{t("lanMoved", { address: suggestion.instead })}</p>
-              )}
-            </>
-          )}
-
-          {!result && step === "router" && (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="setup-host-name">{t("hostName")}</Label>
-                  <Input
-                    id="setup-host-name"
-                    value={draft.hostName}
-                    onChange={(e) => update({ hostName: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="setup-time-zone">{tc("timezone")}</Label>
-                  <NamedListSelect
-                    id="setup-time-zone"
-                    value={draft.timeZone}
-                    names={offer.time_zones}
-                    onValueChange={(timeZone) => update({ timeZone })}
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>{t("firewall")}</Label>
-                <RadioGroup
-                  value={draft.zones ? "zones" : "simple"}
-                  onValueChange={(style) => update({ zones: style === "zones" })}
-                >
-                  {(["simple", "zones"] as const).map((style) => (
-                    <div key={style} className="flex items-start gap-3 rounded-lg border p-3">
-                      <RadioGroupItem id={`setup-firewall-${style}`} value={style} className="mt-0.5" />
-                      <Label htmlFor={`setup-firewall-${style}`} className="flex-col items-start gap-1">
-                        <span>{t(`styles.${style}`)}</span>
-                        <span className="text-xs font-normal text-muted-foreground">{t(`styles.${style}Text`)}</span>
-                      </Label>
-                    </div>
-                  ))}
-                </RadioGroup>
-                <p className="text-sm text-muted-foreground">{t("styleIsHardToChange")}</p>
-              </div>
-              {hardwareAvailable && (
                 <div className="flex items-center gap-2">
                   <Checkbox
-                    id="setup-hardware"
-                    checked={draft.hardwareOffload}
-                    onCheckedChange={(checked) => update({ hardwareOffload: checked === true })}
+                    id="setup-ipv6"
+                    checked={draft.ipv6}
+                    onCheckedChange={(checked) => update({ ipv6: checked === true })}
                   />
-                  <Label htmlFor="setup-hardware">{t("hardwareOffload")}</Label>
+                  <Label htmlFor="setup-ipv6">{t("ipv6")}</Label>
                 </div>
-              )}
-            </>
-          )}
+                {draft.ipv6 && (
+                  <NumberField
+                    id="setup-prefix-length"
+                    label={t("prefixLength")}
+                    value={draft.prefixLength}
+                    onChange={(prefixLength) => update({ prefixLength })}
+                    range={offer.ranges.prefix_length}
+                  />
+                )}
+              </>
+            )}
 
-          {!result &&
-            step === "review" &&
-            review?.sections.map(({ id, commands }) => (
-              <div key={id} className="space-y-1">
-                {isSectionId(id) && (
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="text-sm font-medium">{t(`sections.${id}`)}</h3>
-                    <span className="text-xs text-muted-foreground">
-                      {t("editOn", {
-                        pages: sectionPages(id, commands)
-                          .map((page) => page.map(navTitle).join(" › "))
-                          .join(", "),
-                      })}
-                    </span>
+            {!result && step === "lan" && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="setup-lan-port">{t("lanPort")}</Label>
+                  <InterfaceSelect
+                    id="setup-lan-port"
+                    className="w-full"
+                    value={draft.lanPort}
+                    onValueChange={(lanPort) => update({ lanPort, lanAddress: null })}
+                    interfaces={interfaces.filter((port) => port.name !== draft.wanPort)}
+                    disabled={offer.published_on !== null}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="setup-lan-address">{t("lanAddress")}</Label>
+                  <Input
+                    id="setup-lan-address"
+                    className="font-mono"
+                    value={draft.lanAddress ?? suggestion.address}
+                    onChange={(e) => update({ lanAddress: e.target.value })}
+                  />
+                </div>
+                {draft.lanAddress === null && suggestion.instead !== null && (
+                  <p className="text-sm text-muted-foreground">{t("lanMoved", { address: suggestion.instead })}</p>
+                )}
+              </>
+            )}
+
+            {!result && step === "router" && (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="setup-host-name">{t("hostName")}</Label>
+                    <Input
+                      id="setup-host-name"
+                      value={draft.hostName}
+                      onChange={(e) => update({ hostName: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="setup-time-zone">{tc("timezone")}</Label>
+                    <NamedListSelect
+                      id="setup-time-zone"
+                      value={draft.timeZone}
+                      names={offer.time_zones}
+                      onValueChange={(timeZone) => update({ timeZone })}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label>{t("firewall")}</Label>
+                  <RadioGroup
+                    value={draft.zones ? "zones" : "simple"}
+                    onValueChange={(style) => update({ zones: style === "zones" })}
+                  >
+                    {(["simple", "zones"] as const).map((style) => (
+                      <div key={style} className="flex items-start gap-3 rounded-lg border p-3">
+                        <RadioGroupItem id={`setup-firewall-${style}`} value={style} className="mt-0.5" />
+                        <Label htmlFor={`setup-firewall-${style}`} className="flex-col items-start gap-1">
+                          <span>{t(`styles.${style}`)}</span>
+                          <span className="text-xs font-normal text-muted-foreground">{t(`styles.${style}Text`)}</span>
+                        </Label>
+                      </div>
+                    ))}
+                  </RadioGroup>
+                  <p className="text-sm text-muted-foreground">{t("styleIsHardToChange")}</p>
+                </div>
+                {hardwareAvailable && (
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="setup-hardware"
+                      checked={draft.hardwareOffload}
+                      onCheckedChange={(checked) => update({ hardwareOffload: checked === true })}
+                    />
+                    <Label htmlFor="setup-hardware">{t("hardwareOffload")}</Label>
                   </div>
                 )}
-                <pre className="rounded bg-muted p-2 text-xs font-mono whitespace-pre-wrap break-all">
-                  {commands.join("\n")}
-                </pre>
-              </div>
-            ))}
-          {!result && step === "review" && busy && <LineLoading message={t("applying")} />}
+              </>
+            )}
 
-          {result && (
-            <div className="space-y-3">
-              <p className="flex items-center gap-2 font-medium">
-                <Check className="h-5 w-5 text-green-600" />
-                {t("doneTitle", { address: lanAddressOf(offer, draft) })}
-              </p>
-              {waits && result.confirm_until && (
-                <p className="text-sm">
-                  {t("keepBefore", { time: new Date(result.confirm_until).toLocaleTimeString(locale) })}
+            {!result &&
+              step === "review" &&
+              review?.sections.map(({ id, commands }) => (
+                <div key={id} className="space-y-1">
+                  {isSectionId(id) && (
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-medium">{t(`sections.${id}`)}</h3>
+                      <span className="text-xs text-muted-foreground">
+                        {t("editOn", {
+                          pages: sectionPages(id, commands)
+                            .map((page) => page.map(navTitle).join(" › "))
+                            .join(", "),
+                        })}
+                      </span>
+                    </div>
+                  )}
+                  <pre className="rounded bg-muted p-2 text-xs font-mono whitespace-pre-wrap break-all">
+                    {commands.join("\n")}
+                  </pre>
+                </div>
+              ))}
+            {!result && step === "review" && busy && <LineLoading message={t("applying")} />}
+
+            {result && (
+              <div className="space-y-3">
+                <p className="flex items-center gap-2 font-medium">
+                  <Check className="h-5 w-5 text-green-600" />
+                  {t("doneTitle", { address: lanAddressOf(offer, draft) })}
                 </p>
-              )}
-              {!waits && <p className="text-sm text-muted-foreground">{t("saveNotice")}</p>}
-              {/* Its route is a System Administrator's, and refuses while the rollback timer runs. */}
-              {!waits && isSystemAdministrator(session?.user) && (
-                <OwnCertificateOffer instanceId={instanceId} instanceName={instanceName} readAtOnce />
-              )}
-            </div>
-          )}
-        </fieldset>
+                {waits && result.confirm_until && (
+                  <p className="text-sm">
+                    {t("keepBefore", { time: new Date(result.confirm_until).toLocaleTimeString(locale) })}
+                  </p>
+                )}
+                {!waits && <p className="text-sm text-muted-foreground">{t("saveNotice")}</p>}
+                {/* Its route is a System Administrator's, and refuses while the rollback timer runs. */}
+                {!waits && isSystemAdministrator(session?.user) && (
+                  <OwnCertificateOffer instanceId={instanceId} instanceName={instanceName} readAtOnce />
+                )}
+              </div>
+            )}
+          </fieldset>
+        </div>
 
         <FormErrorLine message={error} />
 

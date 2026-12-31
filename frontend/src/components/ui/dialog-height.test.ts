@@ -42,9 +42,11 @@ const shrinkingParts = (tag: Tag) =>
 
 /**
  * Whether a part that gives way scrolls what no longer fits in it, itself or through the parts that
- * give way inside it. A ScrollArea does not: its viewport is as high as its content here.
+ * give way inside it. A ScrollArea does not: its viewport is as high as its content here. Nor does a
+ * fieldset, or anything in it: Chrome leaves its content at full height here. It goes in the scroller.
  */
 function scrolls(part: Tag): boolean {
+  if (nameOf(part) === "fieldset") return false;
   if (words(part).some((word) => SCROLLS.test(word))) return true;
   const inner = shrinkingParts(part);
   return isColumn(part) && inner.length > 0 && inner.every(scrolls);
@@ -151,6 +153,8 @@ describe("dialogs taller than the window", () => {
       [`<DialogContent className="flex flex-col"><div className="flex-1 overflow-hidden"><ScrollArea className="h-full">a</ScrollArea></div></DialogContent>`, /does not scroll/],
       [`<DialogContent className="${column}"><ScrollArea className="flex-1 min-h-0">a</ScrollArea></DialogContent>`, /does not scroll/],
       [`<DialogContent className="flex flex-col"><Tabs className="flex flex-col flex-1 min-h-0"><TabsContent className="flex-1 min-h-0"><ScrollArea className="h-[420px]">a</ScrollArea></TabsContent></Tabs></DialogContent>`, /does not scroll/],
+      [`<DialogContent className="${column}"><fieldset className="flex-1 min-h-0 overflow-y-auto">a</fieldset></DialogContent>`, /does not scroll/],
+      [`<DialogContent className="${column}"><fieldset className="flex flex-col flex-1 min-h-0"><div className="flex-1 min-h-0 overflow-y-auto">a</div></fieldset></DialogContent>`, /does not scroll/],
     ] as const) {
       const [first, ...rest] = found(jsx);
       assert.match(first ?? "", problem, jsx);
@@ -165,6 +169,7 @@ describe("dialogs taller than the window", () => {
       `<DialogContent className="max-h-[85vh] flex flex-col overflow-hidden">{ok && <div className="min-h-0 overflow-y-auto">a</div>}</DialogContent>`,
       `<DialogContent className="flex flex-col overflow-hidden"><form className="flex flex-col flex-1 min-h-0"><div className="flex-1 min-h-0 overflow-y-scroll">a</div></form></DialogContent>`,
       `<DialogContent className="h-[90vh] flex flex-col overflow-hidden"><ScrollArea className="flex-1 min-h-0">a</ScrollArea></DialogContent>`,
+      `<DialogContent className="max-h-[85vh] flex flex-col overflow-hidden"><div className="flex-1 min-h-0 overflow-y-auto"><fieldset className="min-w-0">a</fieldset></div></DialogContent>`,
       `<ScrollArea className="h-64">a</ScrollArea>`,
     ]) {
       assert.deepEqual(found(jsx), [], jsx);
