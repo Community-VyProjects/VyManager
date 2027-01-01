@@ -13,17 +13,20 @@ const config: AccelPppConfig = {
   authentication: { mode: "noauth", local_users: [], radius: { servers: [] } },
 };
 
+type CheckedDelete = ReturnType<typeof useCheckedAccelPppDelete>;
+
+function Probe({ keep }: { keep: (value: CheckedDelete) => void }) {
+  keep(useCheckedAccelPppDelete());
+  return null;
+}
+
 /** What the hook returns on a page. */
-function checkedDelete() {
-  let result: ReturnType<typeof useCheckedAccelPppDelete> | undefined;
-  function Probe() {
-    const value = useCheckedAccelPppDelete();
-    result = value;
-    return null;
-  }
-  renderToString(createElement(NextIntlClientProvider, { locale: "en", timeZone: "UTC", messages: { accelPpp }, children: createElement(Probe) }));
-  assert.ok(result);
-  return result;
+function checkedDelete(): CheckedDelete {
+  const kept: CheckedDelete[] = [];
+  const probe = createElement(Probe, { keep: (value) => kept.push(value) });
+  renderToString(createElement(NextIntlClientProvider, { locale: "en", timeZone: "UTC", messages: { accelPpp } }, probe));
+  assert.equal(kept.length, 1);
+  return kept[0];
 }
 
 describe("a checked delete", () => {
