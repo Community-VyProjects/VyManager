@@ -86,6 +86,10 @@ class DNSDynamicMapper(BaseFeatureMapper):
         """`name <tag> password` length limit."""
         return 128
 
+    def vrf_keywords(self) -> List[str]:
+        """What ``vrf`` takes beside a VRF name."""
+        return ["default"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

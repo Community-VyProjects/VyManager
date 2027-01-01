@@ -56,6 +56,8 @@ export interface LLDPCapabilities {
     interface_disable: boolean;
   };
   values: {
+    /** What `interface` takes beside an interface name. */
+    interface_keywords: string[];
     modes: string[];
     datums: string[];
     legacy_protocols: string[];

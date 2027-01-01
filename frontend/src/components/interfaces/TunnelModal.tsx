@@ -53,6 +53,7 @@ import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import { isFieldRange } from "@/lib/save-issue";
+import { keywordOptions } from "@/lib/keyword-options";
 
 type TunnelTab = "general" | "addresses" | "parameters" | "ip" | "ipv6" | "advanced";
 
@@ -171,7 +172,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
       return tc("rowError", { name: t("parameters.erspan"), error });
     }
     if (isFieldRange(rangeLabels, p.problem)) return tc("rangeError", { field: rangeLabels[p.problem], ...p.params });
-    return t(`modal.errors.${p.problem}`, p.params);
+    return t(`modal.errors.${p.problem}`, { ...p.params, ...list(p.lists) });
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -470,7 +471,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                     <KeywordValueField
                       id="tunnel-encaplimit"
                       label={t("parameters.encapLimit")}
-                      keywords={[{ value: ENCAPLIMIT_NONE, label: t("parameters.encapLimitNone") }]}
+                      keywords={keywordOptions(tunnelValues(capabilities, "encaplimit_keywords"), { [ENCAPLIMIT_NONE]: t("parameters.encapLimitNone") })}
                       labels={{
                         none: defaultText(tunnelDefault(capabilities, "parameters_ipv6_encaplimit")) ?? tc("default"),
                         custom: t("parameters.encapLimitCustom"),
@@ -487,7 +488,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                     <KeywordValueField
                       id="tunnel-flowlabel"
                       label={t("parameters.flowLabel")}
-                      keywords={[{ value: FLOWLABEL_INHERIT, label: t("parameters.flowLabelInherit") }]}
+                      keywords={keywordOptions(tunnelValues(capabilities, "flowlabel_keywords"), { [FLOWLABEL_INHERIT]: t("parameters.flowLabelInherit") })}
                       labels={{
                         none: tc("none"),
                         custom: t("parameters.flowLabelCustom"),

@@ -1372,6 +1372,8 @@ def test_tunnel_capabilities_serve_the_lab_value_lists(monkeypatch, commit, vers
     body = resp.json()
     assert body["values"] == {
         "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
+        "encaplimit_keywords": ["none"],
+        "flowlabel_keywords": ["inherit"],
         "encapsulation": [
             "erspan", "gre", "gretap", "ip6erspan", "ip6gre", "ip6gretap", "ip6ip6", "ipip", "ipip6", "sit",
         ],

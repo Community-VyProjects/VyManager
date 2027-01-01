@@ -26,6 +26,7 @@ const RANGES = {
   rule_number: { min: 1, max: 999999 },
   backend_weight: { min: 1, max: 100 },
 };
+const CAPS = { ranges: RANGES, values: { source_translation_keywords: ["masquerade"] } };
 const FQDN = { fqdnSupported: true };
 const NO_FQDN = { fqdnSupported: false };
 
@@ -98,14 +99,21 @@ function fullSource(): NATRuleFields {
 
 describe("natRuleProblem", () => {
   it("passes a stored rule untouched and a filled new rule", () => {
-    assert.equal(natRuleProblem("source", SOURCE, ruleFields("source", SOURCE), FQDN, RANGES), null);
-    assert.equal(natRuleProblem("destination", DESTINATION, ruleFields("destination", DESTINATION), FQDN, RANGES), null);
-    assert.equal(natRuleProblem("source", null, fullSource(), FQDN, RANGES), null);
+    assert.equal(natRuleProblem("source", SOURCE, ruleFields("source", SOURCE), FQDN, CAPS), null);
+    assert.equal(natRuleProblem("destination", DESTINATION, ruleFields("destination", DESTINATION), FQDN, CAPS), null);
+    assert.equal(natRuleProblem("source", null, fullSource(), FQDN, CAPS), null);
+  });
+
+  it("takes the served source translation keywords only", () => {
+    const other = { ...CAPS, values: { ...CAPS.values, source_translation_keywords: ["other"] } };
+    const stored = { ...SOURCE, translation: null };
+    assert.equal(natRuleProblem("source", stored, { ...ruleFields("source", stored), translationAddress: "other" }, FQDN, other), null);
+    assert.equal(natRuleProblem("source", stored, { ...ruleFields("source", stored), translationAddress: "masquerade" }, FQDN, other)?.problem, "translationAddressInvalid");
   });
 
   it("names the value a check refuses", () => {
     const base = ruleFields("source", SOURCE);
-    const check = (patch: Partial<NATRuleFields>) => natRuleProblem("source", SOURCE, { ...base, ...patch }, FQDN, RANGES);
+    const check = (patch: Partial<NATRuleFields>) => natRuleProblem("source", SOURCE, { ...base, ...patch }, FQDN, CAPS);
     assert.deepEqual(check({ description: "字".repeat(86) }), { problem: "descriptionTooLong", params: { max: 255 } });
     assert.equal(check({ description: "字".repeat(85) }), null);
     assert.deepEqual(check({ description: "it's" }), { problem: "descriptionQuote", params: { character: "'" } });
@@ -137,10 +145,10 @@ describe("natRuleProblem", () => {
 
   it("checks only values the save adds or changes", () => {
     const stored: SourceNATRule = { ...SOURCE, description: "x".repeat(300), source: { address: "10.0.0.1/8" } };
-    assert.equal(natRuleProblem("source", stored, ruleFields("source", stored), FQDN, RANGES), null);
+    assert.equal(natRuleProblem("source", stored, ruleFields("source", stored), FQDN, CAPS), null);
     // The redirect port of a destination rule.
     const fields = ruleFields("destination", DESTINATION);
-    assert.deepEqual(natRuleProblem("destination", DESTINATION, { ...fields, redirectPort: "x" }, FQDN, RANGES), {
+    assert.deepEqual(natRuleProblem("destination", DESTINATION, { ...fields, redirectPort: "x" }, FQDN, CAPS), {
       problem: "portInvalid",
       params: { value: "x" },
     });
@@ -148,37 +156,37 @@ describe("natRuleProblem", () => {
 
   it("needs a translation unless the rule excludes or balances", () => {
     const fields = { ...ruleFields("source", SOURCE), translationAddress: "", translationPort: "", backends: [] };
-    assert.deepEqual(natRuleProblem("source", SOURCE, fields, FQDN, RANGES), { problem: "translationRequired", params: {} });
-    assert.equal(natRuleProblem("source", SOURCE, { ...fields, exclude: true }, FQDN, RANGES), null);
-    assert.equal(natRuleProblem("source", SOURCE, { ...fields, translationPort: "80" }, FQDN, RANGES), null);
-    assert.equal(natRuleProblem("source", SOURCE, { ...fields, backends: [{ name: "192.0.2.10", weight: "5" }] }, FQDN, RANGES), null);
+    assert.deepEqual(natRuleProblem("source", SOURCE, fields, FQDN, CAPS), { problem: "translationRequired", params: {} });
+    assert.equal(natRuleProblem("source", SOURCE, { ...fields, exclude: true }, FQDN, CAPS), null);
+    assert.equal(natRuleProblem("source", SOURCE, { ...fields, translationPort: "80" }, FQDN, CAPS), null);
+    assert.equal(natRuleProblem("source", SOURCE, { ...fields, backends: [{ name: "192.0.2.10", weight: "5" }] }, FQDN, CAPS), null);
   });
 
   it("needs a weight on every backend (a backend without one fails the commit)", () => {
     const fields = ruleFields("source", SOURCE);
     const blank = { ...fields, backends: [...fields.backends, { name: "192.0.2.12", weight: " " }] };
-    assert.deepEqual(natRuleProblem("source", SOURCE, blank, FQDN, RANGES), {
+    assert.deepEqual(natRuleProblem("source", SOURCE, blank, FQDN, CAPS), {
       problem: "weightRequired",
       params: { name: "192.0.2.12", min: 1, max: 100 },
     });
     const cleared = { ...fields, backends: [{ name: "192.0.2.10", weight: "" }] };
-    assert.equal(natRuleProblem("source", SOURCE, cleared, FQDN, RANGES)?.problem, "weightRequired");
+    assert.equal(natRuleProblem("source", SOURCE, cleared, FQDN, CAPS)?.problem, "weightRequired");
     // A hash with no backend commits.
-    assert.equal(natRuleProblem("source", SOURCE, { ...fields, backends: [] }, FQDN, RANGES), null);
+    assert.equal(natRuleProblem("source", SOURCE, { ...fields, backends: [] }, FQDN, CAPS), null);
   });
 
   it("needs protocol tcp or udp for a port hash", () => {
     const fields = { ...ruleFields("source", SOURCE), hashes: ["source-port"] };
-    assert.equal(natRuleProblem("source", SOURCE, fields, FQDN, RANGES), null);
-    assert.equal(natRuleProblem("source", SOURCE, { ...fields, protocol: "udp" }, FQDN, RANGES), null);
+    assert.equal(natRuleProblem("source", SOURCE, fields, FQDN, CAPS), null);
+    assert.equal(natRuleProblem("source", SOURCE, { ...fields, protocol: "udp" }, FQDN, CAPS), null);
     for (const protocol of ["tcp_udp", "", "icmp"]) {
-      assert.deepEqual(natRuleProblem("source", SOURCE, { ...fields, protocol }, FQDN, RANGES), {
+      assert.deepEqual(natRuleProblem("source", SOURCE, { ...fields, protocol }, FQDN, CAPS), {
         problem: "hashPortsNeedProtocol",
         params: { value: "source-port" },
       }, protocol);
     }
     const destinationPort = { ...ruleFields("destination", DESTINATION), protocol: "tcp_udp", hashes: ["random", "destination-port"] };
-    assert.equal(natRuleProblem("destination", DESTINATION, destinationPort, FQDN, RANGES)?.problem, "hashPortsNeedProtocol");
+    assert.equal(natRuleProblem("destination", DESTINATION, destinationPort, FQDN, CAPS)?.problem, "hashPortsNeedProtocol");
   });
 });
 
@@ -360,12 +368,12 @@ describe("source and destination rule ops", () => {
     const bareFields = ruleFields("destination", bare);
     assert.deepEqual([bareFields.redirect, bareFields.redirectPort], [true, ""]);
     assert.deepEqual(ops("destination", bare, bareFields), []);
-    assert.equal(natRuleProblem("destination", bare, bareFields, FQDN, RANGES), null);
+    assert.equal(natRuleProblem("destination", bare, bareFields, FQDN, CAPS), null);
     assert.deepEqual(ops("destination", bare, { ...bareFields, redirectPort: "8080" }), [
       { op: "set_destination_rule_translation_redirect_port", value: "8080" },
     ]);
     // Turning the only translation off leaves nothing to translate to.
-    assert.deepEqual(natRuleProblem("destination", bare, { ...bareFields, redirect: false }, FQDN, RANGES), {
+    assert.deepEqual(natRuleProblem("destination", bare, { ...bareFields, redirect: false }, FQDN, CAPS), {
       problem: "translationRequired",
       params: {},
     });
@@ -380,7 +388,7 @@ describe("source and destination rule ops", () => {
       { op: "set_destination_rule_translation_redirect_port", value: "8080" },
     ]);
     // A port typed while the redirect is off is neither checked nor sent.
-    assert.equal(natRuleProblem("destination", none, { ...noneFields, redirectPort: "x" }, FQDN, RANGES), null);
+    assert.equal(natRuleProblem("destination", none, { ...noneFields, redirectPort: "x" }, FQDN, CAPS), null);
     assert.deepEqual(ops("destination", none, { ...noneFields, redirectPort: "8080" }), []);
     // Source rules have no redirect.
     assert.equal(ruleFields("source", SOURCE).redirect, false);

@@ -40,6 +40,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { isFieldRange } from "@/lib/save-issue";
+import { keywordOptions } from "@/lib/keyword-options";
 
 interface FailoverRouteModalProps {
   open: boolean;
@@ -268,7 +269,7 @@ export function FailoverRouteModal({
                       className="h-8 text-xs"
                       value={target.vrf}
                       onValueChange={(v) => setTarget({ vrf: v })}
-                      extraOptions={[{ label: tc("default"), value: "default" }]}
+                      extraOptions={keywordOptions(capabilities.values.target_vrf_keywords, { default: tc("default") })}
                     />
                   </div>
                 )}

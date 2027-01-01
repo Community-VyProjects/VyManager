@@ -27,6 +27,8 @@ STATES = ("established", "invalid", "new", "related")
 FRAGMENTS = ("match-frag", "match-non-frag")
 TCP_FLAGS = ("ack", "cwr", "ecn", "fin", "psh", "rst", "syn", "urg")
 COMPARE_OPS = ("eq", "gt", "lt")
+# ``set table`` names beside the numbers of ``RANGES``.
+TABLE_NAMES = ("main",)
 # `time weekdays` is one comma-separated value; both labs commit full day
 # names (1.4 rejects "Mon").
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -146,6 +148,9 @@ class RouteMapper(VersionedNodeMapper):
         """1.4 ``ipsec`` children; 1.5 splits them by direction."""
         return IPSEC_LEAVES
 
+    def table_values(self) -> Tuple[str, ...]:
+        return TABLE_NAMES
+
     def limit_rate_units(self) -> Tuple[str, ...]:
         """1.4 ``limit rate`` is a plain number; 1.5 takes ``<n>/<unit>``."""
         return ()
@@ -162,6 +167,10 @@ class RouteMapper(VersionedNodeMapper):
         from .config_parse import parse_config as parse_route_config
 
         return parse_route_config(self, full_config)
+
+    def vrf_keywords(self) -> Tuple[str, ...]:
+        """What ``set vrf`` takes beside a VRF name. 1.4 has no such leaf."""
+        return ()
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}

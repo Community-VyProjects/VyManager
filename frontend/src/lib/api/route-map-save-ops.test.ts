@@ -69,6 +69,8 @@ function caps(v15: boolean): RouteMapCapabilities {
       nexthop_types: ["blackhole"],
       evpn_route_types: routeTypes,
       extcommunity_bandwidth_keywords: ["cumulative", "num-multipaths"],
+      source_vrf_keywords: ["default"],
+      ip_nexthop_keywords: ["peer-address", "unchanged"],
       community_well_known: ["local-as", "no-advertise", "no-export", "graceful-shutdown", "blackhole", "no-peer"],
     },
     ranges: {
@@ -644,6 +646,9 @@ describe("rule save checks", () => {
     assert.equal(check({ match_peer: "eth0" })?.problem, "matchPeerInvalid");
     assert.equal(check({ set_ip_nexthop: "010.0.0.1" })?.problem, "ipNexthopInvalid");
     assert.equal(check({ set_ip_nexthop: "peer-address" }), null);
+    const other = { ...CAPS15, values: { ...CAPS15.values, ip_nexthop_keywords: ["other"] } };
+    assert.equal(check({ set_ip_nexthop: "other" }, other), null);
+    for (const unserved of ["peer-address", "unchanged"]) assert.equal(check({ set_ip_nexthop: unserved }, other)?.problem, "ipNexthopInvalid");
     assert.equal(check({ set_originator_id: "2001:db8::1" })?.problem, "originatorIdInvalid");
     // Any configured IPv4 access-list number (a u32 tag), also outside the val_help ranges (lab).
     assert.equal(check({ match_ip_address_access_list: "500", match_ip_nexthop_access_list: "2700", match_ip_route_source_access_list: "1300" }), null);

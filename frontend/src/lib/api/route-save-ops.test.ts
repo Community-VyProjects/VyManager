@@ -69,6 +69,8 @@ const VALUES = {
   protocols: ["all", "tcp_udp", "icmpv6", "icmp", "tcp", "udp", "gre", "ipv6-icmp"],
   icmp_type_names: ["echo-reply", "echo-request"],
   icmpv6_types: ["echo-request", "packet-too-big"],
+  tables: ["main"],
+  vrf_keywords: ["default"],
 };
 
 const CAPS14: RouteCapabilitiesResponse = {
@@ -958,6 +960,15 @@ describe("routeRuleProblem", () => {
     const burst = base();
     burst.limit_burst = "5";
     assert.equal(key(burst, CAPS14), null);
+  });
+
+  it("takes the served table names only", () => {
+    const other = { ...CAPS15, values: { ...CAPS15.values, tables: ["other"] } };
+    const f = base();
+    f.set_table = "other";
+    assert.equal(key(f, other), null);
+    f.set_table = "main";
+    assert.equal(key(f, other), "setTableRange");
   });
 
   it("checks every capability range with {min}/{max}", () => {

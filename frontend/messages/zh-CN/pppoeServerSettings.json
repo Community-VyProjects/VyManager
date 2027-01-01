@@ -73,7 +73,7 @@
     "onPreUp": "建立前",
     "onUp": "建立时",
     "padoDelayRequired": "每个 PADO 延迟行都需要填写延迟",
-    "padoDelayInvalid": "PADO 延迟 {delay} 必须是 {min} 到 {max} 之间的整数，或为 disable",
+    "padoDelayInvalid": "PADO 延迟 {delay} 必须是 {min} 到 {max} 之间的整数，或为 {keywords}",
     "padoSessionsRange": "PADO 延迟 {delay}：会话数必须是 {min} 到 {max} 之间的整数",
     "duplicatePadoDelay": "PADO 延迟 {delay} 重复",
     "padoDisableNeedsSessions": "PADO 延迟 disable 需要会话数",

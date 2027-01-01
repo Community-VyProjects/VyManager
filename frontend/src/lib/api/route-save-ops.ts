@@ -9,7 +9,7 @@ import type {
 import { withDraftValue } from "../multi-value-drafts";
 import { quoteIn } from "../validators/config-value";
 import { isRuleNumberTaken } from "../rule-list";
-import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import { type KeywordIssue, rangeIssue, type SaveIssue, saveIssue, withKeywords } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
@@ -578,7 +578,7 @@ export function routeRuleProblem(
   updated: RouteRuleForm,
   caps: Caps,
   existingRuleNumbers: string[],
-): SaveIssue<RouteRuleProblemKey> | null {
+): KeywordIssue<RouteRuleProblemKey> | null {
   const f = normalizeRuleForm(updated, caps);
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm(), caps);
 
@@ -725,7 +725,9 @@ export function routeRuleProblem(
     const outside = rangeIssue(problem, f[key], caps.ranges[rangeKey]);
     if (outside) return outside;
   }
-  const table = f.set_table === "main" ? null : rangeIssue("setTableRange", f.set_table, caps.ranges.set_table);
+  const table = caps.values.tables.includes(f.set_table)
+    ? null
+    : withKeywords(rangeIssue("setTableRange", f.set_table, caps.ranges.set_table), caps.values.tables);
   if (table) return table;
   // Lab (1.5): "Cannot set both forwarding route table and VRF".
   if (caps.features.vrf_routing.supported === true && f.set_vrf && f.set_table) {

@@ -150,6 +150,10 @@ class SSHMapper(VersionedNodeMapper):
     def pubkey_accepted_algorithm_values(self) -> List[str]:
         return list(PUBKEY_ACCEPTED_ALGORITHM_VALUES)
 
+    def vrf_keywords(self) -> List[str]:
+        """What ``vrf`` takes beside a VRF name."""
+        return ["default"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {name: dict(bounds) for name, bounds in RANGES.items()}
 

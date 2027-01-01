@@ -59,6 +59,10 @@ class LLDPMapper(VersionedNodeMapper):
     def datum_values(self) -> List[str]:
         return list(DATUM_VALUES)
 
+    def interface_keywords(self) -> List[str]:
+        """What ``interface`` takes beside an interface name."""
+        return ["all"]
+
     def mode_values(self) -> List[str]:
         """``interface mode`` values; the node is 1.5-only."""
         return []

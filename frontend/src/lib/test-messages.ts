@@ -55,6 +55,6 @@ export function textValues(text: unknown): string[] {
 }
 
 /** The names of the values a save check's issue gives its text, sorted: its own, and the label of the field it names. */
-export function issueValues(issue: { params: object; field?: string }): string[] {
-  return [...Object.keys(issue.params), ...(issue.field ? ["field"] : [])].sort();
+export function issueValues(issue: { params: object; lists?: object; field?: string }): string[] {
+  return [...Object.keys(issue.params), ...Object.keys(issue.lists ?? {}), ...(issue.field ? ["field"] : [])].sort();
 }

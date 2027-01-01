@@ -18,6 +18,10 @@ from ..failover import FailoverMapper
 class FailoverMapperV1_5(FailoverMapper):
     """VyOS 1.5 failover mapper with the 1.5-only paths."""
 
+    def target_vrf_keywords(self) -> List[str]:
+        """What ``check target <t> vrf`` takes beside a VRF name."""
+        return ["default"]
+
     # ========================================================================
     # Next-Hop Check Target children
     # ========================================================================

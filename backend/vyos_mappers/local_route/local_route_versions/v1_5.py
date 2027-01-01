@@ -18,6 +18,10 @@ class LocalRouteMapperV1_5(LocalRouteMapper):
         """Character class of the lab ``vrf-name`` validator."""
         return VRF_NAME_CHARACTERS_V1_5
 
+    def vrf_keywords(self) -> List[str]:
+        """What ``set vrf`` takes beside a VRF name."""
+        return ["default"]
+
     def get_local_route_rule_set_vrf(self, rule_number: RuleNumber, vrf: str) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "set", "vrf", vrf]
 

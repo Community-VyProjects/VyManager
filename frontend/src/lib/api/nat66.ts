@@ -80,6 +80,8 @@ export interface NAT66Capabilities {
   };
   /** `protocol` values both labs accept. */
   protocols: string[];
+  /** What a source rule's `translation address` takes beside an address. */
+  source_translation_keywords: string[];
   ranges: NAT66Ranges;
   operations: Record<string, string[]>;
 }

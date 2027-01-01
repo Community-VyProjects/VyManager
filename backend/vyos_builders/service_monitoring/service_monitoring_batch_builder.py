@@ -97,6 +97,7 @@ class ServiceMonitoringBatchBuilder(BatchBuilder):
                     "event_types": self.m.network_event_types(),
                 },
             },
+            "values": {"vrf_keywords": self.m.vrf_keywords()},
             "ranges": self.m.ranges(),
         }
 

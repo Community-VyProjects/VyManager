@@ -11,7 +11,7 @@ raises ValueError before the op is queued.
 
 from typing import Any, Dict, cast
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.rip.rip import PASSWORD_MAX_BYTES, RIP_VERSIONS, RipMapper
+from vyos_mappers.rip.rip import PASSWORD_MAX_BYTES, RipMapper
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import (
     choice,
@@ -41,10 +41,6 @@ def _prefix_list(value: str) -> str:
     return prefix_list_name("prefix-list name", str(value).strip())
 
 
-def _version(value: str) -> str:
-    return choice("version", str(value).strip(), RIP_VERSIONS)
-
-
 def _password(value: str) -> str:
     """An interface password as typed: one CLI word (no whitespace, quote or control character) of at most 16 bytes."""
     word("password", value)
@@ -68,6 +64,9 @@ class RipBatchBuilder(BatchBuilder):
     def _ranged_number(self, key: str, value: str) -> str:
         """A number the op writes, inside the bounds this version commits."""
         return number(key, str(value).strip(), self.m.ranges()[key])
+
+    def _version(self, value: str) -> str:
+        return choice("version", str(value).strip(), tuple(self.m.version_values()))
 
     def _key_id(self, value: str) -> str:
         """An MD5 key id: a tag, in the spelling it was stored with."""
@@ -128,6 +127,10 @@ class RipBatchBuilder(BatchBuilder):
                     "description": "RIP update, timeout, and garbage-collection timers",
                 },
             },
+            "values": {
+                "version": self.m.version_values(),
+                "passive_interface_keywords": self.m.passive_interface_keywords(),
+            },
             "ranges": self.m.ranges(),
         }
 
@@ -160,7 +163,7 @@ class RipBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_route_map_delete())
 
     def set_version(self, value: str) -> "RipBatchBuilder":
-        return self.add_set(self.m.get_version(_version(value)))
+        return self.add_set(self.m.get_version(self._version(value)))
 
     def delete_version(self) -> "RipBatchBuilder":
         return self.add_delete(self.m.get_version_delete())
@@ -291,13 +294,13 @@ class RipBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_authentication_delete(iface))
 
     def set_interface_receive_version(self, iface: str, value: str) -> "RipBatchBuilder":
-        return self.add_set(self.m.get_interface_receive_version(iface, _version(value)))
+        return self.add_set(self.m.get_interface_receive_version(iface, self._version(value)))
 
     def delete_interface_receive_version(self, iface: str) -> "RipBatchBuilder":
         return self.add_delete(self.m.get_interface_receive_version_delete(iface))
 
     def set_interface_send_version(self, iface: str, value: str) -> "RipBatchBuilder":
-        return self.add_set(self.m.get_interface_send_version(iface, _version(value)))
+        return self.add_set(self.m.get_interface_send_version(iface, self._version(value)))
 
     def delete_interface_send_version(self, iface: str) -> "RipBatchBuilder":
         return self.add_delete(self.m.get_interface_send_version_delete(iface))

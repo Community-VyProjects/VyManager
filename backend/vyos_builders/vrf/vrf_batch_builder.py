@@ -308,7 +308,10 @@ class VrfBatchBuilder(BatchBuilder):
             },
             "ranges": vrf_mapper.ranges(),
             # `vrf name <vrf> protocols static` has the global route and route6 trees only.
-            "static": {"ranges": static_mapper.route_ranges()},
+            "static": {
+                "values": {"vrf_keywords": static_mapper.vrf_keywords()},
+                "ranges": static_mapper.route_ranges(),
+            },
             # The VRF DHCP and DHCPv6 trees are the global ones; None where the device has no such tree.
             "dhcp": (
                 {

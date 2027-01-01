@@ -51,6 +51,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { isFieldRange } from "@/lib/save-issue";
+import { keywordOptions } from "@/lib/keyword-options";
 
 type VxlanTab = "basic" | "advanced" | "ip" | "vlan-vni";
 
@@ -197,7 +198,7 @@ export function VxlanModal({
       return te(`errors.${p.problem}`, { ...p.params, ...list(p.lists) });
     }
     if (isFieldRange(rangeLabels, p.problem)) return tc("rangeError", { field: rangeLabels[p.problem], ...p.params });
-    return t(`modal.errors.${p.problem}`, p.params);
+    return t(`modal.errors.${p.problem}`, { ...p.params, ...list(p.lists) });
   };
 
   const handleSubmit = async () => {
@@ -445,7 +446,7 @@ export function VxlanModal({
               <KeywordValueField
                 id="vxlan-ipv6Flowlabel"
                 label={t("modal.advanced.flowLabel")}
-                keywords={[{ value: FLOWLABEL_INHERIT, label: t("modal.advanced.flowLabelInherit") }]}
+                keywords={keywordOptions(vxlanValues(capabilities, "flowlabel_keywords"), { [FLOWLABEL_INHERIT]: t("modal.advanced.flowLabelInherit") })}
                 labels={{
                   none: tc("default"),
                   custom: t("modal.advanced.flowLabelCustom"),

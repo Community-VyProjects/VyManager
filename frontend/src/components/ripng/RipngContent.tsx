@@ -68,6 +68,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { RIPNG_TABS } from "@/lib/query-tabs";
+import { keywordOptions } from "@/lib/keyword-options";
 import { useRipngProblemText } from "./useRipngProblemText";
 
 /** The label of each overview field a range error names. */
@@ -106,6 +107,7 @@ export function RipngContent() {
 
   const [config, setConfig] = useState<RipNgConfig | null>(null);
   const [capabilities, setCapabilities] = useState<RipNgCapabilities | null>(null);
+  const passiveKeywords = keywordOptions(capabilities?.values.passive_interface_keywords ?? [], { default: tc("shown.default") });
   const [loading, setLoading] = useState(true);
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
@@ -465,7 +467,7 @@ export function RipngContent() {
                 placeholder={inputPlaceholder}
                 className="flex-1"
                 filter={(item) => !items.includes(item.name)}
-                noneOption={items.includes("default") ? undefined : { label: tc("shown.default"), value: "default" }}
+                extraOptions={passiveKeywords.filter(({ value }) => !items.includes(value))}
               />
             ) : (
               <Input

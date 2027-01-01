@@ -39,6 +39,7 @@ class SNMPBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "values": {"vrf_keywords": self.m.vrf_keywords()},
             "ranges": self.m.ranges(),
             "features": {
                 "snmp": {

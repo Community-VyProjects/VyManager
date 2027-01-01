@@ -27,6 +27,10 @@ class NTPMapperV1_5(NTPMapper):
     def receive_filter_values(self) -> List[str]:
         return list(RECEIVE_FILTER_VALUES)
 
+    def timestamp_interface_keywords(self) -> List[str]:
+        """What ``timestamp interface`` takes beside an interface name."""
+        return ["all"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 

@@ -284,7 +284,7 @@ export function IgmpProxyContent() {
           </Badge>
         );
       default:
-        return <span className="text-muted-foreground">-</span>;
+        return <Badge variant="secondary">{roleLabel(role)}</Badge>;
     }
   };
 
@@ -621,6 +621,7 @@ export function IgmpProxyContent() {
           existingInterface={editingInterface}
           configuredInterfaces={config?.interfaces ?? []}
           onSubmit={editingInterface ? handleUpdateInterface : handleCreateInterface}
+          roles={capabilities.values.role}
           ranges={capabilities.ranges}
         />
       )}

@@ -44,8 +44,16 @@ class RipMapper(BaseFeatureMapper):
         """Sorted ``redistribute`` sources this device has."""
         return sorted(self._REDISTRIBUTE)
 
+    def passive_interface_keywords(self) -> List[str]:
+        """What ``passive-interface`` takes beside an interface name."""
+        return ["default"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def version_values(self) -> List[str]:
+        """Values of ``version`` and of an interface's ``send version`` and ``receive version``."""
+        return list(RIP_VERSIONS)
 
     def _redistribute(self, protocol: str) -> List[str]:
         supported("redistribute", protocol, self.redistribute_protocol_list())

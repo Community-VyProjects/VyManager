@@ -1100,6 +1100,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
                 <RoutingTablesAccordion
                   tables={config?.routing_tables || []}
                   features={routeFeatures}
+                  vrfKeywords={capabilities.values.vrf_keywords}
                   ranges={capabilities.ranges}
                   canWrite={hasWrite}
                   onRefresh={reload}
@@ -1122,6 +1123,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
             family={routeSubject.family}
             existing={routeSubject.route}
             features={routeFeatures}
+            vrfKeywords={capabilities.values.vrf_keywords}
             ranges={capabilities.ranges}
             configured={routesOf(routeSubject.family).map((route) => route.destination)}
           />

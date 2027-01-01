@@ -73,7 +73,7 @@
     "onPreUp": "On Pre-Up",
     "onUp": "On Up",
     "padoDelayRequired": "Every PADO delay row needs a delay",
-    "padoDelayInvalid": "PADO delay {delay} must be a whole number from {min} to {max}, or disable",
+    "padoDelayInvalid": "PADO delay {delay} must be a whole number from {min} to {max}, or {keywords}",
     "padoSessionsRange": "PADO delay {delay}: sessions must be a whole number from {min} to {max}",
     "duplicatePadoDelay": "PADO delay {delay} is listed twice",
     "padoDisableNeedsSessions": "PADO delay disable needs a session count",

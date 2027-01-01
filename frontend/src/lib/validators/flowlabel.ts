@@ -15,7 +15,7 @@ export const FLOWLABEL_BOUNDS = { min: "0x0", max: `0x${FLOWLABEL_MAX.toString(1
 /** The flow label keyword: copy the label from the inner packet. */
 export const FLOWLABEL_INHERIT = "inherit";
 
-/** A value the lab `flowlabel` validator takes: `inherit`, or `FLOWLABEL_RE`. */
-export function isFlowlabel(value: string): boolean {
-  return value === FLOWLABEL_INHERIT || FLOWLABEL_RE.test(value);
+/** A value the lab `flowlabel` validator takes: one of the served keywords, or `FLOWLABEL_RE`. */
+export function isFlowlabel(value: string, keywords: readonly string[]): boolean {
+  return keywords.includes(value) || FLOWLABEL_RE.test(value);
 }

@@ -169,6 +169,14 @@ def test_missing_value_is_400(client, operation):
     assert service.executed == []
 
 
+def test_an_unknown_role_is_400(client):
+    test_client, service = client
+    resp = _post(test_client, [{"interface": "eth0", "operations": [{"op": "set_interface_role", "value": "other"}]}])
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "role must be one of: upstream, downstream, disabled"
+    assert service.executed == []
+
+
 @pytest.mark.parametrize("interface", ["", " ", "eth 0"])
 def test_blank_interface_is_rejected(client, interface):
     test_client, service = client

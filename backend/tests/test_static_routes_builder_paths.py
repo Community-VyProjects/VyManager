@@ -541,5 +541,5 @@ def test_capabilities_serve_the_mapper_ranges(monkeypatch):
         assert StaticRoutesBatchBuilder(version).get_capabilities()["ranges"] == served
         # A VRF has the global route trees but no `protocols static table`.
         vrf = VrfBatchBuilder(version).get_capabilities()
-        assert vrf["static"] == {"ranges": {"distance": served["distance"], "tag": served["tag"]}}
+        assert vrf["static"]["ranges"] == {"distance": served["distance"], "tag": served["tag"]}
         assert set(vrf["ranges"]) == {"table", "vni"}

@@ -479,6 +479,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
             "values": {
                 "protocols": list(mapper.protocol_values()),
                 "tables": list(mapper.table_values()),
+                "vrf_keywords": mapper.vrf_keywords(),
             },
             "ranges": mapper.ranges(),
         }

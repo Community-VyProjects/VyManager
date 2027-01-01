@@ -65,6 +65,7 @@ function caps(v15: boolean): VxlanCapabilities {
       ipv6_accept_dad: ["0", "1", "2"],
       parameters_ip_df: ["set", "unset", "inherit"],
       adjust_mss_keywords: [CLAMP_MSS_TO_PMTU],
+      flowlabel_keywords: ["inherit"],
     },
     defaults: { port: "4789" },
     ranges: RANGES,
@@ -779,7 +780,12 @@ describe("save checks", () => {
       assert.equal(key(null, f), null, label);
     }
     f.parameters.ipv6_flowlabel = CUSTOM_UNTYPED;
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "flowlabelInvalid", params: { min: "0x0", max: "0xfffff", keyword: "inherit" } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "flowlabelInvalid", params: { min: "0x0", max: "0xfffff" }, lists: { keywords: ["inherit"] } });
+    const other = { ...CAPS15, values: { ...CAPS15.values, flowlabel_keywords: ["other"] } };
+    f.parameters.ipv6_flowlabel = "other";
+    assert.equal(vxlanProblem(null, f, other, CTX), null);
+    f.parameters.ipv6_flowlabel = "inherit";
+    assert.equal(vxlanProblem(null, f, other, CTX)?.problem, "flowlabelInvalid");
   });
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
@@ -1137,12 +1143,12 @@ describe("screen", () => {
     assert.equal(/keywordMode|flowlabelModeOf|flowlabelCustom|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
   });
 
-  it("takes the flow label keyword and bounds from the validator, not from the catalogs", () => {
+  it("takes the flow label keyword from the capabilities and the bounds from the validator, not from the catalogs", () => {
     assert.equal(modal.includes('placeholder={tc("rangePlaceholder", FLOWLABEL_BOUNDS)}'), true);
     for (const locale of ["en", "zh-CN"]) {
       const source = readFileSync(new URL(`../../../messages/${locale}/vxlan.json`, import.meta.url), "utf8");
       const text: string = messageCatalog(locale, "vxlan").modal.errors.flowlabelInvalid;
-      for (const slot of ["{keyword}", "{min}", "{max}"]) assert.equal(text.includes(slot), true, `${locale} ${slot}`);
+      for (const slot of ["{keywords}", "{min}", "{max}"]) assert.equal(text.includes(slot), true, `${locale} ${slot}`);
       assert.equal(/0xfffff/.test(source), false, locale);
     }
   });

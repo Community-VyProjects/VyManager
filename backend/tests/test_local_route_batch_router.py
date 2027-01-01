@@ -50,6 +50,7 @@ def test_capabilities_return_flags_values_and_ranges(monkeypatch, version, vrf):
         "values": {
             "protocols": [name for name in IP_PROTOCOLS if name not in ("ip", "hopopt")],
             "tables": ["main"],
+            "vrf_keywords": ["default"] if vrf else [],
         },
         "ranges": {
             "rule": {"min": 1, "max": 32765},

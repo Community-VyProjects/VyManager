@@ -25,6 +25,7 @@ import {
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
 import { isPlainName } from "@/lib/validators/tag-name";
+import { keywordOptions } from "@/lib/keyword-options";
 
 interface TelegrafSourcesModalProps {
   open: boolean;
@@ -154,7 +155,7 @@ export function TelegrafSourcesModal({
               id="telegraf-vrf"
               value={vrf}
               onValueChange={setVrf}
-              extraOptions={[{ label: tc("default"), value: "default" }]}
+              extraOptions={keywordOptions(caps.values.vrf_keywords, { default: tc("default") })}
             />
           </div>
 

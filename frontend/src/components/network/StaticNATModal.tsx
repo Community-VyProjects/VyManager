@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { FIRST_RULE } from "@/lib/rule-list";
 import { natService } from "@/lib/api/nat";
-import type { NATRanges, StaticNATRule } from "@/lib/api/nat";
+import type { NATCapabilities, StaticNATRule } from "@/lib/api/nat";
 import {
   staticRuleFields,
   staticRuleProblem,
@@ -27,6 +27,7 @@ import {
 } from "@/lib/api/nat-save-ops";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
+import { keywordOptions } from "@/lib/keyword-options";
 
 interface StaticNATModalProps {
   open: boolean;
@@ -34,13 +35,12 @@ interface StaticNATModalProps {
   existing?: StaticNATRule | null;
   /** The number a new rule gets; null when none is free. */
   ruleNumber: string | null;
-  /** Numeric bounds, from capabilities. */
-  ranges: NATRanges;
+  capabilities: NATCapabilities;
   onSuccess: () => void;
 }
 
 /** Create (no `existing`) or edit a static NAT rule; every leaf is set, changed or cleared in one batch. */
-export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, ranges, onSuccess }: StaticNATModalProps) {
+export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, capabilities, onSuccess }: StaticNATModalProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const isEdit = !!existing;
@@ -56,7 +56,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, range
     event.preventDefault();
     const target = original ? original.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("problems.ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.rule_number.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: FIRST_RULE, max: capabilities.ranges.rule_number.max }));
       return;
     }
     const issue = staticRuleProblem(original, fields);
@@ -136,7 +136,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, range
                   value={fields.inboundInterface}
                   onValueChange={(inboundInterface) => update({ inboundInterface })}
                   placeholder={tc("selectInterface")}
-                  extraOptions={[{ label: tc("shown.any"), value: "any" }]}
+                  extraOptions={keywordOptions(capabilities.values.static_inbound_interface_keywords, { any: tc("shown.any") })}
                 />
               </div>
 

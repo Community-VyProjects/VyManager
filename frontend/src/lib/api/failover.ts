@@ -61,6 +61,8 @@ export type FailoverRanges = Record<FailoverRangeKey, NumberRange>;
 
 export interface FailoverCapabilities {
   version: string;
+  /** What a check target's `vrf` takes beside a VRF name; empty on 1.4. */
+  values: { target_vrf_keywords: string[] };
   ranges: FailoverRanges;
   features: {
     routes: FailoverFeatureFlag;

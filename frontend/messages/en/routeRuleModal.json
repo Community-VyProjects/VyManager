@@ -34,7 +34,7 @@
     "geoipAsnRange": "GeoIP ASN {value} must be a whole number from {min} to {max}",
     "geoipAsnCountryConflict": "Each side can use GeoIP ASNs or country codes, not both",
     "weekdayInvalid": "Unknown weekday {value}",
-    "setTableRange": "Table must be main or a number from {min} to {max}",
+    "setTableRange": "Table must be {keywords} or a number from {min} to {max}",
     "setVrfTableConflict": "Set either a routing table or a VRF, not both"
   },
   "tabs": {

@@ -107,6 +107,7 @@ import {
 import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
 import { DESCRIPTION_MAX_BYTES, descriptionIssue } from "@/lib/validators/description";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { keywordOptions } from "@/lib/keyword-options";
 
 interface Props {
   config: SystemConfig;
@@ -126,9 +127,6 @@ interface Pending {
   /** Turns something on: a plain Apply, and a failed save rather than a failed delete. */
   turnsOn?: boolean;
 }
-
-/** The inbound-interface value that matches every interface. */
-const ANY_INTERFACE = "any";
 
 const ruleKey = (rule: AnyRule) => `${rule.ip_version}-${rule.rule_id}`;
 
@@ -238,6 +236,8 @@ interface RuleModalProps {
   protocols: string[];
   /** Ignore rule group leaves per family and TCP flags (capabilities). */
   ignoreGroups: Record<string, string[]>;
+  /** What `inbound-interface` takes beside an interface name (capabilities `values`). */
+  inboundKeywords: string[];
   tcpFlags: string[];
   tcpStates: string[];
   udpStates: string[];
@@ -259,6 +259,7 @@ function ConntrackRuleModal({
   families,
   protocols,
   ignoreGroups,
+  inboundKeywords,
   tcpFlags,
   tcpStates,
   udpStates,
@@ -441,7 +442,7 @@ function ConntrackRuleModal({
               value={draft.inboundInterface}
               onValueChange={(inboundInterface) => setDraft({ ...draft, inboundInterface })}
               noneOption={{ label: tc("none"), value: "" }}
-              extraOptions={[{ label: tc("shown.any"), value: ANY_INTERFACE }]}
+              extraOptions={keywordOptions(inboundKeywords, { any: tc("shown.any") })}
               className="font-mono text-sm"
             />
           </div>
@@ -1140,6 +1141,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         families={values.conntrack_rule_families}
         protocols={values.conntrack_ignore_protocols}
         ignoreGroups={capabilities.conntrack.ignore_groups}
+        inboundKeywords={values.conntrack_inbound_interface_keywords}
         tcpFlags={values.conntrack_tcp_flags}
         tcpStates={tcpStates}
         udpStates={values.conntrack_rule_udp_states}

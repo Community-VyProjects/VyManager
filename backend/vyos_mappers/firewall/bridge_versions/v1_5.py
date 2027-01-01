@@ -13,7 +13,7 @@ from typing import Dict, FrozenSet, List, Mapping
 from ...ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 from ...rule_tree import RuleNumber
 from ..bridge import BASE_CHAINS, RULE_ACTIONS, BridgeFirewallMapper
-from ..family import BYTE_RANGE, LIMIT_RATE_COUNT, RULE_RANGES, SET_RANGES
+from ..family import BYTE_RANGE, LIMIT_RATE_COUNT, LIMIT_RATE_UNITS, RULE_RANGES, SET_RANGES, WEEKDAYS
 
 # 1.5-only numeric rule leaves whose bounds are the ipv4/ipv6 ones.
 _FAMILY_NODES = (
@@ -169,6 +169,12 @@ class BridgeFirewallMapperV1_5(BridgeFirewallMapper):
 
     def protocol_values(self) -> List[str]:
         return list(PROTOCOL_VALUES)
+
+    def limit_rate_units(self) -> List[str]:
+        return list(LIMIT_RATE_UNITS)
+
+    def weekday_values(self) -> List[str]:
+        return list(WEEKDAYS)
 
     # ========================================================================
     # Description / protocol / ethernet-type
