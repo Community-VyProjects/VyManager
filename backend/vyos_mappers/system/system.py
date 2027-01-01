@@ -477,6 +477,10 @@ class SystemMapper(VersionedNodeMapper):
         """
         return False
 
+    def conntrack_inbound_interface_keywords(self) -> List[str]:
+        """What a conntrack rule's ``inbound-interface`` takes beside an interface name."""
+        return ["any"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         """Bounds of the numeric leaves the screen and the builder check."""
         return {key: dict(bounds) for key, bounds in RANGES.items()}

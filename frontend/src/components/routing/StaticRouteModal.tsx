@@ -41,6 +41,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { usePickLists } from "@/hooks/usePickLists";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
+import { keywordOptions } from "@/lib/keyword-options";
 import { saveStaticRoute } from "./static-route-actions";
 
 const PICKS = ["bfdProfiles"] as const;
@@ -54,6 +55,8 @@ interface StaticRouteModalProps {
   family: RouteFamily;
   existing?: StaticRoute | null;
   features: StaticRouteFeatures;
+  /** What the VRF of a next hop or an interface takes beside a VRF name, from capabilities. */
+  vrfKeywords: string[];
   /** Numeric bounds, from capabilities. */
   ranges: StaticRouteLeafRanges;
   /** Destinations this scope and family already have. */
@@ -68,6 +71,7 @@ export function StaticRouteModal({
   family,
   existing,
   features,
+  vrfKeywords,
   ranges,
   configured,
 }: StaticRouteModalProps) {
@@ -311,7 +315,7 @@ export function StaticRouteModal({
                           id={`nh-${index}-vrf`}
                           value={nh.vrf}
                           onValueChange={(value) => updateNextHop(index, { vrf: value })}
-                          extraOptions={[{ label: tc("default"), value: "default" }]}
+                          extraOptions={keywordOptions(vrfKeywords, { default: tc("default") })}
                         />
                       </div>
                       {segments && (
@@ -499,7 +503,7 @@ export function StaticRouteModal({
                           id={`iface-${index}-vrf`}
                           value={row.vrf}
                           onValueChange={(value) => updateInterface(index, { vrf: value })}
-                          extraOptions={[{ label: tc("default"), value: "default" }]}
+                          extraOptions={keywordOptions(vrfKeywords, { default: tc("default") })}
                         />
                       </div>
                       {segments && (

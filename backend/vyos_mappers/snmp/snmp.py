@@ -101,6 +101,10 @@ class SNMPMapper(BaseFeatureMapper):
 
         return parse_snmp_config(self, full_config)
 
+    def vrf_keywords(self) -> List[str]:
+        """What ``vrf`` takes beside a VRF name."""
+        return ["default"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

@@ -123,6 +123,7 @@ V15_NODES = {
 
 # Value lists both labs share (lab ``allowed:`` lines).
 SHARED_VALUES = {
+    "conntrack_inbound_interface_keywords": ["any"],
     "security_modes": ["mandatory", "optional"],
     "ssh_key_types": [
         "ssh-dss", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-ed25519",

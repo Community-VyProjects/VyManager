@@ -37,7 +37,7 @@
       "neighborSuppressNeedsBridge": "邻居抑制要求此接口为网桥成员",
       "bridgeMemberVrf": "网桥成员不能设置 VRF",
       "bridgeMemberAddress": "网桥成员不能设置 IP 地址",
-      "flowlabelInvalid": "流标签必须为 {keyword} 或 {min} 到 {max} 之间的十六进制值",
+      "flowlabelInvalid": "流标签必须为 {keywords} 或 {min} 到 {max} 之间的十六进制值",
       "eui64Invalid": "EUI-64 前缀 {value} 必须为不含主机位的 IPv6 /64 前缀",
       "interfaceIdentifierInvalid": "接口标识符格式必须为 ::h[:h[:h[:h]]]",
       "vlanIdRequired": "映射 {n} 需要 VLAN ID",

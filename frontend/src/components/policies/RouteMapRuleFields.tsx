@@ -25,6 +25,7 @@ import {
   type RouteMapRuleForm,
   type SingleKey,
 } from "@/lib/api/route-map-save-ops";
+import { keywordOptions } from "@/lib/keyword-options";
 import { RouteMapEvpnMatchSection, RouteMapEvpnSetSection } from "./RouteMapEvpnSections";
 import type { RouteMapPickers, RouteMapRuleTab } from "./route-map-rule-form";
 
@@ -54,14 +55,6 @@ const EXAMPLE = {
   metric: "+10",
 };
 
-type NexthopMode = "none" | "address" | typeof IP_NEXTHOP_PEER_ADDRESS | typeof IP_NEXTHOP_UNCHANGED;
-
-function nexthopModeOf(value: string): NexthopMode {
-  if (!value) return "none";
-  if (value === IP_NEXTHOP_PEER_ADDRESS || value === IP_NEXTHOP_UNCHANGED) return value;
-  return "address";
-}
-
 /**
  * Every leaf of one route-map rule, shared by the rule modal (create and
  * edit) and the create-route-map modal's first rule. Leaves a device lacks
@@ -85,7 +78,12 @@ export function RouteMapRuleFields({
   const tc = useTranslations("common");
   const { values, features, ranges } = caps;
   const bandwidthKeywords = values.extcommunity_bandwidth_keywords;
-  const [nexthopMode, setNexthopMode] = useState<NexthopMode>(() => nexthopModeOf(form.set_ip_nexthop.trim()));
+  const nexthopKeywords = values.ip_nexthop_keywords;
+  const [nexthopMode, setNexthopMode] = useState<string>(() => {
+    const value = form.set_ip_nexthop.trim();
+    if (!value) return "none";
+    return nexthopKeywords.includes(value) ? value : "address";
+  });
   const [bandwidthMode, setBandwidthMode] = useState<string>(() => {
     const value = form.set_extcommunity_bandwidth.trim();
     if (!value) return "none";
@@ -306,7 +304,7 @@ export function RouteMapRuleFields({
                       id={id("match_source_vrf")}
                       value={form.match_source_vrf}
                       onValueChange={(v) => set("match_source_vrf", v)}
-                      extraOptions={[{ label: tc("default"), value: "default" }]}
+                      extraOptions={keywordOptions(values.source_vrf_keywords, { default: tc("default") })}
                       disabled={saving}
                     />
                   </div>
@@ -436,14 +434,13 @@ export function RouteMapRuleFields({
                   <RadioGroup
                     aria-labelledby={id("set_ip_nexthop_label")}
                     value={nexthopMode}
-                    onValueChange={(v) => {
-                      const mode = v as NexthopMode;
+                    onValueChange={(mode) => {
                       setNexthopMode(mode);
                       set("set_ip_nexthop", mode === "none" || mode === "address" ? "" : mode);
                     }}
                     className="flex flex-wrap gap-4"
                   >
-                    {(["none", "address", IP_NEXTHOP_PEER_ADDRESS, IP_NEXTHOP_UNCHANGED] as const).map((mode) => (
+                    {["none", "address", ...nexthopKeywords].map((mode) => (
                       <div key={mode} className="flex items-center space-x-2">
                         <RadioGroupItem value={mode} id={id(`set_ip_nexthop_${mode}`)} />
                         <Label htmlFor={id(`set_ip_nexthop_${mode}`)} className="font-normal cursor-pointer">
@@ -453,7 +450,9 @@ export function RouteMapRuleFields({
                               ? t("field.address")
                               : mode === IP_NEXTHOP_PEER_ADDRESS
                                 ? t("field.usePeerAddress")
-                                : t("field.keepUnchanged")}
+                                : mode === IP_NEXTHOP_UNCHANGED
+                                  ? t("field.keepUnchanged")
+                                  : mode}
                         </Label>
                       </div>
                     ))}

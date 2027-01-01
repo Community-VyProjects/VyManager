@@ -65,6 +65,8 @@ export interface SSHCapabilities {
     trusted_user_ca: boolean;
   };
   values: {
+    /** What the VRF leaf takes beside a VRF name. */
+    vrf_keywords: string[];
     loglevels: string[];
     ciphers: string[];
     macs: string[];

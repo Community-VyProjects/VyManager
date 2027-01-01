@@ -34,7 +34,7 @@
     "geoipAsnRange": "GeoIP ASN {value} 必须是 {min} 到 {max} 之间的整数",
     "geoipAsnCountryConflict": "每一侧只能使用 GeoIP ASN 或国家代码之一，不能同时使用",
     "weekdayInvalid": "未知的星期 {value}",
-    "setTableRange": "路由表必须是 main 或 {min} 到 {max} 之间的数字",
+    "setTableRange": "路由表必须是 {keywords} 或 {min} 到 {max} 之间的数字",
     "setVrfTableConflict": "只能设置路由表或 VRF 之一，不能同时设置"
   },
   "tabs": {

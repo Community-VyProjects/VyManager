@@ -7,9 +7,9 @@ vif-c; ethernet and bonding also share ``eapol`` (``EAPoLConfig``).
 no vif-s / vif-c).
 ``interfaces virtual-ethernet`` has that tree on each vif, vif-s and vif-c; its
 interface has only address, description, mtu, vrf, disable and the DHCP
-sections of it. ``interfaces wwan`` and ``interfaces wireless`` have no
-sub-interfaces here; their interfaces have that tree without ``mac`` (wwan) or
-``mtu`` (wireless). One config walk
+sections of it. ``interfaces wireless`` has that tree on each vif, vif-s and
+vif-c, and on the interface without ``mtu``. ``interfaces wwan`` has no
+sub-interfaces; its interface has that tree without ``mac``. One config walk
 (``vyos_mappers/interfaces/ethernet_config_parse.py``) fills these models for
 the seven routers.
 """

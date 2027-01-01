@@ -31,6 +31,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { withDraftValue } from "@/lib/multi-value-drafts";
 import { rangeIssue } from "@/lib/save-issue";
 import { inRange, parseWhole, wholeText } from "@/lib/validators/number-range";
+import { keywordOptions } from "@/lib/keyword-options";
 
 type ExporterType = "node" | "frr" | "blackbox";
 
@@ -183,7 +184,7 @@ export function PrometheusExporterModal({
               id="exp-vrf"
               value={vrf}
               onValueChange={setVrf}
-              extraOptions={[{ label: tc("default"), value: "default" }]}
+              extraOptions={keywordOptions(caps.values.vrf_keywords, { default: tc("default") })}
             />
           </div>
 

@@ -14,29 +14,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
 import type { IgmpProxyInterface, IgmpProxyRanges } from "@/lib/api/igmp-proxy";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { IGMP_DEFAULT_ROLE } from "./igmp-proxy-form";
+import { IGMP_DEFAULT_ROLE, IGMP_UPSTREAM_ROLE } from "./igmp-proxy-form";
 import { igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 
 interface IgmpProxyInterfaceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (iface: IgmpProxyInterface) => Promise<void>;
+  /** Values of the role leaf, from capabilities. */
+  roles: string[];
   /** Numeric bounds, from capabilities. */
   ranges: IgmpProxyRanges;
   existingInterface?: IgmpProxyInterface | null;
@@ -49,6 +44,7 @@ export function IgmpProxyInterfaceModal({
   open,
   onOpenChange,
   onSubmit,
+  roles,
   ranges,
   existingInterface,
   configuredInterfaces,
@@ -59,8 +55,8 @@ export function IgmpProxyInterfaceModal({
 
   // Form state
   const [name, setName] = useState(existingInterface?.name ?? "");
-  // NONE_SENTINEL keeps the role leaf unset (the router then uses downstream).
-  const [role, setRole] = useState(existingInterface?.role || NONE_SENTINEL);
+  // Empty keeps the role leaf unset (the router then uses downstream).
+  const [role, setRole] = useState(existingInterface?.role ?? "");
   const [threshold, setThreshold] = useState(
     existingInterface?.threshold != null ? String(existingInterface.threshold) : ""
   );
@@ -76,7 +72,7 @@ export function IgmpProxyInterfaceModal({
   const configuredNames = configuredInterfaces.map((i) => i.name);
   // VyOS allows one upstream interface.
   const upstreamTaken = configuredInterfaces.some(
-    (i) => i.role === "upstream" && i.name !== existingInterface?.name
+    (i) => i.role === IGMP_UPSTREAM_ROLE && i.name !== existingInterface?.name
   );
 
   const handleClose = () => {
@@ -135,7 +131,7 @@ export function IgmpProxyInterfaceModal({
     try {
       const iface: IgmpProxyInterface = {
         name,
-        role: role === NONE_SENTINEL ? null : role,
+        role: role || null,
         threshold: threshold.trim() ? igmpThreshold(threshold, ranges.threshold) : null,
         alt_subnets: alt,
         whitelists: wl,
@@ -190,19 +186,15 @@ export function IgmpProxyInterfaceModal({
           {/* Role */}
           <div className="space-y-2">
             <Label htmlFor="igmp-iface-role">{tc("role")}</Label>
-            <Select value={role} onValueChange={setRole} disabled={loading}>
-              <SelectTrigger id="igmp-iface-role">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_SENTINEL}>
-                  {tc("defaultPlaceholder", { value: t(IGMP_DEFAULT_ROLE) })}
-                </SelectItem>
-                {!upstreamTaken && <SelectItem value="upstream">{t("upstream")}</SelectItem>}
-                <SelectItem value="downstream">{t("downstream")}</SelectItem>
-                <SelectItem value="disabled">{tc("disabled")}</SelectItem>
-              </SelectContent>
-            </Select>
+            <NamedListSelect
+              id="igmp-iface-role"
+              value={role}
+              names={upstreamTaken ? roles.filter((r) => r !== IGMP_UPSTREAM_ROLE) : roles}
+              labels={{ upstream: t("upstream"), downstream: t("downstream"), disabled: tc("disabled") }}
+              noneLabel={tc("defaultPlaceholder", { value: t(IGMP_DEFAULT_ROLE) })}
+              onValueChange={setRole}
+              disabled={loading}
+            />
           </div>
 
           {/* Threshold */}

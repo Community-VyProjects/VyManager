@@ -29,6 +29,16 @@ export function rangeIssue<K extends string>(
   return saveIssue(problem, { min: range.min, max: range.max, ...extra });
 }
 
+/** A check's issue; `lists` is set when its message names keywords (`{keywords}`). */
+export interface KeywordIssue<K extends string> extends SaveIssue<K> {
+  lists?: { keywords: readonly string[] };
+}
+
+/** An issue whose message names the keywords the field takes beside a typed value (`{keywords}`), or null. */
+export function withKeywords<K extends string>(issue: SaveIssue<K> | null, keywords: readonly string[]) {
+  return issue && { ...issue, lists: { keywords } };
+}
+
 /** A `common.rangeError` issue and the form field it is in; the screen adds that field's label. */
 export interface FieldRangeIssue<F extends string> extends SaveIssue<"rangeError"> {
   field: F;

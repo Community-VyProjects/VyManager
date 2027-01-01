@@ -15,10 +15,11 @@ import type {
   PPPoEPppOptions,
   PPPoERadiusServer,
   PPPoERadiusSettings,
+  PPPoECapabilities,
   PPPoERanges,
 } from "./pppoe-server";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
-import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import { type KeywordIssue, rangeIssue, type SaveIssue, saveIssue, withKeywords } from "../save-issue";
 import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
@@ -52,7 +53,7 @@ export const GLOBAL_ITEM = "pppoe";
 export const CONNECTION_LIMIT_PATTERN = /^[0-9]+\/(min|sec)$/;
 
 /** The pado-delay keyword that stops answering PADI. */
-export const PADO_DISABLE = "disable";
+const PADO_DISABLE = "disable";
 
 /** ppp-options ipv6-peer-interface-id-secret length (1.5). */
 const PEER_INTERFACE_ID_SECRET_LENGTH: NumberRange = { min: 16, max: 128 };
@@ -904,16 +905,24 @@ export type PPPoEAdvancedProblem =
   | "connectionLimitFormat"
   | "fwmarkRange";
 
-function validPadoDelay(delay: string, range: NumberRange): boolean {
-  return delay === PADO_DISABLE || (delay !== "" && inRange(delay, range));
+/** What the advanced check reads of the capabilities. */
+export interface PPPoEAdvancedCaps {
+  ranges: PPPoERanges;
+  values: Pick<PPPoECapabilities["values"], "pado_delay_keywords">;
 }
 
-export function advancedProblem(draft: PPPoEAdvancedDraft, ranges: PPPoERanges): SaveIssue<PPPoEAdvancedProblem> | null {
+function validPadoDelay(delay: string, range: NumberRange, keywords: readonly string[]): boolean {
+  return keywords.includes(delay) || (delay !== "" && inRange(delay, range));
+}
+
+export function advancedProblem(draft: PPPoEAdvancedDraft, { ranges, values }: PPPoEAdvancedCaps): KeywordIssue<PPPoEAdvancedProblem> | null {
   const rows = draft.pado_delays.filter((row) => filled(row.delay, row.sessions));
   if (rows.some((row) => !text(row.delay))) return saveIssue("padoDelayRequired");
   for (const row of rows) {
     const delay = text(row.delay);
-    if (!validPadoDelay(delay, ranges.pado_delay)) return saveIssue("padoDelayInvalid", { delay, ...ranges.pado_delay });
+    if (!validPadoDelay(delay, ranges.pado_delay, values.pado_delay_keywords)) {
+      return withKeywords(saveIssue("padoDelayInvalid", { delay, ...ranges.pado_delay }), values.pado_delay_keywords);
+    }
     const bad = rangeIssue("padoSessionsRange", row.sessions, ranges.pado_sessions, { delay });
     if (bad) return bad;
   }

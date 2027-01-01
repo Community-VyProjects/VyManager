@@ -20,7 +20,7 @@ Config tree:
 
 from typing import Any, Dict, List
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import choice, interface_name
 
 from ..base import BaseFeatureMapper
 
@@ -33,6 +33,9 @@ RANGES: Dict[str, Dict[str, int]] = {
     "interface_ttl": {"min": 10000, "max": 120000},
 }
 
+# prefix <p> mode, from the lab ``allowed:`` line (same on 1.4 and 1.5).
+PREFIX_MODES = ("static", "auto", "interface")
+
 
 class NdpProxyMapper(BaseFeatureMapper):
     """Mapper for NDP Proxy commands. Identical on VyOS 1.4 and 1.5."""
@@ -44,6 +47,9 @@ class NdpProxyMapper(BaseFeatureMapper):
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def prefix_mode_values(self) -> List[str]:
+        return list(PREFIX_MODES)
 
     # ========================================================================
     # Global Paths
@@ -97,7 +103,7 @@ class NdpProxyMapper(BaseFeatureMapper):
         return self._interface(interface) + ["prefix", prefix, "disable"]
 
     def get_prefix_mode(self, interface: str, prefix: str, value: str) -> List[str]:
-        return self._interface(interface) + ["prefix", prefix, "mode", value]
+        return self._interface(interface) + ["prefix", prefix, "mode", choice("prefix mode", value, tuple(self.prefix_mode_values()))]
 
     def get_prefix_mode_path(self, interface: str, prefix: str) -> List[str]:
         return self._interface(interface) + ["prefix", prefix, "mode"]

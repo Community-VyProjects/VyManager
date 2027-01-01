@@ -1,16 +1,16 @@
 """Config walk for ``interfaces wireless``.
 
 Returns plain dicts in the shape the wireless client type declares; the router
-builds its response models from them. Every leaf wireless shares with the
-ethernet interface level comes from the ethernet walk, so it has the ethernet
-shape. Every section is always present (empty lists, ``None`` values and
-``False`` flags when unset). ``configured`` (key membership) is carried only
-where the bare node changes what the device accepts: ``security wpa`` and its
-``radius`` (a bare ``radius`` satisfies the passphrase-or-RADIUS rule),
-``capabilities`` (a WPA3 access point commits only with the node),
-``capabilities ht`` (VHT needs the node), ``vht`` and ``he`` (an access point
-with the ``he`` node needs its channel width). There is no ``mtu`` key (the
-tree has no ``mtu``) and no sub-interface list. The stored WPA passphrase,
+builds its response models from them. Every leaf wireless shares with ethernet
+(on the interface and on every vif, vif-s and vif-c) comes from the ethernet
+walk, so it has the ethernet shape. Every section is always present (empty
+lists, ``None`` values and ``False`` flags when unset). ``configured`` (key
+membership) is carried only where the bare node changes what the device
+accepts: ``security wpa`` and its ``radius`` (a bare ``radius`` satisfies the
+passphrase-or-RADIUS rule), ``capabilities`` (a WPA3 access point commits only
+with the node), ``capabilities ht`` (VHT needs the node), ``vht`` and ``he``
+(an access point with the ``he`` node needs its channel width). The interface
+has no ``mtu`` key (its tree has no ``mtu``). The stored WPA passphrase,
 RADIUS keys and WEP keys never leave the backend.
 """
 
@@ -26,6 +26,8 @@ from .ethernet_config_parse import (
     parse_ip,
     parse_ipv6,
     parse_mirror,
+    parse_vif,
+    parse_vif_s,
 )
 
 if TYPE_CHECKING:
@@ -181,11 +183,19 @@ def _interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
         "enable_bf_protection": "enable-bf-protection" in config,
         "security": _parse_security(config),
         "capabilities": _parse_capabilities(config),
+        "vif": [
+            parse_vif(vlan_id, vif if isinstance(vif, dict) else {})
+            for vlan_id, vif in config_section(config, "vif").items()
+        ],
+        "vif_s": [
+            parse_vif_s(vlan_id, vif_s if isinstance(vif_s, dict) else {})
+            for vlan_id, vif_s in config_section(config, "vif-s").items()
+        ],
     }
 
 
 def parse_config(_mapper: "WirelessInterfaceMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Every wireless interface."""
+    """Every wireless interface with its sub-interfaces."""
     raw = config_section(config_section(full_config, "interfaces"), "wireless")
     interfaces = [
         _interface(name, config if isinstance(config, dict) else {})

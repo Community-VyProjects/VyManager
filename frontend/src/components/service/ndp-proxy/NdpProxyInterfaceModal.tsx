@@ -32,7 +32,7 @@ import {
   NdpProxyInterface,
 } from "@/lib/api/ndp-proxy";
 import {
-  PREFIX_MODES,
+  INTERFACE_PREFIX_MODE,
   interfaceDraft,
   interfaceProblem,
   normalizeInterfaceDraft,
@@ -41,11 +41,12 @@ import {
   withPrefixMode,
   type InterfaceDraft,
   type PrefixDraft,
-  type PrefixMode,
 } from "@/lib/api/ndp-proxy-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { listedNames } from "@/lib/named-list-select-options";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { isFieldRange } from "@/lib/save-issue";
+import { usePrefixModeText } from "./usePrefixModeText";
 
 interface NdpProxyInterfaceModalProps {
   open: boolean;
@@ -66,6 +67,7 @@ export function NdpProxyInterfaceModal({
 }: NdpProxyInterfaceModalProps) {
   const t = useTranslations("ndpProxy");
   const tc = useTranslations("common");
+  const modeText = usePrefixModeText();
   const rangeLabels = {
     timeoutRange: t("modal.timeout"),
     ttlRange: t("modal.ttl"),
@@ -301,6 +303,7 @@ export function NdpProxyInterfaceModal({
                   {editingPrefixIdx === idx ? (
                     <PrefixInlineForm
                       form={editingPrefixForm}
+                      modes={capabilities.values.prefix_mode}
                       onChange={changeEditingPrefix}
                       onSave={saveEditPrefix}
                       onCancel={cancelEditPrefix}
@@ -316,9 +319,9 @@ export function NdpProxyInterfaceModal({
                         </Badge>
                       )}
                       <Badge variant="secondary" className="shrink-0">
-                        {tc(`shown.${p.mode}`)}
+                        {modeText(p.mode)}
                       </Badge>
-                      {p.mode === "interface" && p.interface && (
+                      {p.mode === INTERFACE_PREFIX_MODE && p.interface && (
                         <span className="text-muted-foreground font-mono text-xs shrink-0">
                           → {p.interface}
                         </span>
@@ -356,6 +359,7 @@ export function NdpProxyInterfaceModal({
               {addingPrefix && (
                 <PrefixInlineForm
                   form={addedPrefixDraft}
+                  modes={capabilities.values.prefix_mode}
                   onChange={changeAddedPrefixDraft}
                   onSave={confirmAddPrefix}
                   onCancel={cancelAddPrefix}
@@ -386,6 +390,8 @@ export function NdpProxyInterfaceModal({
 
 interface PrefixInlineFormProps {
   form: PrefixDraft;
+  /** Values of the mode leaf, from capabilities. */
+  modes: string[];
   onChange: (form: PrefixDraft) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -397,6 +403,7 @@ interface PrefixInlineFormProps {
 
 function PrefixInlineForm({
   form,
+  modes,
   onChange,
   onSave,
   onCancel,
@@ -406,6 +413,7 @@ function PrefixInlineForm({
 }: PrefixInlineFormProps) {
   const t = useTranslations("ndpProxy");
   const tc = useTranslations("common");
+  const modeText = usePrefixModeText();
   const idBase = `prefix-${isNew ? "new" : form.prefix}`;
   return (
     <div className="rounded-md border bg-muted/30 p-3 space-y-3">
@@ -439,23 +447,23 @@ function PrefixInlineForm({
         <Label htmlFor={`${idBase}-mode`} className="text-xs">{t("modal.mode")}</Label>
         <Select
           value={form.mode}
-          onValueChange={(v) => onChange(withPrefixMode(form, v as PrefixMode))}
+          onValueChange={(v) => onChange(withPrefixMode(form, v))}
           disabled={submitting}
         >
           <SelectTrigger id={`${idBase}-mode`} className="h-8 text-sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {PREFIX_MODES.map((mode) => (
+            {listedNames(modes, form.mode).map((mode) => (
               <SelectItem key={mode} value={mode}>
-                {tc(`shown.${mode}`)}
+                {modeText(mode)}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
 
-      {form.mode === "interface" && (
+      {form.mode === INTERFACE_PREFIX_MODE && (
         <div className="space-y-1.5">
           <Label htmlFor={`${idBase}-interface`} className="text-xs">{t("modal.fwdInterface")}</Label>
           <InterfaceSelect

@@ -223,6 +223,8 @@ export interface SystemCapabilities {
     conntrack_log_levels: string[];
     conntrack_tcp_loose: string[];
     conntrack_rule_families: string[];
+    /** What a rule's `inbound-interface` takes beside an interface name. */
+    conntrack_inbound_interface_keywords: string[];
     /** `conntrack ignore` rule `tcp flags`; each also goes under `not`. */
     conntrack_tcp_flags: string[];
     conntrack_tcp_states: string[];

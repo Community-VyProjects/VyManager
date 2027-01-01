@@ -61,6 +61,8 @@ function caps(v15: boolean): TunnelCapabilities {
       erspan_direction: ["ingress", "egress"],
       erspan_version: ["1", "2"],
       adjust_mss_keywords: [CLAMP_MSS_TO_PMTU],
+      encaplimit_keywords: ["none"],
+      flowlabel_keywords: [FLOWLABEL_INHERIT],
     },
     defaults: {
       mtu: "1476",
@@ -755,7 +757,7 @@ describe("tunnelProblem", () => {
     for (const bad of ["0x100000", "100000", "INHERIT", "g", CUSTOM_UNTYPED]) {
       assert.deepEqual(
         tunnelProblem(null, v6((f) => (f.parameters_ipv6_flowlabel = bad)), CAPS15),
-        { problem: "flowlabelInvalid", params: { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT } },
+        { problem: "flowlabelInvalid", params: { ...FLOWLABEL_BOUNDS }, lists: { keywords: [FLOWLABEL_INHERIT] } },
         bad,
       );
     }
@@ -771,9 +773,17 @@ describe("tunnelProblem", () => {
     for (const bad of ["256", "None", "-1", CUSTOM_UNTYPED]) {
       assert.deepEqual(
         tunnelProblem(null, v6((f) => (f.parameters_ipv6_encaplimit = bad)), CAPS15),
-        { problem: "encaplimitInvalid", params: { ...RANGES.parameters_ipv6_encaplimit, keyword: "none" } },
+        { problem: "encaplimitInvalid", params: { ...RANGES.parameters_ipv6_encaplimit }, lists: { keywords: ["none"] } },
         bad,
       );
+    }
+    const other = { ...CAPS15, values: { ...CAPS15.values, encaplimit_keywords: ["other"], flowlabel_keywords: ["other"] } };
+    for (const [field, keyword, expected] of [
+      ["parameters_ipv6_encaplimit", "none", "encaplimitInvalid"],
+      ["parameters_ipv6_flowlabel", "inherit", "flowlabelInvalid"],
+    ] as const) {
+      assert.equal(key(null, v6((f) => (f[field] = "other")), {}, other), null, field);
+      assert.equal(key(null, v6((f) => (f[field] = keyword)), {}, other), expected);
     }
   });
 
@@ -1019,8 +1029,8 @@ describe("tunnelProblem", () => {
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
       for (const [k, placeholders] of [
-        ["encaplimitInvalid", ["{min}", "{max}", "{keyword}"]],
-        ["flowlabelInvalid", ["{min}", "{max}", "{keyword}"]],
+        ["encaplimitInvalid", ["{min}", "{max}", "{keywords}"]],
+        ["flowlabelInvalid", ["{min}", "{max}", "{keywords}"]],
         ["tclassInvalid", ["{min}", "{max}"]],
       ] as const) {
         for (const p of placeholders) assert.ok(catalog.modal.errors[k].includes(p), `${locale} ${k} ${p}`);

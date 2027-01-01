@@ -56,6 +56,14 @@ class NTPMapper(VersionedNodeMapper):
         """``timestamp interface <if> receive-filter`` values; none on 1.4."""
         return []
 
+    def vrf_keywords(self) -> List[str]:
+        """What ``vrf`` takes beside a VRF name."""
+        return ["default"]
+
+    def timestamp_interface_keywords(self) -> List[str]:
+        """What ``timestamp interface`` takes beside an interface name. 1.4 has no such leaf."""
+        return []
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         """Lab ``val_help`` bounds of numeric leaves; none on 1.4."""
         return {}

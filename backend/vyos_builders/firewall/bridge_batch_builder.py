@@ -755,6 +755,8 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
             "connection_status_nat_values": mapper.connection_status_nat_values(),
             "group_types": mapper.group_types(),
             "protocol_values": mapper.protocol_values(),
+            "limit_rate_units": mapper.limit_rate_units(),
+            "weekdays": mapper.weekday_values(),
             "ranges": mapper.ranges(),
         }
 

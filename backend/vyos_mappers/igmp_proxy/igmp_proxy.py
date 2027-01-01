@@ -17,7 +17,7 @@ Config tree:
 
 from typing import Any, Dict, List
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import choice, interface_name
 
 from ..base import BaseFeatureMapper
 
@@ -25,6 +25,9 @@ from ..base import BaseFeatureMapper
 RANGES: Dict[str, Dict[str, int]] = {
     "threshold": {"min": 1, "max": 255},
 }
+
+# interface <if> role, from the lab ``allowed:`` line (same on 1.4 and 1.5).
+ROLES = ("upstream", "downstream", "disabled")
 
 
 class IgmpProxyMapper(BaseFeatureMapper):
@@ -37,6 +40,9 @@ class IgmpProxyMapper(BaseFeatureMapper):
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def role_values(self) -> List[str]:
+        return list(ROLES)
 
     def _base(self) -> List[str]:
         return ["protocols", "igmp-proxy"]
@@ -65,7 +71,7 @@ class IgmpProxyMapper(BaseFeatureMapper):
         return self._interface(interface)
 
     def get_interface_role(self, interface: str, value: str) -> List[str]:
-        return self._interface(interface) + ["role", value]
+        return self._interface(interface) + ["role", choice("role", value, tuple(self.role_values()))]
 
     def get_interface_role_path(self, interface: str) -> List[str]:
         return self._interface(interface) + ["role"]

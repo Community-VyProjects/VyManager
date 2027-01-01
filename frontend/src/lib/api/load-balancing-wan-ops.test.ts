@@ -41,6 +41,8 @@ function capabilities(v15: boolean): LBCapabilities {
   return {
     features: { wan_rule_groups: { supported: v15 }, wan_only_default_route: { supported: v15 } },
     values: {
+      wan_inbound_interface_keywords: ["any"],
+      wan_nexthop_keywords: ["dhcp"],
       wan_test_types: ["ping", "ttl", "user-defined"], wan_protocols: ["all", "tcp_udp", "icmp", "tcp", "udp"],
       wan_port_protocols: v15 ? ["tcp", "udp", "tcp_udp"] : ["tcp", "udp"],
     },
@@ -202,6 +204,9 @@ describe("WAN interface health check", () => {
     assert.equal(problem(healthIssue({ interface: "eth3" }, null)), "nexthopRequired");
     for (const nexthop of ["", CUSTOM_UNTYPED]) assert.equal(problem(healthIssue({ nexthop })), "nexthopRequired");
     assert.equal(problem(healthIssue({ nexthop: "2001:db8::1" })), "nexthopInvalid");
+    const other = { ...V15, values: { ...V15.values, wan_nexthop_keywords: ["other"] } };
+    assert.equal(wanHealthIssue(HEALTH, healthForm({ nexthop: "other" }), [HEALTH], other), null);
+    assert.equal(problem(wanHealthIssue(HEALTH, healthForm({ nexthop: "dhcp" }), [HEALTH], other)), "nexthopInvalid");
     for (const bad of ["0", "11", "1e1", "-1", "2.5"]) {
       assert.equal(field(healthIssue({ failure_count: bad })), "failure_count", bad);
       assert.equal(field(healthIssue({ success_count: bad })), "success_count", bad);

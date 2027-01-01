@@ -139,6 +139,8 @@ export type SNMPRanges = Record<SNMPRangeKey, NumberRange>;
 
 export interface SNMPCapabilities {
   version: string;
+  /** What `vrf` takes beside a VRF name. */
+  values: { vrf_keywords: string[] };
   ranges: SNMPRanges;
   features: {
     snmp: Feature & { text_max_length: number };

@@ -63,6 +63,10 @@ class LocalRouteMapper(VersionedNodeMapper):
 
         return parse_local_route_config(self, full_config)
 
+    def vrf_keywords(self) -> List[str]:
+        """What ``set vrf`` takes beside a VRF name. 1.4 has no such leaf."""
+        return []
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

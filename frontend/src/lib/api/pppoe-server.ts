@@ -327,6 +327,8 @@ export interface PPPoECapabilities {
     ipv6_peer_interface_id_keywords: string[];
     session_control_modes: string[];
     /** Keywords besides a number. */
+    pado_delay_keywords: string[];
+    /** Keywords besides a number. */
     thread_count_keywords: string[];
     log_levels: string[];
   };

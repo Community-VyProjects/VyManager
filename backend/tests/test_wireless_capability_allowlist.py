@@ -3,7 +3,8 @@
 Lab node.def lists (1.4.3 and rolling): only 1.4 has the per-interface
 ``country-code``; only 1.5 has ``bssid``, ``security wpa username``,
 ``dhcpv6-options no-request-dns`` / ``no-request-domain-name`` and ``ipv6
-address interface-identifier``; ``address`` is validated with ``ip-host`` on
+address interface-identifier`` (the last three on every vif, vif-s and vif-c
+too); ``address`` is validated with ``ip-host`` on
 1.4 and ``interface-address`` on 1.5; the passphrase is 8 to 63 characters on
 both and 1 to 256 beside a 1.5 username. Each version's path methods live on
 its own subclass.
@@ -18,6 +19,8 @@ import pytest
 from vyos_builders.interfaces.wireless import WirelessInterfaceBatchBuilder
 from vyos_builders.interfaces.wwan import WwanInterfaceBatchBuilder
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.interfaces.ethernet import EthernetInterfaceMapper
+from vyos_mappers.interfaces.ethernet_versions.v1_5 import EthernetMapper_v1_5
 from vyos_mappers.interfaces.wireless import WIRELESS_NAME_PATTERN, WirelessInterfaceMapper
 from vyos_mappers.interfaces.wireless_versions import get_wireless_mapper
 from vyos_mappers.interfaces.wireless_versions.v1_4 import WirelessMapper_v1_4
@@ -56,6 +59,7 @@ LAB_VALUES = {
     "accept_dad": ["0", "1", "2"],
     "address_keywords": ["dhcp", "dhcpv6"],
     "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
+    "vif_s_protocol": ["802.1ad", "802.1q"],
     "type": ["access-point", "station", "monitor"],
     "mode": ["a", "b", "g", "n", "ac", "ax"],
     "mgmt_frame_protection": ["disabled", "optional", "required"],
@@ -79,6 +83,9 @@ LAB_VALUES = {
     "he_coding_scheme": ["0", "1", "2", "3"],
 }
 LAB_RANGES = {
+    # The bounds of the VLANs: the interface has no mtu.
+    "mtu": {"min": 68, "max": 16000},
+    "vlan_id": {"min": 0, "max": 4094},
     "description_bytes": {"min": 0, "max": 255},
     "adjust_mss": {"min": 536, "max": 65534},
     "arp_cache_timeout": {"min": 1, "max": 86400},
@@ -172,12 +179,23 @@ def test_versioned_methods_live_only_on_their_subclass():
 
 
 def test_shared_versioned_node_keys_are_the_wwan_keys():
-    """Same node keys, and the same path methods under each, for the leaves wwan also has."""
+    """Same node keys, and the same interface path methods under each, for the leaves wwan also has."""
     wwan = WwanInterfaceMapper._VERSIONED_NODES
     own = WirelessInterfaceMapper._VERSIONED_NODES
     assert set(wwan) <= set(own)
     for node, methods in wwan.items():
-        assert own[node] == methods, node
+        assert tuple(m for m in own[node] if not m.startswith("get_vif")) == methods, node
+
+
+def test_vlan_versioned_methods_are_the_ethernet_ones():
+    ethernet = EthernetInterfaceMapper._VERSIONED_NODES
+    vlan = {
+        node: tuple(m for m in methods if m.startswith("get_vif"))
+        for node, methods in WirelessInterfaceMapper._VERSIONED_NODES.items()
+    }
+    assert {node for node, methods in vlan.items() if methods} == V15_NODES & set(ethernet)
+    for node in V15_NODES & set(ethernet):
+        assert vlan[node] == tuple(m for m in ethernet[node] if m.startswith("get_vif")), node
 
 
 def test_classes_have_no_raising_stub_no_init_and_no_parse_methods():
@@ -209,14 +227,15 @@ def test_name_pattern_is_the_lab_tag_regex():
     assert not re.fullmatch(WIRELESS_NAME_PATTERN, "wlanX")
 
 
-def test_shared_leaves_use_the_wwan_path_method_names():
-    def getters(cls):
-        return {
-            name: list(inspect.signature(fn).parameters)
-            for name, fn in inspect.getmembers(cls, inspect.isfunction)
-            if name.startswith("get_")
-        }
+def _getters(cls):
+    return {
+        name: list(inspect.signature(fn).parameters)
+        for name, fn in inspect.getmembers(cls, inspect.isfunction)
+        if name.startswith("get_")
+    }
 
+
+def test_shared_leaves_use_the_wwan_path_method_names():
     # WWAN path methods wireless lacks: mtu and wwan's own leaves.
     wwan_only = {
         "get_mtu", "get_mtu_path",
@@ -227,14 +246,23 @@ def test_shared_leaves_use_the_wwan_path_method_names():
         "get_connect_on_demand",
     }
     for own_cls, wwan_cls in ((WirelessMapper_v1_4, WwanInterfaceMapper), (WirelessMapper_v1_5, WwanMapper_v1_5)):
-        own, wwan = getters(own_cls), getters(wwan_cls)
+        own, wwan = _getters(own_cls), _getters(wwan_cls)
         assert set(wwan) - set(own) == wwan_only
         for name in set(own) & set(wwan):
             assert own[name] == wwan[name], name
             args = ["wlan0"] + ["7"] * (len(own[name]) - 2)
             assert getattr(own_cls("1.5"), name)(*args)[2:] == getattr(wwan_cls("1.5"), name)(*args)[2:]
-        assert not [name for name in own if name.startswith("get_vif")]
         assert "get_mtu" not in own and "get_mtu_path" not in own
+
+
+def test_vlan_leaves_use_the_ethernet_path_methods():
+    for own_cls, ethernet_cls in ((WirelessMapper_v1_4, EthernetInterfaceMapper), (WirelessMapper_v1_5, EthernetMapper_v1_5)):
+        own = {name: params for name, params in _getters(own_cls).items() if name.startswith("get_vif")}
+        ethernet = {name: params for name, params in _getters(ethernet_cls).items() if name.startswith("get_vif")}
+        assert own and own == ethernet
+        for name, params in own.items():
+            args = ["wlan0"] + ["7"] * (len(params) - 2)
+            assert getattr(own_cls("1.5"), name)(*args)[2:] == getattr(ethernet_cls("1.5"), name)(*args)[2:], name
 
 
 @pytest.mark.parametrize("version,v15", [("1.4.3", False), ("1.5", True), (ROLLING, True)])
@@ -254,8 +282,8 @@ def test_shared_capability_keys_are_the_wwan_keys():
     assert set(wwan["values"]) <= set(own["values"])
     for key in wwan["values"]:
         assert own["values"][key] == wwan["values"][key], key
-    # Same range keys for the shared leaves; no MTU bound (the tree has no mtu).
-    assert set(wwan["ranges"]) - set(own["ranges"]) == {"mtu"}
+    # Same range keys for the shared leaves; the MTU bound is the VLANs' one (the interface has no mtu).
+    assert set(wwan["ranges"]) <= set(own["ranges"])
     for key in set(wwan["ranges"]) - {"mtu"}:
         assert own["ranges"][key] == wwan["ranges"][key], key
     assert "mtu" not in own["defaults"]
@@ -326,6 +354,7 @@ def test_values_patterns_ranges_defaults_and_limits_come_from_the_mapper(monkeyp
     value_methods = {
         "source_validation": "source_validation_values", "accept_dad": "accept_dad_values",
         "address_keywords": "address_keywords", "adjust_mss_keywords": "adjust_mss_keywords",
+        "vif_s_protocol": "vif_s_protocol_values",
         "type": "type_values", "mode": "mode_values", "mgmt_frame_protection": "mgmt_frame_protection_values",
         "country_code": "country_code_values", "wpa_mode": "wpa_mode_values", "wpa_cipher": "wpa_cipher_values",
         "wpa_group_mgmt_cipher": "wpa_group_mgmt_cipher_values",
@@ -376,8 +405,10 @@ def test_group_cipher_takes_the_unicast_cipher_list():
     assert "wpa_group_cipher" not in WirelessInterfaceBatchBuilder(version=ROLLING).get_capabilities()["values"]
 
 
-def test_no_value_list_range_or_default_for_a_leaf_the_tree_lacks():
-    mapper = WirelessMapper_v1_5(ROLLING)
-    assert "mtu" not in mapper.ranges() and "mtu" not in mapper.default_values()
-    assert "vlan_id" not in mapper.ranges()
-    assert not hasattr(WirelessInterfaceMapper, "vif_s_protocol_values")
+def test_vlan_values_and_ranges_are_the_ethernet_ones():
+    own, ethernet = WirelessMapper_v1_5(ROLLING), EthernetMapper_v1_5(ROLLING)
+    assert own.vif_s_protocol_values() == ethernet.vif_s_protocol_values()
+    for key in ("mtu", "vlan_id"):
+        assert own.ranges()[key] == ethernet.ranges()[key], key
+    # No default: the interface has no mtu leaf.
+    assert "mtu" not in own.default_values()

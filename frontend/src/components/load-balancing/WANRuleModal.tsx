@@ -20,13 +20,11 @@ import {
 } from "@/lib/api/load-balancing-wan-ops";
 import { inverted, plain } from "@/lib/api/nat-save-ops";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
+import { keywordOptions } from "@/lib/keyword-options";
 import { FoldedSection } from "./FoldedSection";
 import { InvertField, useWanIssueText } from "./WANFields";
 
 const PICKS = ["firewallGroups"] as const;
-
-/** The CLI value for every inbound interface. */
-const ANY_INTERFACE = "any";
 
 interface Props extends FormDialogHandlers {
   /** Null adds one. */
@@ -100,7 +98,7 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
             id="wan-rule-inbound"
             value={form.inbound_interface}
             onValueChange={(name) => set("inbound_interface", name)}
-            extraOptions={[{ value: ANY_INTERFACE, label: tc("shown.any") }]}
+            extraOptions={keywordOptions(values.wan_inbound_interface_keywords, { any: tc("shown.any") })}
             disabled={saving}
           />
         </div>

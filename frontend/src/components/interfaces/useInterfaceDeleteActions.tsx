@@ -389,7 +389,11 @@ export function useInterfaceDeleteActions() {
         tEthernet("delete.title", { name: iface.name }),
         <DeleteDescription
           confirm={tEthernet("delete.confirm")}
-          details={[iface.ssid ? tWireless("delete.ssid", { ssid: iface.ssid }) : null, addressCount(iface.addresses)]}
+          details={[
+            iface.ssid ? tWireless("delete.ssid", { ssid: iface.ssid }) : null,
+            addressCount(iface.addresses),
+            vlans(vlanCount(iface)),
+          ]}
         />,
         tEthernet("delete.failed"),
         () => wirelessService.deleteInterface(iface.name),

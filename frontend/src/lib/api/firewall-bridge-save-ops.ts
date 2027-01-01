@@ -3,7 +3,6 @@ import type {
   BridgeCapabilities,
   BridgeChain,
   BridgeRangeKey,
-  BridgeRanges,
   BridgeV15RangeKey,
   BridgeRule,
 } from "./firewall-bridge";
@@ -544,9 +543,6 @@ export const SPAN_FIELDS: readonly RangedField[] = [
 /** Leaves that take a leading `!` (match everything else). */
 const NEGATABLE_FIELDS: readonly RangedField[] = ["mark"];
 
-/** Units of `limit rate` (`<n>/<unit>`). */
-export const LIMIT_RATE_UNITS = ["second", "minute", "hour", "day"] as const;
-
 /** A value the lab validator for `field` takes: a number in `range`, a span when allowed, `!` when allowed. */
 export function rangedValueValid(field: RangedField, raw: string, range: NumberRange): boolean {
   let value = raw;
@@ -603,6 +599,9 @@ export interface BridgeRuleProblem extends SaveIssue<BridgeRuleProblemKey> {
   /** Alternatives the message names, joined for the locale where it is shown. */
   lists?: { protocols: readonly string[] };
 }
+
+/** What the save check reads of the capabilities. */
+export type BridgeRuleCaps = Pick<BridgeCapabilities, "ranges" | "limit_rate_units">;
 
 export interface BridgeRuleContext {
   /** Number the rule is created under; omitted for an edit. */
@@ -699,7 +698,7 @@ const VLAN_ETHERNET_TYPES = ["802.1q", "802.1ad"];
  */
 export function bridgeRuleProblem(
   draft: BridgeRuleDraft,
-  ranges: BridgeRanges,
+  { ranges, limit_rate_units }: BridgeRuleCaps,
   ctx: BridgeRuleContext = {},
 ): BridgeRuleProblem | null {
   const rule = normalizeRuleDraft(draft);
@@ -730,7 +729,7 @@ export function bridgeRuleProblem(
   }
   const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== invertibleText(ctx.original?.[field]);
   const rateCount = ranges.limit_rate_count;
-  if (rateCount && changed("limit_rate") && !isLimitRate(rule.limit_rate, rateCount, LIMIT_RATE_UNITS)) {
+  if (rateCount && changed("limit_rate") && !isLimitRate(rule.limit_rate, rateCount, limit_rate_units)) {
     return { ...saveIssue("limitRateFormat", { value: rule.limit_rate, ...rateCount }), field: "limit_rate" };
   }
   for (const field of DATE_FIELDS) {

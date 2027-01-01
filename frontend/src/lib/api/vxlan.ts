@@ -122,6 +122,7 @@ export interface VxlanCapabilities {
     ipv6_accept_dad: string[];
     parameters_ip_df: string[];
     adjust_mss_keywords: string[];
+    flowlabel_keywords: string[];
   };
   /** Lab `node.def` defaults: the value the device uses while the leaf is unset. */
   defaults: {

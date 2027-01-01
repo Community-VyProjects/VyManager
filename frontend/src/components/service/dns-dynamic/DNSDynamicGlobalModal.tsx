@@ -25,6 +25,7 @@ import {
   type DNSDynamicGlobalDraft,
 } from "@/lib/api/dns-dynamic-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { keywordOptions } from "@/lib/keyword-options";
 import { OptionalText } from "@/components/ui/optional-text";
 
 interface Props {
@@ -97,7 +98,7 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
               onValueChange={(vrf) => update({ vrf })}
               className="font-mono"
               noneLabel={tc("notSet")}
-              extraOptions={[{ label: tc("default"), value: "default" }]}
+              extraOptions={keywordOptions(capabilities.values.vrf_keywords, { default: tc("default") })}
               disabled={saving}
             />
           </div>

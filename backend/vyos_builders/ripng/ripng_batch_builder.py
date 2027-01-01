@@ -105,6 +105,7 @@ class RipNgBatchBuilder(BatchBuilder):
                     "description": "RIPng update, timeout, and garbage-collection timers",
                 },
             },
+            "values": {"passive_interface_keywords": self.m.passive_interface_keywords()},
             "ranges": self.m.ranges(),
         }
 

@@ -1120,6 +1120,8 @@ class NATBatchBuilder(BatchBuilder):
                 "protocols": mapper.protocols(),
                 "packet_types": mapper.packet_types(),
                 "load_balance_hashes": mapper.load_balance_hashes(),
+                "static_inbound_interface_keywords": mapper.static_inbound_interface_keywords(),
+                "source_translation_keywords": mapper.source_translation_keywords(),
                 "address_mappings": mapper.address_mappings(),
                 "port_mappings": mapper.port_mappings(),
                 "group_types": mapper.group_types(),

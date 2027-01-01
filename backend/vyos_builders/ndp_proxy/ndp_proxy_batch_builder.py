@@ -118,6 +118,7 @@ class NdpProxyBatchBuilder(BatchBuilder):
         # Defaults are the lab node.def help on both versions.
         return {
             "version": self.version,
+            "values": {"prefix_mode": self.m.prefix_mode_values()},
             "ranges": self.m.ranges(),
             "features": {
                 "ndp_proxy": {"supported": True, "description": "NDP Proxy configuration"},

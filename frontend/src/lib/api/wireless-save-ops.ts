@@ -4,8 +4,8 @@
  * The interface has ethernet's shared interface-level leaves without `mtu`,
  * so the form, the normalizer, the emit and the checks of those leaves are
  * the ethernet ones (`ethernet-save-ops.ts`). Only the leaves of its own (the
- * radio, `security` and `capabilities` trees) and its own rules live here. It
- * has no VLAN levels.
+ * radio, `security` and `capabilities` trees) and its own rules live here. Its
+ * vif, vif-s and vif-c sub-interfaces are saved by the shared VLAN save-ops.
  *
  * The device returns every stored secret (WPA passphrase, RADIUS keys, WEP
  * keys) as the mask, and the mask is never sent back. The passphrase loads as
@@ -27,7 +27,7 @@ import {
   type EthernetProblem,
   type SubDrafts,
   type SubForm,
-  type SubLeafCapabilities,
+  type SubInterfaceCapabilities,
   type SubLeafGroup,
 } from "./ethernet-save-ops";
 import { utf8Length } from "../validators/utf8-length";
@@ -78,8 +78,12 @@ export function wirelessValues(caps: Caps, leaf: WirelessValueKey): string[] {
   return caps?.values?.[leaf] || [];
 }
 
-/** What the shared address, IP, DHCP and mirror fields read for a wireless interface. */
-export function wirelessSubCapabilities(caps: Caps): SubLeafCapabilities | null {
+/**
+ * The sub-interface capabilities of a wireless interface and its VLANs. The
+ * VLAN levels keep the ethernet verify rules (no `rules`); the interface
+ * itself has `MIRROR_ONLY_SUB_RULES`.
+ */
+export function wirelessSubCapabilities(caps: Caps): SubInterfaceCapabilities | null {
   if (!caps) return null;
   return {
     supports: {

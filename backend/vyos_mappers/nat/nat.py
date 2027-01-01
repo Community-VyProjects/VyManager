@@ -105,6 +105,10 @@ class NATMapper(VersionedNodeMapper):
         """Source and destination rule ``load-balance hash`` values on both labs (``multi:``)."""
         return ["source-address", "destination-address", "source-port", "destination-port", "random"]
 
+    def source_translation_keywords(self) -> List[str]:
+        """What a source rule's ``translation address`` takes beside an address, on both labs."""
+        return ["masquerade"]
+
     def address_mappings(self) -> List[str]:
         """``translation options address-mapping`` values on both labs."""
         return ["persistent", "random"]
@@ -116,6 +120,10 @@ class NATMapper(VersionedNodeMapper):
     def group_types(self) -> List[str]:
         """Group types under source and destination rule ``source|destination group`` on both labs."""
         return list(NAT_GROUP_TYPES)
+
+    def static_inbound_interface_keywords(self) -> List[str]:
+        """What a static rule's ``inbound-interface`` takes beside an interface name."""
+        return ["any"]
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}

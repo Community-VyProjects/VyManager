@@ -32,8 +32,9 @@ import {
   type NTPSettingsProblem,
 } from "@/lib/api/ntp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { ALL_INTERFACES, useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
+import { useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
 import { listEditor } from "@/lib/multi-value-drafts";
+import { keywordOptions } from "@/lib/keyword-options";
 
 interface NTPGlobalSettingsModalProps {
   open: boolean;
@@ -181,7 +182,7 @@ export function NTPGlobalSettingsModal({
               noneLabel={t("settings.vrfPlaceholder")}
               value={draft.vrf}
               onValueChange={(vrf) => update({ vrf })}
-              extraOptions={[{ label: tc("default"), value: "default" }]}
+              extraOptions={keywordOptions(capabilities.values.vrf_keywords, { default: tc("default") })}
             />
           </div>
 
@@ -309,11 +310,10 @@ export function NTPGlobalSettingsModal({
                   value=""
                   placeholder={tc("addInterface")}
                   filter={(iface) => !listedTimestamp.has(iface.name)}
-                  extraOptions={
-                    listedTimestamp.has(ALL_INTERFACES)
-                      ? undefined
-                      : [{ label: timestampLabels.interface(ALL_INTERFACES), value: ALL_INTERFACES }]
-                  }
+                  extraOptions={keywordOptions(
+                    capabilities.values.timestamp_interface_keywords.filter((keyword) => !listedTimestamp.has(keyword)),
+                    timestampLabels.labels,
+                  )}
                   onValueChange={(name) => {
                     if (!name || listedTimestamp.has(name)) return;
                     update({

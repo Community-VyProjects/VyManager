@@ -37,7 +37,7 @@
       "neighborSuppressNeedsBridge": "Neighbor Suppress requires the interface to be a bridge member",
       "bridgeMemberVrf": "A bridge member cannot have a VRF",
       "bridgeMemberAddress": "A bridge member cannot have IP addresses",
-      "flowlabelInvalid": "Flow label must be {keyword} or a hex value from {min} to {max}",
+      "flowlabelInvalid": "Flow label must be {keywords} or a hex value from {min} to {max}",
       "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix with no host bits",
       "interfaceIdentifierInvalid": "Interface identifier must look like ::h[:h[:h[:h]]]",
       "vlanIdRequired": "Mapping {n} needs a VLAN ID",

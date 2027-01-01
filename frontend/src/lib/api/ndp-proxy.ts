@@ -47,6 +47,7 @@ export type NdpProxyRanges = Record<NdpProxyRangeKey, NumberRange>;
 
 export interface NdpProxyCapabilities {
   version: string;
+  values: { prefix_mode: string[] };
   ranges: NdpProxyRanges;
   features: {
     ndp_proxy: FeatureFlag;

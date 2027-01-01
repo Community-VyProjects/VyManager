@@ -37,6 +37,7 @@ class LLDPBatchBuilder(BatchBuilder):
                 "interface_disable": INTERFACE_DISABLE in nodes,
             },
             "values": {
+                "interface_keywords": m.interface_keywords(),
                 "modes": m.mode_values(),
                 "datums": m.datum_values(),
                 "legacy_protocols": m.legacy_protocols(),

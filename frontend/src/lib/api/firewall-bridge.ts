@@ -243,6 +243,10 @@ export interface BridgeCapabilities {
   /** CLI group types (`ipv4-address-group` ...); empty on 1.4. */
   group_types: string[];
   protocol_values: string[];
+  /** Units of `limit rate <n>/<unit>`; empty on 1.4. */
+  limit_rate_units: string[];
+  /** Day names `time weekdays` takes, in week order; empty on 1.4. */
+  weekdays: string[];
   instance_name?: string;
   instance_id?: string;
 }

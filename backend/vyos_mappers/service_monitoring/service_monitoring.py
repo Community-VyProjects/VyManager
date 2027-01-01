@@ -126,6 +126,10 @@ class ServiceMonitoringMapper(VersionedNodeMapper):
 
         return parse_service_monitoring_config(self, full_config)
 
+    def vrf_keywords(self) -> List[str]:
+        """What the ``vrf`` of Telegraf and of the Prometheus exporters takes beside a VRF name."""
+        return ["default"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

@@ -268,6 +268,8 @@ export interface ServiceMonitoringCapabilities {
       event_types: string[];
     };
   };
+  /** What the Telegraf and Prometheus exporter `vrf` takes beside a VRF name. */
+  values: { vrf_keywords: string[] };
   ranges: ServiceMonitoringRanges;
 }
 

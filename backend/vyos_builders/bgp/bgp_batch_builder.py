@@ -2311,6 +2311,7 @@ class BgpBatchBuilder(BatchBuilder):
                     "supported": "advertise-all-vni" in self.m.l2vpn_evpn_control_flags(),
                 },
             },
+            "values": {"import_vrf_keywords": self.m.import_vrf_keywords()},
             "ranges": self.m.ranges(),
             "redistribute_table_afis": sorted(self.m.redistribute_table_afis()),
             "maximum_paths_afis": sorted(self.m.maximum_paths_afis()),

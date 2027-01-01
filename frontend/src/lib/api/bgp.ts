@@ -498,6 +498,8 @@ export interface BgpCapabilities {
     remote_as_auto: { supported: boolean };
     l2vpn_evpn_advertise_all_vni: { supported: boolean };
   };
+  /** What `import vrf` takes beside a VRF name. */
+  values: { import_vrf_keywords: string[] };
   /** Bounds of every numeric leaf; the backend refuses a value outside them. */
   ranges: BgpRanges;
   redistribute_table_afis: string[];

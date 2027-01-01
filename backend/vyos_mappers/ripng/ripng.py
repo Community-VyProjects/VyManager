@@ -28,6 +28,10 @@ class RipNgMapper(BaseFeatureMapper):
 
         return parse_ripng_config(self, full_config)
 
+    def passive_interface_keywords(self) -> List[str]:
+        """What ``passive-interface`` takes beside an interface name."""
+        return ["default"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

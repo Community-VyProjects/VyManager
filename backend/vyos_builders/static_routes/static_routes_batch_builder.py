@@ -1195,5 +1195,6 @@ class StaticRoutesBatchBuilder(BatchBuilder):
                     "description": "Several DHCP interfaces per IPv4 route (one on 1.4)",
                 },
             },
+            "values": {"vrf_keywords": mapper.vrf_keywords()},
             "ranges": mapper.ranges(),
         }

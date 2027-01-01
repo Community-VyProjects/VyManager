@@ -34,6 +34,7 @@ import { prefixDraft } from "@/lib/api/ndp-proxy-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { NdpProxyGlobalModal } from "./NdpProxyGlobalModal";
 import { NdpProxyInterfaceModal } from "./NdpProxyInterfaceModal";
+import { usePrefixModeText } from "./usePrefixModeText";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
@@ -45,6 +46,7 @@ type ConfirmSubject = { kind: "deleteInterface"; name: string } | { kind: "remov
 export function NdpProxyContent() {
   const t = useTranslations("ndpProxy");
   const tc = useTranslations("common");
+  const modeText = usePrefixModeText();
   const { canWrite } = usePermissions();
   const hasWrite = canWrite(FeatureGroup.NDP_PROXY);
 
@@ -419,7 +421,7 @@ export function NdpProxyContent() {
                                       </TableCell>
                                       <TableCell className="py-1.5">
                                         <Badge variant="secondary" className="text-xs">
-                                          {tc(`shown.${prefixDraft(prefix).mode}`)}
+                                          {modeText(prefixDraft(prefix).mode)}
                                         </Badge>
                                       </TableCell>
                                       <TableCell className="font-mono text-sm text-muted-foreground py-1.5">

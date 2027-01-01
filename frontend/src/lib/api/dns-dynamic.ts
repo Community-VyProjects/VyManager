@@ -73,6 +73,8 @@ export interface DNSDynamicCapabilities {
   defaults: { interval: number };
   /** The lab `allowed:` values for this version. */
   values: {
+    /** What the VRF leaf takes beside a VRF name. */
+    vrf_keywords: string[];
     protocols: string[];
     ip_versions: string[];
     password_max_length: number;

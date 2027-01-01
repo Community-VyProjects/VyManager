@@ -57,6 +57,8 @@ class TunnelInterfaceBuilderMixin(BatchBuilder):
                 "erspan_direction": mapper.erspan_direction_values(),
                 "erspan_version": mapper.erspan_version_values(),
                 "adjust_mss_keywords": mapper.adjust_mss_keywords(),
+                "encaplimit_keywords": mapper.encaplimit_keywords(),
+                "flowlabel_keywords": mapper.flowlabel_keywords(),
             },
             "defaults": mapper.default_values(),
             "ranges": mapper.ranges(),

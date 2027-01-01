@@ -59,6 +59,10 @@ class StaticRoutesMapper(VersionedNodeMapper):
     }
     _NODE_LABEL = "protocols static {node}"
 
+    def vrf_keywords(self) -> List[str]:
+        """What a next hop's and an interface's ``vrf`` takes beside a VRF name."""
+        return ["default"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

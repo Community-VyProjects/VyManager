@@ -85,6 +85,10 @@ class VxlanInterfaceMapper(VersionedNodeMapper):
     def adjust_mss_keywords(self) -> List[str]:
         return ["clamp-mss-to-pmtu"]
 
+    def flowlabel_keywords(self) -> List[str]:
+        """Keywords ``parameters ipv6 flowlabel`` takes beside a label."""
+        return ["inherit"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

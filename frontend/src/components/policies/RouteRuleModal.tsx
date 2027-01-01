@@ -39,6 +39,7 @@ import {
   type SingleKey,
 } from "@/lib/api/route-save-ops";
 import { nextRuleNumber } from "@/lib/rule-list";
+import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { caughtMessage } from "@/lib/api-error";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { usePickLists } from "@/hooks/usePickLists";
@@ -53,6 +54,7 @@ import {
   type GroupKind,
 } from "./route-rule-form";
 import { isFieldRange } from "@/lib/save-issue";
+import { keywordOptions } from "@/lib/keyword-options";
 
 const PICKS = ["firewallGroups"] as const;
 
@@ -69,8 +71,6 @@ interface RouteRuleModalProps {
   existingRuleNumbers: string[];
 }
 
-type TableMode = "none" | "main" | "custom";
-
 export function RouteRuleModal({
   open,
   onOpenChange,
@@ -84,6 +84,7 @@ export function RouteRuleModal({
   const t = useTranslations("routeRuleModal");
   const tp = useTranslations("routePolicy");
   const tc = useTranslations("common");
+  const list = useProblemLists();
   const rangeLabels = {
     icmpCodeRange: t("icmp.code"),
     icmpTypeRange: t("icmp.type"),
@@ -107,8 +108,8 @@ export function RouteRuleModal({
   const [destinationGroupKind, setDestinationGroupKind] = useState<GroupKind>(() =>
     groupKindOf(form, "destination"),
   );
-  const [tableMode, setTableMode] = useState<TableMode>(() =>
-    form.set_table === "main" ? "main" : form.set_table ? "custom" : "none",
+  const [tableMode, setTableMode] = useState<string>(() =>
+    caps.values.tables.includes(form.set_table) ? form.set_table : form.set_table ? "custom" : "none",
   );
   const [protocolByNumber, setProtocolByNumber] = useState(() => /^\d+$/.test(form.protocol));
   const [icmpv6ByNumber, setIcmpv6ByNumber] = useState(() => /^\d+$/.test(form.icmpv6_type));
@@ -142,7 +143,7 @@ export function RouteRuleModal({
           : isFieldRange(rangeLabels, key) ? tc("rangeError", { field: rangeLabels[key], ...params })
           : isFieldRange(setLabels, key) ? tc("rowError", { name: t("tabs.set"), error: tc("rangeError", { field: setLabels[key], ...params }) })
           : isSharedPolicyError(key) ? tp(`policyErrors.${key}`, params)
-          : t(`errors.${key}`, params),
+          : t(`errors.${key}`, { ...params, ...list(issue.lists) }),
       );
       return;
     }
@@ -765,18 +766,21 @@ export function RouteRuleModal({
               <RadioGroup
                 aria-labelledby="rr-set-table-label"
                 value={tableMode}
-                onValueChange={(v) => {
-                  const mode = v as TableMode;
+                onValueChange={(mode) => {
                   setTableMode(mode);
-                  set("set_table", mode === "main" ? "main" : "");
+                  set("set_table", caps.values.tables.includes(mode) ? mode : "");
                 }}
                 disabled={saving}
               >
-                {(["none", "main", "custom"] as const).map((mode) => (
+                {["none", ...caps.values.tables, "custom"].map((mode) => (
                   <div key={mode} className="flex items-center space-x-2">
                     <RadioGroupItem value={mode} id={`rr-table-${mode}`} />
                     <Label htmlFor={`rr-table-${mode}`} className="font-normal cursor-pointer">
-                      {mode === "none" ? tc("none") : t(`actions.${mode}Table`)}
+                      {mode === "none"
+                        ? tc("none")
+                        : mode === "main" || mode === "custom"
+                          ? t(`actions.${mode}Table`)
+                          : mode}
                     </Label>
                   </div>
                 ))}
@@ -801,7 +805,7 @@ export function RouteRuleModal({
                   id="rr-set-vrf"
                   value={form.set_vrf}
                   onValueChange={(v) => set("set_vrf", v)}
-                  extraOptions={[{ label: tc("default"), value: "default" }]}
+                  extraOptions={keywordOptions(caps.values.vrf_keywords, { default: tc("default") })}
                   disabled={saving}
                 />
               </div>

@@ -27,6 +27,7 @@ import {
   type NAT66DestinationRule,
   type NAT66Capabilities,
 } from "@/lib/api/nat66";
+import { NAT_MASQUERADE } from "@/lib/api/nat-save-ops";
 import {
   emptySide,
   groupKey,
@@ -109,9 +110,11 @@ export function NAT66RuleDialog({
   const [destination, setDestination] = useState<NAT66SideFields>(() =>
     editingRule ? sideFields(editingRule.destination, matchKey) : emptySide()
   );
-  const startsMasquerade = isSource && (editingRule ? storedTranslation === "masquerade" : true);
-  const [translationType, setTranslationType] = useState<"address" | "masquerade">(startsMasquerade ? "masquerade" : "address");
-  const [translationAddress, setTranslationAddress] = useState(startsMasquerade ? "" : storedTranslation);
+  const translationKeywords = isSource ? capabilities.source_translation_keywords : [];
+  const startTranslation = editingRule || !isSource ? storedTranslation : NAT_MASQUERADE;
+  const startsKeyword = translationKeywords.includes(startTranslation);
+  const [translationType, setTranslationType] = useState(startsKeyword ? startTranslation : "address");
+  const [translationAddress, setTranslationAddress] = useState(startsKeyword ? "" : startTranslation);
   const [translationPort, setTranslationPort] = useState(editingRule?.translation?.port ?? "");
   const [disable, setDisable] = useState(editingRule?.disable ?? false);
   const [exclude, setExclude] = useState(editingRule?.exclude ?? false);
@@ -130,7 +133,7 @@ export function NAT66RuleDialog({
       interfaceName,
       source,
       destination,
-      translationAddress: isSource && translationType === "masquerade" ? "masquerade" : translationAddress,
+      translationAddress: translationType === "address" ? translationAddress : translationType,
       translationPort,
       disable,
       exclude,
@@ -297,11 +300,15 @@ export function NAT66RuleDialog({
                   {isSource && (
                     <div className="space-y-2">
                       <p className="text-sm font-medium" id="nat66-translation-type">{t("ruleDialog.translationType")}</p>
-                      <RadioGroup aria-labelledby="nat66-translation-type" value={translationType} onValueChange={(v) => setTranslationType(v as "address" | "masquerade")}>
-                        <div className="flex items-center space-x-2">
-                          <RadioGroupItem value="masquerade" id="nat66-trans-masq" />
-                          <Label htmlFor="nat66-trans-masq">{t("ruleDialog.masquerade")}</Label>
-                        </div>
+                      <RadioGroup aria-labelledby="nat66-translation-type" value={translationType} onValueChange={setTranslationType}>
+                        {translationKeywords.map((keyword) => (
+                          <div key={keyword} className="flex items-center space-x-2">
+                            <RadioGroupItem value={keyword} id={`nat66-trans-${keyword}`} />
+                            <Label htmlFor={`nat66-trans-${keyword}`}>
+                              {keyword === NAT_MASQUERADE ? t("ruleDialog.masquerade") : keyword}
+                            </Label>
+                          </div>
+                        ))}
                         <div className="flex items-center space-x-2">
                           <RadioGroupItem value="address" id="nat66-trans-addr-radio" />
                           <Label htmlFor="nat66-trans-addr-radio">{t("ruleDialog.ipv6Address")}</Label>
@@ -310,7 +317,7 @@ export function NAT66RuleDialog({
                     </div>
                   )}
 
-                  {(translationType !== "masquerade" || !isSource) && (
+                  {translationType === "address" && (
                     <div className="space-y-2">
                       <Label htmlFor="nat66-trans-addr">
                         {t("ruleDialog.translationAddress")}
