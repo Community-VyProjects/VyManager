@@ -11,11 +11,12 @@ import ts from "typescript";
 // over a literal array or a constant that holds one.
 //
 // It follows constants, `keywordOptions` and `listedNames` (the helpers that build items), and what a
-// file passes to the parameters of its own functions. It does not see:
-// - a list another function builds, one passed through a prop of another name, or one destructured
-//   from a constant or nested deeper than one level in it;
-// - the flags of Checkbox and Button rows drawn from objects without a `value`: each is a node of its
-//   own with its own op;
+// file passes to the plain parameters of its own functions. It does not see:
+// - a list another function builds, one passed through a prop of another name, or one that is
+//   destructured (from a constant, or in a parameter) or nested deeper than one level in a constant;
+// - an item value computed in the callback, other than `o.id`, `o[0]` or a destructured name;
+// - the flags of Checkbox and Button rows drawn from pairs, or from objects without a `value`: each is
+//   a node of its own with its own op;
 // - a checkbox that sets one keyword (`set as-path exclude all`): a toggle, not a list.
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
@@ -43,6 +44,7 @@ const WRITTEN: Record<string, string> = {
   "components/bgp/BgpPeerFields.tsx BGP_LOCAL_AS_MODES(plain|no-prepend|replace-as)": NODE,
   "components/bgp/BgpPeerFields.tsx BGP_UPDATE_SOURCE_KINDS(interface|address)": FORM,
   "components/bug-report/BugReportModal.tsx CATEGORIES(bug|crash|ui|performance|other)": APP,
+  "components/container/AppsTab.tsx ALL_CATEGORIES(APP_CATALOG(DNS|Network Monitoring|Proxy|VPN))": APP,
   "components/container/AttachmentMacSelect.tsx CUSTOM(custom)": FORM,
   "components/container/ContainerModal.tsx CUSTOM(custom)": FORM,
   "components/dashboard/RouterSetupWizard.tsx WAN_MODES(dhcp|static|pppoe)": REQUEST,
@@ -124,7 +126,7 @@ const KEYWORD_LISTS = new Set(["keywords", "suggestions", "extraOptions"]);
 /** Helpers that build items from the list in their first argument. */
 const BUILDS = new Set(["keywordOptions", "listedNames"]);
 /** Array methods that keep the items of the array they are called on. */
-const KEEPS = new Set(["filter", "slice", "concat", "sort", "toSorted", "map", "flatMap"]);
+const KEEPS = new Set(["filter", "slice", "concat", "sort", "toSorted"]);
 
 interface Source {
   file: string;
@@ -146,12 +148,14 @@ function bare(node: ts.Expression): ts.Expression {
     : node;
 }
 
-/** The initializers of a file's `const`s, by name. */
-function constants({ root }: Source): Map<string, ts.Expression> {
-  const found = new Map<string, ts.Expression>();
+type Constants = Map<string, ts.Expression[]>;
+
+/** The initializers of a file's `const`s, by name: two functions may each have their own. */
+function constants({ root }: Source): Constants {
+  const found: Constants = new Map();
   each(root, (node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && node.parent.flags & ts.NodeFlags.Const) {
-      found.set(node.name.text, node.initializer);
+      found.set(node.name.text, [...(found.get(node.name.text) ?? []), node.initializer]);
     }
   });
   return found;
@@ -195,6 +199,37 @@ function choices(node: ts.Expression, walk: Walk): string[] {
   return property && ts.isPropertyAssignment(property) ? inside(property.initializer) : [];
 }
 
+/** The property or index of an entry that `value` reads in a callback: `o.id`, `o[0]`, `{ id }` or `[id]`. */
+function entryKey(callback: ts.Expression, value: ts.Expression | undefined): string {
+  const entry = ts.isArrowFunction(callback) || ts.isFunctionExpression(callback) ? callback.parameters[0]?.name : undefined;
+  if (!value || !entry) return "value";
+  const read = bare(value);
+  if (ts.isIdentifier(entry)) {
+    if (ts.isPropertyAccessExpression(read) && read.expression.getText() === entry.text) return read.name.text;
+    return ts.isElementAccessExpression(read) && read.expression.getText() === entry.text ? read.argumentExpression.getText() : "value";
+  }
+  const at = entry.elements.findIndex((element) => ts.isBindingElement(element) && element.name.getText() === read.getText());
+  const element = entry.elements[at];
+  if (!element || !ts.isBindingElement(element)) return "value";
+  return ts.isArrayBindingPattern(entry) ? String(at) : (element.propertyName ?? element.name).getText();
+}
+
+/** The `value` of a drawn item. */
+function itemValue(item: ts.JsxOpeningLikeElement): ts.Expression | undefined {
+  const attribute = item.attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText() === "value");
+  const initializer = attribute && ts.isJsxAttribute(attribute) ? attribute.initializer : undefined;
+  return initializer && ts.isJsxExpression(initializer) ? initializer.expression : undefined;
+}
+
+/** The value a `.map` callback makes of an entry: what it returns, or the `key` of the object it returns. */
+function projected(callback: ts.Expression | undefined, key: string): ts.Expression | undefined {
+  if (!callback || !ts.isArrowFunction(callback) || ts.isBlock(callback.body)) return undefined;
+  const body = bare(callback.body);
+  if (!ts.isObjectLiteralExpression(body)) return body;
+  const property = body.properties.find((p) => p.name?.getText() === key);
+  return property && ts.isPropertyAssignment(property) ? property.initializer : undefined;
+}
+
 /** The written lists an expression takes its items from: the values, inside the name of the constant that holds them. */
 function writtenLists(expression: ts.Expression, walk: Walk): string[] {
   const inside = (node: ts.Expression) => writtenLists(node, walk);
@@ -212,13 +247,14 @@ function writtenLists(expression: ts.Expression, walk: Walk): string[] {
   const node = bare(expression);
   if (ts.isArrayLiteralExpression(node)) {
     const items = node.elements.flatMap((element) => choices(element, walk));
-    return [...(items.length ? [items.join("|")] : []), ...node.elements.flatMap((e) => (ts.isSpreadElement(e) ? inside(e.expression) : []))];
+    return [...(items.length ? [[...new Set(items)].join("|")] : []), ...node.elements.flatMap((e) => (ts.isSpreadElement(e) ? inside(e.expression) : []))];
   }
   if (ts.isIdentifier(node)) return held(node, walk, writtenLists);
   if (ts.isElementAccessExpression(node)) return table(node.expression, values);
   if (ts.isPropertyAccessExpression(node)) return table(node.expression, (properties) => values(properties.filter((p) => p.name?.getText() === node.name.text)));
   if (ts.isConditionalExpression(node)) return [...inside(node.whenTrue), ...inside(node.whenFalse)];
   if (ts.isBinaryExpression(node)) return [...inside(node.left), ...inside(node.right)];
+  if (ts.isNewExpression(node)) return node.expression.getText() === "Set" ? (node.arguments ?? []).flatMap(inside) : [];
   if (!ts.isCallExpression(node)) return [];
   if (ts.isIdentifier(node.expression)) {
     const builder = node.expression.text;
@@ -228,13 +264,17 @@ function writtenLists(expression: ts.Expression, walk: Walk): string[] {
     const { expression: receiver, name } = node.expression;
     if (receiver.getText() === "Object" && /^(keys|entries)$/.test(name.text)) return table(node.arguments[0], keys);
     if (receiver.getText() === "Object" && name.text === "values") return table(node.arguments[0], values);
+    if (receiver.getText() === "Array" && name.text === "from") return inside(node.arguments[0]);
+    if (/^(map|flatMap)$/.test(name.text)) {
+      return writtenLists(receiver, { ...walk, key: entryKey(node.arguments[0], projected(node.arguments[0], walk.key)) });
+    }
     if (KEEPS.has(name.text)) return [...inside(receiver), ...(name.text === "concat" ? node.arguments.flatMap(inside) : [])];
   }
   return [];
 }
 
 /** What an identifier stands for in a file: what its callers pass when it is a parameter, else the constant. */
-function resolver({ root }: Source, constant: (name: string) => ts.Expression | undefined): Walk["resolve"] {
+function resolver({ root }: Source, constant: (name: string) => ts.Expression[]): Walk["resolve"] {
   const calls = new Map<string, ts.CallExpression[]>();
   each(root, (node) => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) calls.set(node.expression.text, [...(calls.get(node.expression.text) ?? []), node]);
@@ -251,31 +291,16 @@ function resolver({ root }: Source, constant: (name: string) => ts.Expression | 
       const given = ((name && calls.get(name.getText())) ?? []).flatMap((call) => call.arguments.slice(at, at + 1));
       return initial ? [...given, initial] : given;
     }
-    const value = constant(node.text);
-    return value ? [value] : [];
+    return constant(node.text);
   };
 }
 
-/** The property or index of an entry that a drawn item takes as its `value`: `o.id`, `{ id }` or `[id]` in the callback. */
-function itemKey(callback: ts.Expression, item: ts.JsxOpeningLikeElement): string {
-  const attribute = item.attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText() === "value");
-  const initializer = attribute && ts.isJsxAttribute(attribute) ? attribute.initializer : undefined;
-  const value = initializer && ts.isJsxExpression(initializer) && initializer.expression ? bare(initializer.expression) : null;
-  const entry = ts.isArrowFunction(callback) || ts.isFunctionExpression(callback) ? callback.parameters[0]?.name : undefined;
-  if (!value || !entry) return "value";
-  if (ts.isIdentifier(entry)) return ts.isPropertyAccessExpression(value) && value.expression.getText() === entry.text ? value.name.text : "value";
-  const at = entry.elements.findIndex((element) => ts.isBindingElement(element) && element.name.getText() === value.getText());
-  const element = entry.elements[at];
-  if (!element || !ts.isBindingElement(element)) return "value";
-  return ts.isArrayBindingPattern(entry) ? String(at) : (element.propertyName ?? element.name).getText();
-}
-
 /** `<file> <list>` for every written list a picker of the file offers. */
-function writtenPickers(source: Source, shared: Map<string, ts.Expression>): string[] {
+function writtenPickers(source: Source, shared: Constants): string[] {
   const own = constants(source);
   const found = new Set<string>();
   const literals: string[] = [];
-  const walk: Walk = { resolve: resolver(source, (name) => own.get(name) ?? shared.get(name)), keywords: false, key: "value", seen: [] };
+  const walk: Walk = { resolve: resolver(source, (name) => own.get(name) ?? shared.get(name) ?? []), keywords: false, key: "value", seen: [] };
   const add = (expression: ts.Expression, over: Partial<Walk>) => writtenLists(expression, { ...walk, ...over }).forEach((list) => found.add(list));
   each(source.root, (node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -293,7 +318,7 @@ function writtenPickers(source: Source, shared: Map<string, ts.Expression>): str
       const drawn = new Set<string>();
       node.arguments.forEach((argument) => each(argument, (child) => {
         if ((ts.isJsxOpeningElement(child) || ts.isJsxSelfClosingElement(child)) && ITEMS.has(child.tagName.getText())) {
-          drawn.add(VALUE_ITEMS.has(child.tagName.getText()) ? itemKey(argument, child) : "value");
+          drawn.add(VALUE_ITEMS.has(child.tagName.getText()) ? entryKey(argument, itemValue(child)) : "value");
         }
       }));
       const list = node.expression.expression;
@@ -314,8 +339,12 @@ function sources(): Source[] {
 }
 
 /** The upper-case constants of every file, for a list imported from another one. */
-function sharedConstants(files: readonly Source[]): Map<string, ts.Expression> {
-  return new Map(files.flatMap((source) => [...constants(source)].filter(([name]) => CONSTANT.test(name))));
+function sharedConstants(files: readonly Source[]): Constants {
+  const found: Constants = new Map();
+  for (const [name, values] of files.flatMap((source) => [...constants(source)])) {
+    if (CONSTANT.test(name)) found.set(name, [...(found.get(name) ?? []), ...values]);
+  }
+  return found;
 }
 
 describe("the values of an enumerated leaf", () => {
@@ -369,6 +398,13 @@ describe("the values of an enumerated leaf", () => {
     assert.deepEqual(lists(`const e = [["a", t("x")], ["b", t("y")]].map(([v, l]) => ${item});`), ["a|b"]);
     assert.deepEqual(lists('const e = [{ id: "a", label: "A" }].map((o) => <SelectItem value={o.id}>{o.label}</SelectItem>);'), ["a"]);
     assert.deepEqual(lists('const e = [{ id: "a", label: "A" }].map(({ id: v, label }) => <SelectItem value={v}>{label}</SelectItem>);'), ["a"]);
+    assert.deepEqual(lists('const e = [["a", 1]].map((p) => <SelectItem value={p[0]}>{p[1]}</SelectItem>);'), ["a"]);
+    assert.deepEqual(lists('const e = <NamedListSelect names={[{ id: "a" }].map((o) => o.id)} />;'), ["a"]);
+    assert.deepEqual(lists('const e = <NamedListSelect names={[["a", 1]].map(([v]) => v)} />;'), ["a"]);
+    assert.deepEqual(lists('const e = <Combobox options={[{ id: "a" }].map((o) => ({ value: o.id, label: o.id }))} />;'), ["a"]);
+    assert.deepEqual(lists('const e = <NamedListSelect names={[...new Set(["a", ...stored])]} />;'), ["a"]);
+    assert.deepEqual(lists('const e = <NamedListSelect names={Array.from(new Set(["a"]))} />;'), ["a"]);
+    assert.deepEqual(lists(`function A() { const o = ["a"]; return <NamedListSelect names={o} />; } function B() { const o = caps.x; return o.map((v) => ${item}); }`), ["a"]);
     assert.deepEqual(lists('const e = <NamedListSelect names={Object.values({ a: "1", b: "2" })} />;'), ["1|2"]);
     assert.deepEqual(lists(`const e = Object.entries({ a: 1, b: 2 }).map(([v]) => ${item});`), ["a|b"]);
     assert.deepEqual(lists('const e = <VrfSelect extraOptions={[{ label: tc("default"), value: "default" }]} />;'), ["default"]);
