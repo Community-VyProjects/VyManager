@@ -33,11 +33,7 @@ import {
   type L2TPClientIPPool,
   type L2TPClientIPv6Pool,
 } from "@/lib/api/l2tp";
-import {
-  deleteProblem,
-  IPSEC_X509,
-  type L2TPDeleteSubject,
-} from "@/lib/api/l2tp-save-ops";
+import { IPSEC_X509 } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { MASKED_SECRET } from "@/lib/save-ops";
@@ -58,6 +54,7 @@ import {
   logLevelLabels,
   mppeModeLabels,
 } from "@/components/vpn/l2tp";
+import { useCheckedAccelPppDelete } from "@/hooks/useCheckedAccelPppDelete";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { L2TP_TABS } from "@/lib/query-tabs";
 
@@ -87,6 +84,7 @@ const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{c
 function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
+  const checkedDelete = useCheckedAccelPppDelete();
 
   // `loading` covers the first load and Retry; `refreshing` covers the reload
   // after a save, so open dialogs stay mounted while it runs.
@@ -197,19 +195,6 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
     );
   }
 
-  /**
-   * Sends a delete unless the lab verify would refuse it (the last user of local mode, a pool
-   * another leaf names, ...); then the dialog stays open with the keyed reason.
-   */
-  const checkedDelete = (subject: L2TPDeleteSubject, send: () => Promise<unknown>) => () => {
-    const issue = deleteProblem(config, subject);
-    if (!issue) return send();
-    const message = issue.problem === "poolIsDefault" || issue.problem === "poolIsNextPool"
-      ? t(`ipPool.${issue.problem}`, issue.params)
-      : t(`auth.${issue.problem}`);
-    return Promise.reject(new Error(message));
-  };
-
   /** The change the confirm runs, built each render from the config on screen. */
   const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
     const shared = { confirmLabel: tc("delete"), destructive: true, onSuccess: () => void reload() };
@@ -237,7 +222,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.localUser", { name: subject.username, mono }),
           failedMessage: t("confirmFailed.localUser"),
-          run: checkedDelete(subject, () => l2tpService.deleteLocalUser(subject.username)),
+          run: checkedDelete(config, subject, () => l2tpService.deleteLocalUser(subject.username)),
         };
       case "radiusServer":
         return {
@@ -245,7 +230,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.radiusServer", { address: subject.address, mono }),
           failedMessage: t("confirmFailed.radiusServer"),
-          run: checkedDelete(subject, () => l2tpService.deleteRadiusServer(subject.address)),
+          run: checkedDelete(config, subject, () => l2tpService.deleteRadiusServer(subject.address)),
         };
       case "ipPool":
         return {
@@ -253,7 +238,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.ipPool", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.ipPool"),
-          run: checkedDelete(subject, () => l2tpService.deleteIPPool(subject.name)),
+          run: checkedDelete(config, subject, () => l2tpService.deleteIPPool(subject.name)),
         };
       case "ipv6Pool":
         return {
@@ -261,7 +246,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.ipv6Pool", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.ipv6Pool"),
-          run: checkedDelete(subject, () => l2tpService.deleteIPv6Pool(subject.name)),
+          run: checkedDelete(config, subject, () => l2tpService.deleteIPv6Pool(subject.name)),
         };
     }
   };
@@ -860,8 +845,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showAuthModal}
         onOpenChange={setShowAuthModal}
         onSuccess={onSuccess}
-        currentAuth={config.authentication}
-        poolCount={config.client_ip_pools.length + config.client_ipv6_pools.length}
+        config={config}
         capabilities={capabilities}
       />
       <RadiusSettingsModal

@@ -20,13 +20,10 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network } from "lucide-react";
-import { ipoeServerService, IPoECapabilities, IPoEInterface } from "@/lib/api/ipoe-server";
-import {
-  interfaceProblem,
-  type IPoEInterfaceContext,
-  type IPoEInterfaceDraft,
-} from "@/lib/api/ipoe-server-save-ops";
-import { withDraftValue } from "@/lib/multi-value-drafts";
+import { ipoeServerService, IPoECapabilities, IPoEConfigResponse, IPoEInterface } from "@/lib/api/ipoe-server";
+import { interfaceProblem, type IPoEInterfaceDraft } from "@/lib/api/ipoe-server-save-ops";
+import { isModeProblem } from "@/lib/api/accel-ppp-rules";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface InterfaceModalProps {
@@ -35,10 +32,7 @@ interface InterfaceModalProps {
   onSuccess: () => void;
   existingInterface: IPoEInterface | null;
   capabilities: IPoECapabilities;
-  /** Interfaces already under the server; the Add picker leaves them out. */
-  configuredInterfaces: string[];
-  /** Global lua-file and effective auth mode, which lua-username needs. */
-  context: IPoEInterfaceContext;
+  config: IPoEConfigResponse;
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the interface on screen. */
@@ -48,12 +42,14 @@ export function InterfaceModal({
   onSuccess,
   existingInterface,
   capabilities,
-  configuredInterfaces,
-  context,
+  config,
 }: InterfaceModalProps) {
   const t = useTranslations("ipoeServer");
+  const ta = useTranslations("accelPpp");
   const tc = useTranslations("common");
   const isEdit = !!existingInterface;
+  // Already under the server: the Add picker leaves them out.
+  const configuredInterfaces = config.interfaces.map((iface) => iface.interface);
 
   const [ifaceName, setIfaceName] = useState(existingInterface?.interface || "");
   // Empty mode, network and start-session leave the leaf unset (lab default).
@@ -71,6 +67,7 @@ export function InterfaceModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const vlanMonSupported = capabilities.features.vlan_mon;
   const values = capabilities.values;
@@ -92,12 +89,12 @@ export function InterfaceModal({
       dhcp_relay: dhcpRelay,
       giaddr,
     };
-    const issue = interfaceProblem(existingInterface, draft, capabilities.ranges, configuredInterfaces, context);
+    const issue = interfaceProblem(existingInterface, draft, capabilities.ranges, config);
     if (issue) {
+      const { problem, params } = issue;
       // "Interface name is required" is the shared common text.
-      setError(issue.problem === "interfaceRequired"
-        ? tc("interfaceNameRequired")
-        : t(`interfaceModal.${issue.problem}`, issue.params));
+      if (problem === "interfaceRequired") setError(tc("interfaceNameRequired"));
+      else setError(isModeProblem(problem) ? ta(problem, params) : t(`interfaceModal.${problem}`, params));
       return;
     }
 
@@ -193,9 +190,9 @@ export function InterfaceModal({
             label={tc("shown.vlans")}
             values={vlans}
             placeholder={t("interfaceModal.vlanPlaceholder")}
-            onChange={setVlans}
+            onChange={editList(setVlans)}
             draft={vlanDraft}
-            onDraftChange={setVlanDraft}
+            onDraftChange={editList(setVlanDraft)}
           />
 
           {vlanMonSupported && (

@@ -18,7 +18,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2, Network } from "lucide-react";
 import { l2tpService, L2TPClientIPPool } from "@/lib/api/l2tp";
-import { ipPoolProblem, type L2TPIPPoolDraft } from "@/lib/api/l2tp-save-ops";
+import { type AccelPppPoolDraft, ipPoolProblem } from "@/lib/api/accel-ppp-rules";
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -34,9 +34,10 @@ interface IPPoolModalProps {
 /** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
 export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools }: IPPoolModalProps) {
   const t = useTranslations("l2tp");
+  const ta = useTranslations("accelPpp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
-  const [draft, setDraft] = useState<L2TPIPPoolDraft>(() => ({
+  const [draft, setDraft] = useState<AccelPppPoolDraft>(() => ({
     name: existingPool?.name || "",
     ranges: existingPool?.ranges || [],
     next_pool: existingPool?.next_pool || "",
@@ -47,20 +48,17 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
 
-  const update = (patch: Partial<L2TPIPPoolDraft>) => setDraft((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<AccelPppPoolDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    const saved: L2TPIPPoolDraft = { ...draft, ranges: withDraftValue(draft.ranges, rangeDraft) };
+    const saved: AccelPppPoolDraft = { ...draft, ranges: withDraftValue(draft.ranges, rangeDraft) };
     const issue = ipPoolProblem(existingPool, saved, pools);
     if (issue) {
-      const { problem, params } = issue;
-      setError(problem === "poolNameRequired" || problem === "poolExists" || problem === "poolNameInvalid"
-        ? t(problem, params)
-        : t(`ipPool.${problem}`, params));
+      setError(ta(issue.problem, issue.params));
       return;
     }
     setLoading(true);

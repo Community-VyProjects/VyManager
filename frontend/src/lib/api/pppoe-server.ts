@@ -18,13 +18,13 @@ import {
   type PPPoEAuthDraft,
   type PPPoEGeneralDraft,
   type PPPoEInterfaceDraft,
-  type PPPoEIPPoolDraft,
   type PPPoEIPv6PoolDraft,
   type PPPoELocalUserDraft,
   type PPPoEPppOptionsDraft,
   type PPPoERadiusServerDraft,
   type PPPoERadiusSettingsDraft,
 } from "./pppoe-server-save-ops";
+import type { AccelPppPoolDraft } from "./accel-ppp-rules";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -438,7 +438,7 @@ class PPPoEServerService {
     return this.batchConfigure(GLOBAL_ITEM, radiusSettingsOps(current, draft));
   }
 
-  async saveIPPool(current: PPPoEIPv4Pool | null, draft: PPPoEIPPoolDraft): Promise<VyOSResponse> {
+  async saveIPPool(current: PPPoEIPv4Pool | null, draft: AccelPppPoolDraft): Promise<VyOSResponse> {
     return this.batchConfigure(current ? current.name : text(draft.name), ipPoolOps(current, draft));
   }
 

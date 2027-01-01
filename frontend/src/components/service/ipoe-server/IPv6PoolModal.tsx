@@ -21,6 +21,7 @@ import {
   type IPoEIPv6DelegateRow,
   type IPoEIPv6PrefixRow,
 } from "@/lib/api/ipoe-server-save-ops";
+import { isPoolNameProblem } from "@/lib/api/accel-ppp-rules";
 import { caughtMessage } from "@/lib/api-error";
 
 interface IPv6PoolModalProps {
@@ -36,6 +37,7 @@ interface IPv6PoolModalProps {
 /** Mounted with a fresh key on every open, so the rows start from the pool on screen. */
 export function IPv6PoolModal({ open, onOpenChange, onSuccess, capabilities, existingPool, poolNames }: IPv6PoolModalProps) {
   const t = useTranslations("ipoeServer");
+  const ta = useTranslations("accelPpp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
 
@@ -68,7 +70,8 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, capabilities, exi
     const draft = { name, prefixes, delegates };
     const issue = ipv6PoolProblem(existingPool, draft, capabilities.ranges, poolNames);
     if (issue) {
-      setError(t(`poolChecks.${issue.problem}`, issue.params));
+      const { problem, params } = issue;
+      setError(isPoolNameProblem(problem) ? ta(problem, params) : t(`poolChecks.${problem}`, params));
       return;
     }
 

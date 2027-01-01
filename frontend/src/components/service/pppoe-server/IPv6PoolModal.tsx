@@ -21,6 +21,7 @@ import {
   type PPPoEIPv6DelegateRow,
   type PPPoEIPv6PrefixRow,
 } from "@/lib/api/pppoe-server-save-ops";
+import { isPoolNameProblem } from "@/lib/api/accel-ppp-rules";
 import { caughtMessage } from "@/lib/api-error";
 
 interface IPv6PoolModalProps {
@@ -36,6 +37,7 @@ interface IPv6PoolModalProps {
 /** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
 export function IPv6PoolModal({ open, onOpenChange, onSuccess, capabilities, existingPool, poolNames }: IPv6PoolModalProps) {
   const t = useTranslations("pppoeServerSettings");
+  const ta = useTranslations("accelPpp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
   const [name, setName] = useState(existingPool?.name || "");
@@ -67,8 +69,8 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, capabilities, exi
     const issue = ipv6PoolProblem(existingPool, draft, capabilities.ranges, poolNames);
     if (issue) {
       const { problem, params } = issue;
-      setError(problem === "poolNameRequired" || problem === "poolExists" || problem === "poolNameInvalid"
-        ? t(problem, params)
+      setError(isPoolNameProblem(problem)
+        ? ta(problem, params)
         : t(`ipv6Pool.${problem}`, params));
       return;
     }

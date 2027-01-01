@@ -28,10 +28,8 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { isTagName } from "../validators/tag-name";
 import { isHostName } from "../validators/host-name";
-// The client-ip-pool range leaf has the same lab validator on PPPoE and L2TP (accel-ppp).
-import { isPoolRange } from "./pppoe-server-save-ops";
+import { type AccelPppPoolDraft, type AccelPppPoolNameProblem, poolNameProblem } from "./accel-ppp-rules";
 import {
   addedValues,
   changedValue,
@@ -209,74 +207,11 @@ export interface L2TPAuthDraft {
   protocols: string[];
 }
 
-export type L2TPAuthProblem = "localModeNeedsUser" | "localModeNeedsPool" | "radiusModeNeedsServer";
-
-/**
- * Lab verify: local mode needs a local user, radius mode a server, and local or noauth mode a
- * client IPv4 or IPv6 pool. An unset mode is local. `poolCount` counts both pool kinds.
- */
-export function authProblem(
-  current: L2TPAuthentication,
-  draft: L2TPAuthDraft,
-  poolCount: number,
-): SaveIssue<L2TPAuthProblem> | null {
-  const mode = text(draft.mode) || "local";
-  if (mode === "local" && current.local_users.length === 0) return saveIssue("localModeNeedsUser");
-  if ((mode === "local" || mode === "noauth") && poolCount === 0) return saveIssue("localModeNeedsPool");
-  if (mode === "radius" && current.radius.servers.length === 0) return saveIssue("radiusModeNeedsServer");
-  return null;
-}
-
 export function authOps(current: L2TPAuthentication, draft: L2TPAuthDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   leaf(ops, "set_auth_mode", "delete_auth_mode", current.mode, draft.mode);
   multi(ops, "set_auth_protocols", "delete_auth_protocols", current.protocols, draft.protocols);
   return ops;
-}
-
-/** A page-level delete the lab verify would refuse, checked before the confirm sends it. */
-export type L2TPDeleteSubject =
-  | { kind: "localUser"; username: string }
-  | { kind: "radiusServer"; address: string }
-  | { kind: "ipPool"; name: string }
-  | { kind: "ipv6Pool"; name: string };
-
-export type L2TPDeleteProblem =
-  | "localModeNeedsUser"
-  | "radiusModeNeedsServer"
-  | "localModeNeedsPool"
-  | "poolIsDefault"
-  | "poolIsNextPool";
-
-/**
- * Lab verify (both labs): local mode (also unset) keeps at least one local user, radius mode one
- * server, local and noauth modes one IPv4 or IPv6 pool; an IPv4 pool named by `default-pool` or by
- * another pool's `next-pool` cannot go ("Pool ... not defined"). A default IPv6 pool may go.
- */
-export function deleteProblem(
-  config: L2TPConfigResponse,
-  subject: L2TPDeleteSubject,
-): SaveIssue<L2TPDeleteProblem> | null {
-  const auth = config.authentication;
-  const mode = text(auth.mode) || "local";
-  const pools = config.client_ip_pools.length + config.client_ipv6_pools.length;
-  switch (subject.kind) {
-    case "localUser":
-      return mode === "local" && auth.local_users.length <= 1 ? saveIssue("localModeNeedsUser") : null;
-    case "radiusServer":
-      return mode === "radius" && auth.radius.servers.length <= 1 ? saveIssue("radiusModeNeedsServer") : null;
-    case "ipPool": {
-      if (text(config.default_pool) === subject.name) return saveIssue("poolIsDefault", { name: subject.name });
-      const parent = config.client_ip_pools.find(
-        (pool) => pool.name !== subject.name && text(pool.next_pool) === subject.name,
-      );
-      if (parent) return saveIssue("poolIsNextPool", { name: subject.name, pool: parent.name });
-      break;
-    }
-    case "ipv6Pool":
-      break;
-  }
-  return (mode === "local" || mode === "noauth") && pools <= 1 ? saveIssue("localModeNeedsPool") : null;
 }
 
 // ============================================================================
@@ -665,63 +600,8 @@ export function ipsecOps(current: L2TPIPSecSettings, draft: L2TPIPSecDraft): Bat
 // Client IPv4 pools
 // ============================================================================
 
-export interface L2TPIPPoolDraft {
-  name: string;
-  ranges: string[];
-  next_pool: string;
-}
-
-export type L2TPIPPoolProblem =
-  | "poolNameRequired"
-  | "poolExists"
-  | "poolNameInvalid"
-  | "rangeInvalid"
-  | "nextPoolLoop"
-  | "nextPoolWithoutRange";
-
-/** Separates the pool names of a next-pool loop in its message. */
-const POOL_CHAIN_SEPARATOR = " → ";
-
-/**
- * The next-pool chain from `start` that comes back to `name`, as the pool names in order
- * (`name`, `start`, ..., `name`), or null. A loop among the other pools that never reaches `name`
- * is not this pool's to report.
- */
-function nextPoolLoop(name: string, start: string, pools: L2TPClientIPPool[]): string[] | null {
-  const next = new Map(pools.map((pool) => [pool.name, text(pool.next_pool)]));
-  const chain = [name];
-  let at = start;
-  while (at) {
-    chain.push(at);
-    if (at === name) return chain;
-    if (chain.indexOf(at) !== chain.length - 1) return null;
-    at = next.get(at) ?? "";
-  }
-  return null;
-}
-
-/** `pools` is every configured IPv4 pool (the edited one included): Add rejects their names. */
-export function ipPoolProblem(
-  current: L2TPClientIPPool | null,
-  draft: L2TPIPPoolDraft,
-  pools: L2TPClientIPPool[],
-): SaveIssue<L2TPIPPoolProblem> | null {
-  const name = text(draft.name);
-  if (!name) return saveIssue("poolNameRequired");
-  if (!current && pools.some((pool) => pool.name === name)) return saveIssue("poolExists", { name });
-  if (!current && !isTagName(name)) return saveIssue("poolNameInvalid", { name });
-  const range = addedValues(current?.ranges, draft.ranges).find((value) => !isPoolRange(value));
-  if (range) return saveIssue("rangeInvalid", { value: range });
-  // Lab verify: a next-pool chain that comes back to this pool (itself included) is a circular reference.
-  const loop = nextPoolLoop(name, text(draft.next_pool), pools);
-  if (loop) return saveIssue("nextPoolLoop", { pools: loop.join(POOL_CHAIN_SEPARATOR) });
-  // Lab verify: a pool with next-pool must contain a range.
-  if (text(draft.next_pool) && textList(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
-  return null;
-}
-
 /** Ops for one pool; `current` null creates it. The item is the pool name. */
-export function ipPoolOps(current: L2TPClientIPPool | null, draft: L2TPIPPoolDraft): BatchOperation[] {
+export function ipPoolOps(current: L2TPClientIPPool | null, draft: AccelPppPoolDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "create_client_ip_pool" });
   multi(ops, "set_client_ip_pool_range", "delete_client_ip_pool_range_value",
@@ -751,9 +631,7 @@ export interface L2TPIPv6PoolDraft {
 }
 
 export type L2TPIPv6PoolProblem =
-  | "poolNameRequired"
-  | "poolExists"
-  | "poolNameInvalid"
+  | AccelPppPoolNameProblem
   | "prefixRequired"
   | "prefixInvalid"
   | "duplicatePrefix"
@@ -775,10 +653,8 @@ export function ipv6PoolProblem(
   ranges: L2TPRanges,
   configured: string[],
 ): SaveIssue<L2TPIPv6PoolProblem> | null {
-  const name = text(draft.name);
-  if (!name) return saveIssue("poolNameRequired");
-  if (!current && configured.includes(name)) return saveIssue("poolExists", { name });
-  if (!current && !isTagName(name)) return saveIssue("poolNameInvalid", { name });
+  const named = poolNameProblem(draft.name, !current, configured);
+  if (named) return named;
   const prefixes = draft.prefixes.filter((row) => filled(row.prefix, row.mask));
   if (prefixes.some((row) => !text(row.prefix))) return saveIssue("prefixRequired");
   // `isIPv6Prefix` also refuses the `|` that separates the op's value parameters; a kept stored

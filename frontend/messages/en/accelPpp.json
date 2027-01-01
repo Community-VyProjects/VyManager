@@ -1,0 +1,16 @@
+{
+  "poolNameRequired": "Pool name is required",
+  "poolExists": "Pool {name} already exists",
+  "poolNameInvalid": "Pool name {name} must start with a letter, digit, - or _ and contain only letters, digits and _ - . +",
+  "rangeInvalid": "Range {value} must be an IPv4 address with a length (a.b.c.d/0-32) or a start-end range inside one /24, start first",
+  "nextPoolLoop": "The next-pool chain comes back to this pool: {pools}",
+  "nextPoolWithoutRange": "A pool with a next pool needs at least one range",
+  "poolIsDefault": "Pool {name} is the default pool; pick another default pool first",
+  "poolIsNextPool": "Pool {name} is the next pool of {pool}; change that pool first",
+  "lastInterface": "The server needs at least one interface",
+  "localModeNeedsUser": "Local mode needs at least one local user",
+  "localModeNeedsMac": "Local mode needs at least one MAC entry, and one on each authentication interface",
+  "radiusModeNeedsServer": "RADIUS mode needs at least one RADIUS server",
+  "localModeNeedsPool": "Local and no-authentication modes need at least one client IPv4 or IPv6 pool",
+  "localModeNeedsAddresses": "Local and no-authentication modes need a client pool, or an interface with a client subnet or DHCP relay"
+}

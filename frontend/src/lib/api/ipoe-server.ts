@@ -17,11 +17,11 @@ import {
   type IPoEAuthMacDraft,
   type IPoEGeneralDraft,
   type IPoEInterfaceDraft,
-  type IPoEIPPoolDraft,
   type IPoEIPv6PoolDraft,
   type IPoERadiusServerDraft,
   type IPoERadiusSettingsDraft,
 } from "./ipoe-server-save-ops";
+import type { AccelPppPoolDraft } from "./accel-ppp-rules";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -316,7 +316,7 @@ class IPoEServerService {
     return this.send(GLOBAL_ITEM, radiusSettingsOps(current, draft));
   }
 
-  async saveIPPool(current: IPoEClientIPPool | null, draft: IPoEIPPoolDraft): Promise<VyOSResponse> {
+  async saveIPPool(current: IPoEClientIPPool | null, draft: AccelPppPoolDraft): Promise<VyOSResponse> {
     return this.send(current ? current.name : text(draft.name), ipPoolOps(current, draft));
   }
 

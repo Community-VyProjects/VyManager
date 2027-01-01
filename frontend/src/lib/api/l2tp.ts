@@ -17,7 +17,6 @@ import {
   type L2TPAdvancedDraft,
   type L2TPAuthDraft,
   type L2TPGeneralDraft,
-  type L2TPIPPoolDraft,
   type L2TPIPSecDraft,
   type L2TPIPv6PoolDraft,
   type L2TPLocalUserDraft,
@@ -25,6 +24,7 @@ import {
   type L2TPRadiusServerDraft,
   type L2TPRadiusSettingsDraft,
 } from "./l2tp-save-ops";
+import type { AccelPppPoolDraft } from "./accel-ppp-rules";
 
 // ============================================================================
 // TypeScript Interfaces (the backend's config_parse, field for field)
@@ -328,7 +328,7 @@ class L2TPService {
     return this.batchConfigure(GLOBAL_ITEM, [{ op: "delete_ipsec_settings" }]);
   }
 
-  async saveIPPool(current: L2TPClientIPPool | null, draft: L2TPIPPoolDraft): Promise<VyOSResponse> {
+  async saveIPPool(current: L2TPClientIPPool | null, draft: AccelPppPoolDraft): Promise<VyOSResponse> {
     return this.batchConfigure(current ? current.name : text(draft.name), ipPoolOps(current, draft));
   }
 

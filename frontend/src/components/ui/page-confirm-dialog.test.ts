@@ -470,7 +470,7 @@ describe("page confirm dialog", () => {
     assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);/);
     assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
     // The last MAC deletes its auth interface; the count comes from the config on screen.
-    assert.match(page, /run: \(\) => ipoeServerService\.deleteAuthMac\(subject\.iface, subject\.mac, macs\.length <= 1\),/);
+    assert.match(page, /run: checkedDelete\(config, subject, \(\) => ipoeServerService\.deleteAuthMac\(subject\.iface, subject\.mac, macs\.length <= 1\)\),/);
     assert.match(page, /\} from "@\/components\/service\/ipoe-server";/);
     // Every delete goes through the confirm: seven delete calls, seven confirm openers.
     assert.equal(page.match(/ipoeServerService\.delete/g)?.length, 7);

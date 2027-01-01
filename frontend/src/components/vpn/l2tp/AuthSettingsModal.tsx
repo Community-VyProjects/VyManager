@@ -16,17 +16,16 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Key, Loader2 } from "lucide-react";
-import { l2tpService, L2TPAuthentication, L2TPCapabilities } from "@/lib/api/l2tp";
-import { authProblem, type L2TPAuthDraft } from "@/lib/api/l2tp-save-ops";
+import { l2tpService, L2TPCapabilities, L2TPConfigResponse } from "@/lib/api/l2tp";
+import type { L2TPAuthDraft } from "@/lib/api/l2tp-save-ops";
+import { authModeProblem } from "@/lib/api/accel-ppp-rules";
 import { caughtMessage } from "@/lib/api-error";
 
 interface AuthSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  currentAuth: L2TPAuthentication;
-  /** Configured client IPv4 and IPv6 pools together: local and noauth mode need one. */
-  poolCount: number;
+  config: L2TPConfigResponse;
   capabilities: L2TPCapabilities | null;
 }
 
@@ -42,9 +41,11 @@ export function authModeLabels(
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the config on screen. */
-export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, poolCount, capabilities }: AuthSettingsModalProps) {
+export function AuthSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: AuthSettingsModalProps) {
   const t = useTranslations("l2tp");
+  const ta = useTranslations("accelPpp");
   const tc = useTranslations("common");
+  const currentAuth = config.authentication;
   // An empty mode is the unset leaf (the lab default, local); choosing it deletes the mode.
   const [draft, setDraft] = useState<L2TPAuthDraft>(() => ({
     mode: currentAuth.mode || "",
@@ -69,9 +70,9 @@ export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, 
   };
 
   const handleSubmit = async () => {
-    const issue = authProblem(currentAuth, draft, poolCount);
+    const issue = authModeProblem(config, draft.mode);
     if (issue) {
-      setError(t(`auth.${issue.problem}`));
+      setError(ta(issue.problem, issue.params));
       return;
     }
     setLoading(true);

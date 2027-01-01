@@ -2,9 +2,6 @@
   "adding": "正在添加...",
   "createPool": "创建地址池",
   "poolName": "地址池名称",
-  "poolNameRequired": "地址池名称为必填项",
-  "poolExists": "地址池 {name} 已存在",
-  "poolNameInvalid": "地址池名称 {name} 必须以字母、数字、- 或 _ 开头，且只能包含字母、数字、-、_、. 和 +",
   "leaveBlankToKeep": "留空则保持当前值",
   "examplePlaceholder": "例如 {example}",
   "deny": "拒绝",
@@ -90,9 +87,7 @@
     "modeRadius": "RADIUS",
     "modeNoauth": "无认证",
     "protocols": "协议",
-    "anyLogin": "允许任意登录",
-    "localModeNeedsUser": "本地模式至少需要一个本地用户",
-    "radiusModeNeedsServer": "RADIUS 模式至少需要一个 RADIUS 服务器"
+    "anyLogin": "允许任意登录"
   },
   "pppOptions": {
     "title": "PPP 选项",
@@ -199,9 +194,7 @@
     "saveFailed": "保存地址池失败",
     "ranges": "范围",
     "rangePlaceholder": "192.168.100.0/24 或 192.168.1.1-192.168.1.254",
-    "nextPool": "下一个地址池",
-    "rangeInvalid": "范围 {value} 必须是带长度的 IPv4 地址（a.b.c.d/0-32），或在同一 /24 内由小到大的起止范围",
-    "nextPoolWithoutRange": "设置了下一个地址池的地址池至少需要一个范围"
+    "nextPool": "下一个地址池"
   },
   "ipv6Pool": {
     "createTitle": "创建 IPv6 池",

@@ -2,9 +2,6 @@
   "examplePlaceholder": "例如 {example}",
   "leaveBlankToKeep": "留空以保留当前值",
   "poolName": "地址池名称",
-  "poolNameRequired": "地址池名称为必填项",
-  "poolExists": "地址池 {name} 已存在",
-  "poolNameInvalid": "地址池名称 {name} 必须以字母、数字、- 或 _ 开头，且只能包含字母、数字和 _ - . +",
   "timeout": "超时",
   "priority": "优先级",
   "adding": "正在添加...",
@@ -173,10 +170,7 @@
     "modeLocal": "本地",
     "modeRadius": "RADIUS",
     "modeNoauth": "无认证",
-    "protocols": "认证协议",
-    "localModeNeedsUser": "本地模式至少需要一个本地用户",
-    "localModeNeedsPool": "本地模式和无认证模式至少需要一个客户端 IPv4 或 IPv6 地址池",
-    "radiusModeNeedsServer": "RADIUS 模式至少需要一个 RADIUS 服务器"
+    "protocols": "认证协议"
   },
   "radiusSettings": {
     "updateFailed": "更新 RADIUS 设置失败",
@@ -247,12 +241,7 @@
     "description": "配置 IPv4 客户端地址池。",
     "ranges": "范围",
     "rangePlaceholder": "192.168.100.0/24 或 192.168.1.1-192.168.1.254",
-    "nextPool": "下一个地址池",
-    "rangeInvalid": "范围 {value} 必须是 IPv4 前缀或同一 /24 内的 起始-结束 范围",
-    "nextPoolLoop": "下一个地址池形成循环，回到了本地址池：{pools}",
-    "nextPoolWithoutRange": "设置了下一个地址池的地址池至少需要一个范围",
-    "poolIsDefault": "地址池 {name} 是默认地址池，请先选择其他默认地址池",
-    "poolIsNextPool": "地址池 {name} 是 {pool} 的下一个地址池，请先修改该地址池"
+    "nextPool": "下一个地址池"
   },
   "ipv6Pool": {
     "saveFailed": "保存 IPv6 地址池失败",

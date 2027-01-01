@@ -228,10 +228,6 @@
     "disableAccounting": "禁用计费"
   },
   "poolChecks": {
-    "poolNameRequired": "地址池名称为必填项",
-    "poolExists": "已存在同名地址池",
-    "nextPoolSelf": "地址池不能把自己设为下一个地址池",
-    "nextPoolWithoutRange": "设置了下一个地址池的地址池至少需要一个范围",
     "prefixRequired": "每个前缀行都需要填写前缀",
     "prefixPipe": "前缀 {prefix} 不能包含 |",
     "maskRange": "前缀 {prefix}：掩码必须是 {min} 到 {max} 之间的整数",

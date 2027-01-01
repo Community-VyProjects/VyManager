@@ -14,7 +14,6 @@ import {
   interfaceOps,
   interfaceProblem,
   ipPoolOps,
-  ipPoolProblem,
   ipv6PoolOps,
   ipv6PoolProblem,
   radiusServerOps,
@@ -236,17 +235,34 @@ describe("interfaceOps", () => {
     const check = (
       draft: Partial<IPoEInterfaceDraft>,
       existing: IPoEInterface | null = null,
-      context = { luaFile: "ipoe.lua", authMode: "radius" },
-    ) => interfaceProblem(existing, interfaceDraft(existing, { interface: "eth2", ...draft }), RANGES, ["eth1"], context)?.problem ?? null;
+      { lua_file = "ipoe.lua", mode = "radius" } = {},
+    ) => interfaceProblem(existing, interfaceDraft(existing, { interface: "eth2", ...draft }), RANGES, config({
+      lua_file, interfaces: [{ interface: "eth1" }], authentication: { mode, interfaces: [], radius: { servers: [] } },
+    }))?.problem ?? null;
     assert.equal(check({ interface: " " }), "interfaceRequired");
     assert.equal(check({ interface: "eth1" }), "interfaceExists");
     assert.equal(check({ client_subnet: "10.0.0.0/24", vlans: ["5"] }), "subnetWithVlan");
     assert.equal(check({ vlan_mon: true }), "vlanMonWithoutVlan");
     assert.equal(check({ dhcp_relay: "192.0.2.4" }), "relayWithoutGiaddr");
-    assert.equal(check({ lua_username: "user" }, null, { luaFile: " ", authMode: "radius" }), "luaUsernameWithoutLuaFile");
-    assert.equal(check({ lua_username: "user" }, null, { luaFile: "ipoe.lua", authMode: "local" }), "luaUsernameWithoutRadius");
+    assert.equal(check({ lua_username: "user" }, null, { lua_file: " " }), "luaUsernameWithoutLuaFile");
+    assert.equal(check({ lua_username: "user" }, null, { mode: "local" }), "luaUsernameWithoutRadius");
     assert.equal(check({ lua_username: "user" }), null);
     assert.equal(check({}, current), null);
+  });
+
+  it("keeps the client subnet or DHCP relay that is the only source of client addresses", () => {
+    const only: IPoEInterface = { interface: "eth1", client_subnet: "10.0.0.0/24" };
+    const check = (draft: Partial<IPoEInterfaceDraft>, over: Partial<IPoEConfigResponse> = {}) =>
+      interfaceProblem(only, interfaceDraft(only, draft), RANGES, config({ interfaces: [only], ...over }))?.problem ?? null;
+    assert.equal(check({ client_subnet: " " }), "localModeNeedsAddresses");
+    assert.equal(check({ client_subnet: "10.0.1.0/24" }), null);
+    assert.equal(check({ client_subnet: "", dhcp_relay: "192.0.2.4", giaddr: "192.0.2.9" }), null);
+    assert.equal(check({ client_subnet: "" }, { client_ip_pools: [{ name: "P" }] }), null);
+    assert.equal(check({ client_subnet: "" }, { interfaces: [only, { interface: "eth2", client_subnet: "10.0.2.0/24" }] }), null);
+    const radius = { mode: "radius", interfaces: [], radius: { servers: [{ address: "192.0.2.1" }] } };
+    assert.equal(check({ client_subnet: "" }, { authentication: radius }), null);
+    // A new interface takes nothing away.
+    assert.equal(interfaceProblem(null, interfaceDraft(null, { interface: "eth1" }), RANGES, config()), null);
   });
 });
 
@@ -416,10 +432,6 @@ describe("pools", () => {
       { op: "set_pool_range", value: "10.0.2.0/24" },
       { op: "delete_pool_next_pool" },
     ]);
-    assert.equal(ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "" }, ["p1"])?.problem, "poolExists");
-    assert.equal(ipPoolProblem(null, { name: "p3", ranges: [], next_pool: "p3" }, [])?.problem, "nextPoolSelf");
-    assert.equal(ipPoolProblem(null, { name: "p3", ranges: [" "], next_pool: "p1" }, [])?.problem, "nextPoolWithoutRange");
-    assert.equal(ipPoolProblem(null, { name: "p3", ranges: ["10.0.3.0/24"], next_pool: "p1" }, []), null);
   });
 
   it("edits an IPv6 pool in place keyed by prefix", () => {
@@ -461,7 +473,7 @@ describe("pools", () => {
     assert.deepEqual(ipv6PoolProblem(null, draft([
       { prefix: "2001:db8::/48", mask: "64" }, { prefix: "2001:db8::/48 ", mask: "60" },
     ]), RANGES, []), { problem: "duplicatePrefix", params: { prefix: "2001:db8::/48" } });
-    assert.deepEqual(ipv6PoolProblem(null, draft([]), RANGES, ["v6"]), { problem: "poolExists", params: {} });
+    assert.deepEqual(ipv6PoolProblem(null, draft([]), RANGES, ["v6"]), { problem: "poolExists", params: { name: "v6" } });
     assert.equal(ipv6PoolProblem(null, draft([{ prefix: "", mask: "" }]), RANGES, []), null);
     assert.deepEqual(ipv6PoolProblem(null, {
       name: "v6", prefixes: [], delegates: [{ prefix: "2001:db8:1::/48", delegation_prefix: "56" }],
@@ -552,10 +564,14 @@ describe("lua-username checks from the global side", () => {
     assert.equal(generalProblem(used, general(" "), RANGES, KEYWORDS)?.problem, "luaFileInUse");
     assert.equal(generalProblem(used, general("/config/scripts/ipoe.lua"), RANGES, KEYWORDS), null);
     assert.equal(generalProblem(config(), general(""), RANGES, KEYWORDS), null);
-    assert.equal(authModeProblem("", true)?.problem, "luaUsernameNeedsRadius");
-    assert.equal(authModeProblem("local", true)?.problem, "luaUsernameNeedsRadius");
-    assert.equal(authModeProblem("radius", true), null);
-    assert.equal(authModeProblem("local", false), null);
+    const authentication = { interfaces: [{ interface: "eth1", macs: [{ mac: "00:11:22:33:44:55" }] }], radius: { servers: [{ address: "192.0.2.1" }] } };
+    const ready = { authentication, client_ip_pools: [{ name: "P" }] };
+    assert.deepEqual(authModeProblem({ ...used, ...ready }, ""), { problem: "luaUsernameNeedsRadius", params: {} });
+    assert.equal(authModeProblem({ ...used, ...ready }, "local")?.problem, "luaUsernameNeedsRadius");
+    assert.equal(authModeProblem({ ...used, ...ready }, "radius"), null);
+    assert.equal(authModeProblem(config(ready), "local"), null);
+    // Without lua-username the needs of the mode itself are checked.
+    assert.equal(authModeProblem(config({ authentication: { ...authentication, mode: "radius", interfaces: [] } }), "local")?.problem, "localModeNeedsMac");
   });
 });
 
@@ -596,7 +612,6 @@ describe("numeric lab ranges", () => {
     assert.deepEqual(generalProblem(config(), draft({ idle_timeout: "x" }), RANGES, KEYWORDS), {
       problem: "idleTimeoutRange", params: { min: 0, max: 86400 },
     });
-    assert.deepEqual(authModeProblem("local", true), { problem: "luaUsernameNeedsRadius", params: {} });
   });
 
   it("names the first VLAN entry that is not an id or a range of ids in 1-4094", () => {
@@ -611,8 +626,7 @@ describe("numeric lab ranges", () => {
       null,
       interfaceDraft(null, { interface: "eth2", vlans: ["10", "4095"] }),
       RANGES,
-      [],
-      { luaFile: "", authMode: "local" },
+      config(),
     );
     assert.deepEqual(issue, { problem: "vlanInvalid", params: { vlan: "4095", min: 1, max: 4094 } });
   });

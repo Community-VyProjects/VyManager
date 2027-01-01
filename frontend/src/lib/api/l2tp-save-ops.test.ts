@@ -4,14 +4,11 @@ import {
   advancedOps,
   advancedProblem,
   authOps,
-  authProblem,
   CALLING_SID,
-  deleteProblem,
   generalOps,
   generalProblem,
   GLOBAL_ITEM,
   ipPoolOps,
-  ipPoolProblem,
   ipsecOps,
   ipsecProblem,
   ipv6PoolOps,
@@ -349,85 +346,6 @@ describe("authentication", () => {
       { op: "set_auth_protocols", value: "mschap-v2" },
     ]);
   });
-
-  it("needs a user for local mode (also unset) and a server for radius mode", () => {
-    const current = { protocols: [], local_users: [], radius: emptyRadius() };
-    assert.equal(authProblem(current, { mode: "", protocols: [] }, 1)?.problem, "localModeNeedsUser");
-    assert.equal(authProblem(current, { mode: "radius", protocols: [] }, 0)?.problem, "radiusModeNeedsServer");
-    assert.equal(authProblem(current, { mode: "noauth", protocols: [] }, 1), null);
-  });
-
-  it("needs a client IPv4 or IPv6 pool for local (also unset) and noauth mode", () => {
-    const withUser = {
-      protocols: [],
-      local_users: [{ username: "u", password: MASKED_SECRET, disabled: false, rate_limit: {} }],
-      radius: emptyRadius(),
-    };
-    assert.equal(authProblem(withUser, { mode: "local", protocols: [] }, 0)?.problem, "localModeNeedsPool");
-    assert.equal(authProblem(withUser, { mode: "", protocols: [] }, 0)?.problem, "localModeNeedsPool");
-    assert.equal(authProblem(withUser, { mode: "noauth", protocols: [] }, 0)?.problem, "localModeNeedsPool");
-    // One IPv6 pool alone is enough (the page passes both pool counts together).
-    const config = { ...emptyConfig(), client_ipv6_pools: [{ name: "v6", prefixes: [], delegates: [] }] };
-    const pools = config.client_ip_pools.length + config.client_ipv6_pools.length;
-    assert.equal(authProblem(withUser, { mode: "local", protocols: [] }, pools), null);
-    assert.equal(authProblem(withUser, { mode: "noauth", protocols: [] }, pools), null);
-    // RADIUS mode does not need a pool.
-    const server = { address: "10.0.0.1", disabled: false, backup: false, disable_accounting: false };
-    const withServer = { ...withUser, radius: { ...emptyRadius(), servers: [server] } };
-    assert.equal(authProblem(withServer, { mode: "radius", protocols: [] }, 0), null);
-  });
-});
-
-describe("page deletes the lab verify refuses", () => {
-  const user = (username: string): L2TPLocalUser => ({ username, password: MASKED_SECRET, disabled: false, rate_limit: {} });
-  const server = (address: string): L2TPRadiusServer => ({ address, key: MASKED_SECRET, disabled: false, backup: false, disable_accounting: false });
-  const withAuth = (mode: string | null, users: string[], servers: string[]): L2TPConfigResponse => {
-    const config = emptyConfig();
-    config.authentication = { ...config.authentication, mode, local_users: users.map(user) };
-    config.authentication.radius = { ...config.authentication.radius, servers: servers.map(server) };
-    config.client_ip_pools = [{ name: "P", ranges: ["10.0.0.0/24"] }, { name: "Q", ranges: ["10.0.1.0/24"] }];
-    return config;
-  };
-
-  it("keeps the last local user of local mode (also unset) and the last server of radius mode", () => {
-    assert.equal(deleteProblem(withAuth(null, ["u"], []), { kind: "localUser", username: "u" })?.problem, "localModeNeedsUser");
-    assert.equal(deleteProblem(withAuth("local", ["u"], []), { kind: "localUser", username: "u" })?.problem, "localModeNeedsUser");
-    assert.equal(deleteProblem(withAuth("local", ["u", "v"], []), { kind: "localUser", username: "u" }), null);
-    assert.equal(deleteProblem(withAuth("radius", ["u"], ["192.0.2.1"]), { kind: "localUser", username: "u" }), null);
-    assert.equal(
-      deleteProblem(withAuth("radius", [], ["192.0.2.1"]), { kind: "radiusServer", address: "192.0.2.1" })?.problem,
-      "radiusModeNeedsServer",
-    );
-    assert.equal(deleteProblem(withAuth("local", ["u"], ["192.0.2.1"]), { kind: "radiusServer", address: "192.0.2.1" }), null);
-  });
-
-  it("keeps the last pool of local and noauth mode, counting IPv4 and IPv6 pools together", () => {
-    const one = withAuth("noauth", [], []);
-    one.client_ip_pools = [{ name: "P", ranges: [] }];
-    assert.equal(deleteProblem(one, { kind: "ipPool", name: "P" })?.problem, "localModeNeedsPool");
-    one.client_ipv6_pools = [{ name: "V", prefixes: [], delegates: [] }];
-    assert.equal(deleteProblem(one, { kind: "ipPool", name: "P" }), null);
-    one.client_ip_pools = [];
-    assert.equal(deleteProblem(one, { kind: "ipv6Pool", name: "V" })?.problem, "localModeNeedsPool");
-    one.authentication.mode = "radius";
-    assert.equal(deleteProblem(one, { kind: "ipv6Pool", name: "V" }), null);
-  });
-
-  it("keeps an IPv4 pool another leaf names, but not a default IPv6 pool", () => {
-    const config = withAuth("radius", [], ["192.0.2.1"]);
-    config.default_pool = "P";
-    assert.deepEqual(deleteProblem(config, { kind: "ipPool", name: "P" }), { problem: "poolIsDefault", params: { name: "P" } });
-    config.default_pool = null;
-    config.client_ip_pools = [{ name: "P", ranges: ["10.0.0.0/24"] }, { name: "Q", ranges: ["10.0.1.0/24"], next_pool: "P" }];
-    assert.deepEqual(deleteProblem(config, { kind: "ipPool", name: "P" }), {
-      problem: "poolIsNextPool",
-      params: { name: "P", pool: "Q" },
-    });
-    assert.equal(deleteProblem(config, { kind: "ipPool", name: "Q" }), null);
-    config.client_ipv6_pools = [{ name: "V", prefixes: [], delegates: [] }];
-    config.default_ipv6_pool = "V";
-    assert.equal(deleteProblem(config, { kind: "ipv6Pool", name: "V" }), null);
-  });
 });
 
 // ============================================================================
@@ -738,39 +656,6 @@ describe("client IPv4 pools", () => {
       { op: "delete_client_ip_pool_range" },
       { op: "delete_client_ip_pool_next_pool" },
     ]);
-  });
-
-  it("checks the name, a new range, self next-pool and next-pool without a range", () => {
-    assert.equal(ipPoolProblem(null, { name: "", ranges: [], next_pool: "" }, [])?.problem, "poolNameRequired");
-    assert.equal(ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "" }, [{ name: "p1", ranges: [] }])?.problem, "poolExists");
-    assert.equal(ipPoolProblem(null, { name: ".bad", ranges: [], next_pool: "" }, [])?.problem, "poolNameInvalid");
-    assert.equal(ipPoolProblem(null, { name: "p1", ranges: ["10.0.0.1"], next_pool: "" }, [])?.problem, "rangeInvalid");
-    assert.equal(ipPoolProblem(null, { name: "p1", ranges: ["10.0.0.1-10.0.0.9"], next_pool: "p1" }, [])?.problem, "nextPoolLoop");
-    assert.equal(ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "p2" }, [])?.problem, "nextPoolWithoutRange");
-    // A stored range a newer check would refuse does not block the save.
-    const odd = { name: "p1", ranges: ["odd"] };
-    assert.equal(ipPoolProblem(odd, { name: "p1", ranges: ["odd"], next_pool: "" }, [odd]), null);
-  });
-
-  it("refuses a next-pool chain that comes back to the pool (lab: circular reference)", () => {
-    const r = ["10.0.0.0/24"];
-    // Two pools: A -> B -> A.
-    const two = [{ name: "A", ranges: r }, { name: "B", ranges: r, next_pool: "A" }];
-    assert.deepEqual(ipPoolProblem(two[0], { name: "A", ranges: r, next_pool: "B" }, two), {
-      problem: "nextPoolLoop", params: { pools: "A → B → A" },
-    });
-    // Three pools: a new C -> A -> B -> C.
-    const three = [{ name: "A", ranges: r, next_pool: "B" }, { name: "B", ranges: r, next_pool: "C" }];
-    assert.deepEqual(ipPoolProblem(null, { name: "C", ranges: r, next_pool: "A" }, three), {
-      problem: "nextPoolLoop", params: { pools: "C → A → B → C" },
-    });
-    // A chain that ends, or loops without reaching this pool, is not this pool's loop.
-    const chain = [{ name: "A", ranges: r, next_pool: "B" }, { name: "B", ranges: r, next_pool: "C" }, { name: "C", ranges: r }];
-    assert.equal(ipPoolProblem(null, { name: "D", ranges: r, next_pool: "A" }, chain), null);
-    const otherLoop = [{ name: "A", ranges: r, next_pool: "B" }, { name: "B", ranges: r, next_pool: "A" }];
-    assert.equal(ipPoolProblem(null, { name: "D", ranges: r, next_pool: "A" }, otherLoop), null);
-    // Clearing the stored next-pool of a looped pool breaks the loop.
-    assert.equal(ipPoolProblem(two[0], { name: "A", ranges: r, next_pool: "" }, [{ ...two[0], next_pool: "B" }, two[1]]), null);
   });
 });
 
