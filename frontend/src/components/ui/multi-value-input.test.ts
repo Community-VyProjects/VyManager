@@ -658,7 +658,7 @@ describe("multi-value input", () => {
     for (const section of ["<AddressField", "<IpFields", "<DhcpFields", "<MirrorFields"]) assert.ok(modal.includes(section), section);
     assert.ok(modal.includes('} from "@/components/network/EthernetSubInterfaceFields";'));
     assert.ok(modal.includes("const saved = wirelessWithDrafts(form, drafts);"));
-    assert.ok(modal.includes("wirelessProblem(base, saved, capabilities, others)"));
+    assert.ok(modal.includes("wirelessProblem(original, saved, capabilities, others)"));
     assert.match(modal, /wirelessService\.saveInterface\([^)]*, saved, capabilities\)/);
     // The VLANs go through the shared VLANs tab.
     assert.ok(modal.includes("<InterfaceVlanList") && modal.includes("<InterfaceVlanDialogs"));

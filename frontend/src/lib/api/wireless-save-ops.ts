@@ -457,11 +457,6 @@ function effectiveType(f: WirelessForm, caps: Caps): string {
   return f.wireless_type || wirelessDefault(caps, "type");
 }
 
-/** True when the stored interface is a monitor: the device fails a commit that puts a VLAN on one. */
-export function wirelessTakesNoVlans(iface: Pick<WirelessInterface, "wireless_type">, caps: Caps): boolean {
-  return (iface.wireless_type || wirelessDefault(caps, "type")) === MONITOR;
-}
-
 /** An access point with WPA3 crashes the device's commit unless the `capabilities` node exists. */
 function needsCapabilitiesNode(f: WirelessForm, caps: Caps): boolean {
   return effectiveType(f, caps) === ACCESS_POINT && f.security_kind === "wpa" && f.wpa.mode === WPA3;
@@ -674,7 +669,6 @@ export type WirelessOwnProblemKey =
   | "bssidInvalid"
   | "countryCodeRequired"
   | "stationRadioTaken"
-  | "monitorWithVlans"
   | SecretMaskProblem
   | "passphraseLength"
   | "usernameNeedsPassphrase"
@@ -841,16 +835,6 @@ export function wirelessProblem(
         return own("stationRadioTaken", "basic", { name: other.name, device: n.physical_device || fallback });
       }
     }
-  }
-
-  // A radio in monitor mode carries no VLANs.
-  if (
-    type === MONITOR &&
-    original &&
-    original.vif.length + original.vif_s.length > 0 &&
-    touched((f) => f.wireless_type)
-  ) {
-    return own("monitorWithVlans", "basic");
   }
 
   const shared = subProblem(stored, n, original?.name ?? n.name, sub, MIRROR_ONLY_SUB_RULES);

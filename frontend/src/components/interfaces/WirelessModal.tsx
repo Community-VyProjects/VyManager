@@ -34,7 +34,6 @@ import {
   wirelessProblemTab,
   wirelessSubCapabilities,
   wirelessSupports,
-  wirelessTakesNoVlans,
   wirelessValues,
   wirelessWithDrafts,
   type WirelessDrafts,
@@ -121,12 +120,9 @@ export function WirelessModal({
   const [error, setError] = useState<string | null>(null);
 
   const sub = wirelessSubCapabilities(capabilities);
-  // The VLANs as the page last loaded them.
-  const live = original ? (existing ?? original) : null;
-  // What the save checks against: the leaves as loaded at open, over the VLANs of now.
-  const base = original && live ? { ...original, vif: live.vif, vif_s: live.vif_s } : null;
   const vlans = useInterfaceVlans({
-    live,
+    // The VLANs as the page last loaded them.
+    live: original ? (existing ?? original) : null,
     asParent: wirelessAsVlanParent,
     service: wirelessService,
     capabilities: sub,
@@ -190,7 +186,7 @@ export function WirelessModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const saved = wirelessWithDrafts(form, drafts);
-    const issue = wirelessProblem(base, saved, capabilities, others);
+    const issue = wirelessProblem(original, saved, capabilities, others);
     if (issue) {
       setTab(problemTab(issue));
       setError(problemText(issue));
@@ -511,11 +507,7 @@ export function WirelessModal({
 
               {isEdit && (
                 <TabsContent value="vlans" className="mt-4 space-y-3">
-                  <InterfaceVlanList
-                  vlans={vlans}
-                  disabled={loading}
-                  addDisabled={Boolean(live && wirelessTakesNoVlans(live, capabilities))}
-                />
+                  <InterfaceVlanList vlans={vlans} disabled={loading} />
                 </TabsContent>
               )}
             </Tabs>

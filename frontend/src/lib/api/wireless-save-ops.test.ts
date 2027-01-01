@@ -12,7 +12,6 @@ import {
   wirelessSaveOps,
   wirelessSubCapabilities,
   wirelessSupports,
-  wirelessTakesNoVlans,
   wirelessValues,
   wirelessWithDrafts,
   type WirelessForm,
@@ -1348,29 +1347,6 @@ describe("the VLANs of a wireless interface", () => {
   });
 });
 
-describe("a wireless monitor", () => {
-  it("cannot be made of an interface with VLANs, and takes none", () => {
-    const toMonitor = (over: Partial<WirelessInterface>) => {
-      const stored = accessPoint(true, over);
-      return key(wirelessProblem(stored, edit(stored, (f) => { f.wireless_type = "monitor"; }), CAPS15, NO_OTHERS));
-    };
-    assert.equal(toMonitor({ vif: [vif()] }), "monitorWithVlans");
-    assert.equal(toMonitor({ vif_s: [vifS()] }), "monitorWithVlans");
-    assert.equal(toMonitor({}), null);
-    // Clearing the type leaves the device's default, a monitor.
-    const stored = accessPoint(true, { vif: [vif()] });
-    assert.equal(key(wirelessProblem(stored, edit(stored, (f) => { f.wireless_type = ""; }), CAPS15, NO_OTHERS)), "monitorWithVlans");
-    // A stored state is not refused on another edit, nor is a station.
-    const odd = wlan({ vif: [vif()] });
-    assert.equal(wirelessProblem(odd, edit(odd, (f) => { f.description = "x"; }), CAPS15, NO_OTHERS), null);
-    assert.equal(wirelessProblem(stored, edit(stored, (f) => { f.wireless_type = "station"; }), CAPS15, NO_OTHERS), null);
-
-    assert.equal(wirelessTakesNoVlans({ wireless_type: "monitor" }, CAPS15), true);
-    assert.equal(wirelessTakesNoVlans({ wireless_type: null }, CAPS15), true);
-    for (const type of ["access-point", "station"]) assert.equal(wirelessTakesNoVlans({ wireless_type: type }, CAPS15), false);
-  });
-});
-
 describe("wirelessService", () => {
   it("makes no POST for an empty diff", async () => {
     await withPost({ success: true }, async (posts) => {
@@ -1534,7 +1510,7 @@ describe("the wireless screen's sources", () => {
     assert.ok(modal.includes("lockedIdentity(original, (i) => i.name, form.name)"));
     assert.ok(modal.includes("modalWriteKind(original)"));
     assert.ok(modal.includes("const saved = wirelessWithDrafts(form, drafts);"));
-    assert.ok(modal.includes("wirelessProblem(base, saved, capabilities, others)"));
+    assert.ok(modal.includes("wirelessProblem(original, saved, capabilities, others)"));
     assert.match(modal, /wirelessService\.saveInterface\([^)]*, saved, capabilities\)/);
     assert.ok(modal.includes('<TabsTrigger value="ap">{t("tabs.accessPoint")}</TabsTrigger>'));
     for (const source of screen) assert.ok(!/type="number"|err instanceof Error|AlertCircle|ScrollArea/.test(source));
@@ -1634,7 +1610,6 @@ describe("the wireless screen's sources", () => {
       ["wireless", "validation.bssidInvalid", ""],
       ["wireless", "validation.countryCodeRequired", ""],
       ["wireless", "validation.stationRadioTaken", "device,name"],
-      ["wireless", "validation.monitorWithVlans", ""],
       ["common", "secretIsMask", "field"],
       ["common", "secretContainsMask", "field"],
       ["wireless", "validation.passphraseLength", "max,min"],
