@@ -42,7 +42,6 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { cn } from "@/lib/utils";
 import { ipoeServerService, type IPoEConfigResponse, type IPoECapabilities, type IPoEInterface, type IPoEAuthMac, type IPoERadiusServer, type IPoEClientIPPool, type IPoEClientIPv6Pool } from "@/lib/api/ipoe-server";
-import { luaUsernameInUse } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
@@ -57,6 +56,7 @@ import {
   IPv6PoolModal,
   AdvancedSettingsModal,
 } from "@/components/service/ipoe-server";
+import { useCheckedAccelPppDelete } from "@/hooks/useCheckedAccelPppDelete";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { IPOE_SERVER_TABS } from "@/lib/query-tabs";
 
@@ -86,6 +86,7 @@ const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{c
 function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
+  const checkedDelete = useCheckedAccelPppDelete();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -222,7 +223,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.interface", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.interface"),
-          run: () => ipoeServerService.deleteInterface(subject.name),
+          run: checkedDelete(config, subject, () => ipoeServerService.deleteInterface(subject.name)),
         };
       case "authInterface":
         return {
@@ -230,7 +231,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.authInterface", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.authInterface"),
-          run: () => ipoeServerService.deleteAuthInterface(subject.name),
+          run: checkedDelete(config, subject, () => ipoeServerService.deleteAuthInterface(subject.name)),
         };
       case "authMac": {
         // The last MAC deletes its auth interface, which local mode rejects empty.
@@ -240,7 +241,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.authMac", { mac: subject.mac, iface: subject.iface, mono }),
           failedMessage: t("confirmFailed.authMac"),
-          run: () => ipoeServerService.deleteAuthMac(subject.iface, subject.mac, macs.length <= 1),
+          run: checkedDelete(config, subject, () => ipoeServerService.deleteAuthMac(subject.iface, subject.mac, macs.length <= 1)),
         };
       }
       case "radiusServer":
@@ -249,7 +250,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.radiusServer", { address: subject.address, mono }),
           failedMessage: t("confirmFailed.radiusServer"),
-          run: () => ipoeServerService.deleteRadiusServer(subject.address),
+          run: checkedDelete(config, subject, () => ipoeServerService.deleteRadiusServer(subject.address)),
         };
       case "ipPool":
         return {
@@ -257,7 +258,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.ipPool", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.ipPool"),
-          run: () => ipoeServerService.deleteIPPool(subject.name),
+          run: checkedDelete(config, subject, () => ipoeServerService.deleteIPPool(subject.name)),
         };
       case "ipv6Pool":
         return {
@@ -265,7 +266,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.ipv6Pool", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.ipv6Pool"),
-          run: () => ipoeServerService.deleteIPv6Pool(subject.name),
+          run: checkedDelete(config, subject, () => ipoeServerService.deleteIPv6Pool(subject.name)),
         };
     }
   };
@@ -534,8 +535,8 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Local Auth Tab */}
                 <TabsContent value="local-auth" className="mt-0">
-                  {authMode !== "local" ? (
-                    <Card className="p-6 text-center">
+                  {authMode !== "local" && (
+                    <Card className="p-6 mb-6 text-center">
                       <Shield className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
                       <p className="font-medium">{t("localAuth.inactive")}</p>
                       <p className="text-sm text-muted-foreground mt-1">
@@ -543,107 +544,104 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                         {tc("inlineLabel", { label: t("localAuth.currentMode") })} <Badge variant="outline">{authMode}</Badge>
                       </p>
                     </Card>
-                  ) : (
-                    <>
-                      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <h3 className="font-semibold">{t("localAuth.title")}</h3>
-                          {authInterfaces.length > 0 && (
-                            <Select value={selectedAuthIface} onValueChange={setPickedAuthIface}>
-                              <SelectTrigger
-                                id="ipoe-auth-interface-picker"
-                                aria-label={t("interfaces.interface")}
-                                className="w-36 h-8 text-sm"
-                              >
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {authInterfaces.map((ai) => (
-                                  <SelectItem key={ai.interface} value={ai.interface}>{ai.interface}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          )}
-                          {hasWrite && selectedAuthIfaceData && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-destructive hover:text-destructive"
-                              aria-label={t("deleteRow", { name: selectedAuthIfaceData.interface })}
-                              onClick={() => openConfirm({ kind: "authInterface", name: selectedAuthIfaceData.interface })}
-                              disabled={writeBusy}
-                            >
-                              <Trash2 className="h-4 w-4 mr-1" /> {tc("delete")}
-                            </Button>
-                          )}
-                        </div>
-                        {hasWrite && (
-                          <Button size="sm" onClick={() => { setEditingMac(null); openModal("mac", setShowMacModal); }} disabled={writeBusy}>
-                            <Plus className="h-4 w-4 mr-1" /> {t("localAuth.addMac")}
-                          </Button>
-                        )}
-                      </div>
-
-                      {authInterfaces.length === 0 ? (
-                        <EmptyState icon={Shield} label={t("localAuth.noInterfaces")} />
-                      ) : !selectedAuthIfaceData || selectedAuthIfaceData.macs.length === 0 ? (
-                        <EmptyState icon={Shield} label={t("localAuth.noMacs")} />
-                      ) : (
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>{t("localAuth.macAddress")}</TableHead>
-                              <TableHead>{t("localAuth.ipAddress")}</TableHead>
-                              <TableHead>VLAN</TableHead>
-                              <TableHead>{t("localAuth.rateDown")}</TableHead>
-                              <TableHead>{t("localAuth.rateUp")}</TableHead>
-                              {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {selectedAuthIfaceData.macs.map((mac) => (
-                              <TableRow key={mac.mac} className="group">
-                                <TableCell className="font-mono">{mac.mac}</TableCell>
-                                <TableCell>
-                                  {mac.ip_address ? (
-                                    <code className="text-xs bg-muted px-1.5 py-0.5 rounded">{mac.ip_address}</code>
-                                  ) : "-"}
-                                </TableCell>
-                                <TableCell>{mac.vlan || "-"}</TableCell>
-                                <TableCell>{mac.rate_limit?.download || "-"}</TableCell>
-                                <TableCell>{mac.rate_limit?.upload || "-"}</TableCell>
-                                {hasWrite && (
-                                  <TableCell className="text-right">
-                                    <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8"
-                                        aria-label={t("editRow", { name: mac.mac })}
-                                        onClick={() => { setEditingMac(mac); openModal("mac", setShowMacModal); }}
-                                        disabled={writeBusy}
-                                      >
-                                        <Pencil className="h-4 w-4" />
-                                      </Button>
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8 text-destructive hover:text-destructive"
-                                        aria-label={t("deleteRow", { name: mac.mac })}
-                                        onClick={() => openConfirm({ kind: "authMac", iface: selectedAuthIface, mac: mac.mac })}
-                                        disabled={writeBusy}
-                                      >
-                                        <Trash2 className="h-4 w-4" />
-                                      </Button>
-                                    </div>
-                                  </TableCell>
-                                )}
-                              </TableRow>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h3 className="font-semibold">{t("localAuth.title")}</h3>
+                      {authInterfaces.length > 0 && (
+                        <Select value={selectedAuthIface} onValueChange={setPickedAuthIface}>
+                          <SelectTrigger
+                            id="ipoe-auth-interface-picker"
+                            aria-label={t("interfaces.interface")}
+                            className="w-36 h-8 text-sm"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {authInterfaces.map((ai) => (
+                              <SelectItem key={ai.interface} value={ai.interface}>{ai.interface}</SelectItem>
                             ))}
-                          </TableBody>
-                        </Table>
+                          </SelectContent>
+                        </Select>
                       )}
-                    </>
+                      {hasWrite && selectedAuthIfaceData && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          aria-label={t("deleteRow", { name: selectedAuthIfaceData.interface })}
+                          onClick={() => openConfirm({ kind: "authInterface", name: selectedAuthIfaceData.interface })}
+                          disabled={writeBusy}
+                        >
+                          <Trash2 className="h-4 w-4 mr-1" /> {tc("delete")}
+                        </Button>
+                      )}
+                    </div>
+                    {hasWrite && (
+                      <Button size="sm" onClick={() => { setEditingMac(null); openModal("mac", setShowMacModal); }} disabled={writeBusy}>
+                        <Plus className="h-4 w-4 mr-1" /> {t("localAuth.addMac")}
+                      </Button>
+                    )}
+                  </div>
+
+                  {authInterfaces.length === 0 ? (
+                    <EmptyState icon={Shield} label={t("localAuth.noInterfaces")} />
+                  ) : !selectedAuthIfaceData || selectedAuthIfaceData.macs.length === 0 ? (
+                    <EmptyState icon={Shield} label={t("localAuth.noMacs")} />
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t("localAuth.macAddress")}</TableHead>
+                          <TableHead>{t("localAuth.ipAddress")}</TableHead>
+                          <TableHead>VLAN</TableHead>
+                          <TableHead>{t("localAuth.rateDown")}</TableHead>
+                          <TableHead>{t("localAuth.rateUp")}</TableHead>
+                          {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {selectedAuthIfaceData.macs.map((mac) => (
+                          <TableRow key={mac.mac} className="group">
+                            <TableCell className="font-mono">{mac.mac}</TableCell>
+                            <TableCell>
+                              {mac.ip_address ? (
+                                <code className="text-xs bg-muted px-1.5 py-0.5 rounded">{mac.ip_address}</code>
+                              ) : "-"}
+                            </TableCell>
+                            <TableCell>{mac.vlan || "-"}</TableCell>
+                            <TableCell>{mac.rate_limit?.download || "-"}</TableCell>
+                            <TableCell>{mac.rate_limit?.upload || "-"}</TableCell>
+                            {hasWrite && (
+                              <TableCell className="text-right">
+                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    aria-label={t("editRow", { name: mac.mac })}
+                                    onClick={() => { setEditingMac(mac); openModal("mac", setShowMacModal); }}
+                                    disabled={writeBusy}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8 text-destructive hover:text-destructive"
+                                    aria-label={t("deleteRow", { name: mac.mac })}
+                                    onClick={() => openConfirm({ kind: "authMac", iface: selectedAuthIface, mac: mac.mac })}
+                                    disabled={writeBusy}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            )}
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
                   )}
                 </TabsContent>
 
@@ -961,9 +959,8 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showAuthModal}
         onOpenChange={setShowAuthModal}
         onSuccess={onSuccess}
-        currentMode={config.authentication.mode}
+        config={config}
         capabilities={capabilities}
-        luaUsernameInUse={luaUsernameInUse(config.interfaces)}
       />
       <RadiusSettingsModal
         key={`radius-settings-${modalKeys.radiusSettings}`}
@@ -988,8 +985,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         onSuccess={onSuccess}
         existingInterface={editingInterface}
         capabilities={capabilities}
-        configuredInterfaces={config.interfaces.map((iface) => iface.interface)}
-        context={{ luaFile: config.lua_file, authMode }}
+        config={config}
       />
       <AuthMacModal
         key={`mac-${modalKeys.mac}`}
@@ -1016,7 +1012,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         onOpenChange={setShowIPPoolModal}
         onSuccess={onSuccess}
         existingPool={editingIPPool}
-        poolNames={config.client_ip_pools.map((pool) => pool.name)}
+        pools={config.client_ip_pools}
       />
       <IPv6PoolModal
         key={`ipv6-pool-${modalKeys.ipv6Pool}`}

@@ -108,6 +108,7 @@ import {
 } from "@/lib/pppoe/sessionLabels";
 import { sessionFilterProblem, sessionInNumberFilters, type SessionNumberFilters } from "@/lib/pppoe/sessionFilters";
 import { Loads } from "@/lib/overlapping-reads";
+import { useCheckedAccelPppDelete } from "@/hooks/useCheckedAccelPppDelete";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { PPPOE_SERVER_TABS } from "@/lib/query-tabs";
 
@@ -208,6 +209,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("pppoeServer");
   const ts = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
+  const checkedDelete = useCheckedAccelPppDelete();
 
   // `loading` covers the first load and Retry; `refreshing` covers the reload
   // after a save, so open dialogs stay mounted while it runs.
@@ -624,7 +626,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.interface", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.interface"),
-          run: () => pppoeServerService.deleteInterface(subject.name),
+          run: checkedDelete(config, subject, () => pppoeServerService.deleteInterface(subject.name)),
         };
       case "localUser":
         return {
@@ -632,7 +634,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.localUser", { name: subject.username, mono }),
           failedMessage: t("confirmFailed.localUser"),
-          run: () => pppoeServerService.deleteLocalUser(subject.username),
+          run: checkedDelete(config, subject, () => pppoeServerService.deleteLocalUser(subject.username)),
         };
       case "radiusServer":
         return {
@@ -640,7 +642,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.radiusServer", { address: subject.address, mono }),
           failedMessage: t("confirmFailed.radiusServer"),
-          run: () => pppoeServerService.deleteRadiusServer(subject.address),
+          run: checkedDelete(config, subject, () => pppoeServerService.deleteRadiusServer(subject.address)),
         };
       case "ipPool":
         return {
@@ -648,7 +650,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.ipPool", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.ipPool"),
-          run: () => pppoeServerService.deleteIPPool(subject.name),
+          run: checkedDelete(config, subject, () => pppoeServerService.deleteIPPool(subject.name)),
         };
       case "ipv6Pool":
         return {
@@ -656,7 +658,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
           title: tc("delete"),
           description: t.rich("confirm.ipv6Pool", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.ipv6Pool"),
-          run: () => pppoeServerService.deleteIPv6Pool(subject.name),
+          run: checkedDelete(config, subject, () => pppoeServerService.deleteIPv6Pool(subject.name)),
         };
     }
   };

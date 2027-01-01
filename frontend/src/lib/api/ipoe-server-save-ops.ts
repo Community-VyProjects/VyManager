@@ -19,6 +19,14 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
 import { isMacAddress } from "../validators/mac-address";
 import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
+import {
+  type AccelPppModeProblem,
+  type AccelPppPoolDraft,
+  type AccelPppPoolNameProblem,
+  authModeProblem as modeProblem,
+  poolNameProblem,
+  takenAwayProblem,
+} from "./accel-ppp-rules";
 import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
 import {
   firstDuplicate,
@@ -158,9 +166,13 @@ export function generalProblem(
   return !text(draft.lua_file) && luaUsernameInUse(current.interfaces) ? saveIssue("luaFileInUse") : null;
 }
 
-/** Lab verify: lua-username works only with radius mode (the unset mode is local). */
-export function authModeProblem(draft: string, luaInUse: boolean): SaveIssue<"luaUsernameNeedsRadius"> | null {
-  return luaInUse && text(draft) !== "radius" ? saveIssue("luaUsernameNeedsRadius") : null;
+/** Lab verify: lua-username works only with radius mode (the unset mode is local), and each mode has its needs. */
+export function authModeProblem(
+  current: IPoEConfigResponse,
+  draft: string,
+): SaveIssue<"luaUsernameNeedsRadius" | AccelPppModeProblem> | null {
+  if (luaUsernameInUse(current.interfaces) && text(draft) !== "radius") return saveIssue("luaUsernameNeedsRadius");
+  return modeProblem(current, draft);
 }
 
 // ============================================================================
@@ -188,7 +200,8 @@ export type IPoEInterfaceProblem =
   | "vlanMonWithoutVlan"
   | "relayWithoutGiaddr"
   | "luaUsernameWithoutLuaFile"
-  | "luaUsernameWithoutRadius";
+  | "luaUsernameWithoutRadius"
+  | AccelPppModeProblem;
 
 /** The first VLAN entry that is not an id or a start-end range inside the lab range, or null. */
 export function invalidVlan(vlans: string[], range: NumberRange): string | null {
@@ -201,24 +214,16 @@ export function invalidVlan(vlans: string[], range: NumberRange): string | null 
   return null;
 }
 
-/** Global settings the lab verify reads for an interface's lua-username. */
-export interface IPoEInterfaceContext {
-  luaFile: string | null | undefined;
-  /** Effective authentication mode (the lab default is local). */
-  authMode: string;
-}
-
 /** Combinations the lab commit rejects (service_ipoe-server.py verify). */
 export function interfaceProblem(
   current: IPoEInterface | null,
   draft: IPoEInterfaceDraft,
   ranges: IPoERanges,
-  configured: string[],
-  context: IPoEInterfaceContext,
+  config: IPoEConfigResponse,
 ): SaveIssue<IPoEInterfaceProblem> | null {
   const name = text(draft.interface);
   if (!name) return saveIssue("interfaceRequired");
-  if (!current && configured.includes(name)) return saveIssue("interfaceExists");
+  if (!current && config.interfaces.some((entry) => entry.interface === name)) return saveIssue("interfaceExists");
   const vlans = textList(draft.vlans);
   const badVlan = invalidVlan(vlans, ranges.vlan);
   if (badVlan !== null) return saveIssue("vlanInvalid", { vlan: badVlan, ...ranges.vlan });
@@ -226,10 +231,14 @@ export function interfaceProblem(
   if (draft.vlan_mon && vlans.length === 0) return saveIssue("vlanMonWithoutVlan");
   if (text(draft.dhcp_relay) && !text(draft.giaddr)) return saveIssue("relayWithoutGiaddr");
   if (text(draft.lua_username)) {
-    if (!text(context.luaFile)) return saveIssue("luaUsernameWithoutLuaFile");
-    if (context.authMode !== "radius") return saveIssue("luaUsernameWithoutRadius");
+    if (!text(config.lua_file)) return saveIssue("luaUsernameWithoutLuaFile");
+    if (text(config.authentication.mode) !== "radius") return saveIssue("luaUsernameWithoutRadius");
   }
-  return null;
+  if (!current) return null;
+  // Its client subnet or DHCP relay may be the only source of client addresses.
+  const edited = { ...current, client_subnet: draft.client_subnet, external_dhcp: { dhcp_relay: draft.dhcp_relay } };
+  const interfaces = config.interfaces.map((entry) => (entry.interface === current.interface ? edited : entry));
+  return takenAwayProblem(config, { ...config, interfaces });
 }
 
 /** Ops for one interface; `current` null creates it. The item is the interface. */
@@ -492,30 +501,8 @@ export function radiusSettingsOps(current: IPoERadiusSettings, draft: IPoERadius
 // Client IPv4 pools
 // ============================================================================
 
-export interface IPoEIPPoolDraft {
-  name: string;
-  ranges: string[];
-  next_pool: string;
-}
-
-export type IPoEIPPoolProblem = "poolNameRequired" | "poolExists" | "nextPoolSelf" | "nextPoolWithoutRange";
-
-export function ipPoolProblem(
-  current: IPoEClientIPPool | null,
-  draft: IPoEIPPoolDraft,
-  configured: string[],
-): SaveIssue<IPoEIPPoolProblem> | null {
-  const name = text(draft.name);
-  if (!name) return saveIssue("poolNameRequired");
-  if (!current && configured.includes(name)) return saveIssue("poolExists");
-  if (text(draft.next_pool) === name) return saveIssue("nextPoolSelf");
-  // Lab verify: a pool with next-pool must contain a range.
-  if (text(draft.next_pool) && textList(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
-  return null;
-}
-
 /** Ops for one pool; `current` null creates it. The item is the pool name. */
-export function ipPoolOps(current: IPoEClientIPPool | null, draft: IPoEIPPoolDraft): BatchOperation[] {
+export function ipPoolOps(current: IPoEClientIPPool | null, draft: AccelPppPoolDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "create_pool" });
   multi(ops, "set_pool_range", "delete_pool_range", current?.ranges, draft.ranges);
@@ -544,8 +531,7 @@ export interface IPoEIPv6PoolDraft {
 }
 
 export type IPoEIPv6PoolProblem =
-  | "poolNameRequired"
-  | "poolExists"
+  | AccelPppPoolNameProblem
   | "prefixRequired"
   | "prefixPipe"
   | "maskRange"
@@ -568,9 +554,8 @@ export function ipv6PoolProblem(
   ranges: IPoERanges,
   configured: string[],
 ): SaveIssue<IPoEIPv6PoolProblem> | null {
-  const name = text(draft.name);
-  if (!name) return saveIssue("poolNameRequired");
-  if (!current && configured.includes(name)) return saveIssue("poolExists");
+  const named = poolNameProblem(draft.name, !current, configured);
+  if (named) return named;
   const prefixes = draft.prefixes.filter((row) => filled(row.prefix, row.mask));
   if (prefixes.some((row) => !text(row.prefix))) return saveIssue("prefixRequired");
   // The router splits `prefix|mask` on the bar, so a prefix cannot hold one.

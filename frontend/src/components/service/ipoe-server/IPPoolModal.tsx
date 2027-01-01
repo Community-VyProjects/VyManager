@@ -18,7 +18,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoEClientIPPool } from "@/lib/api/ipoe-server";
-import { ipPoolProblem, type IPoEIPPoolDraft } from "@/lib/api/ipoe-server-save-ops";
+import { type AccelPppPoolDraft, ipPoolProblem } from "@/lib/api/accel-ppp-rules";
 import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { OptionalText } from "@/components/ui/optional-text";
@@ -28,13 +28,14 @@ interface IPPoolModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingPool: IPoEClientIPPool | null;
-  /** Every configured IPv4 pool name: next-pool picks one, Add rejects them. */
-  poolNames: string[];
+  /** Every configured IPv4 pool: next-pool picks one, Add rejects their names, the loop check walks them. */
+  pools: IPoEClientIPPool[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
-export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPPoolModalProps) {
+export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools }: IPPoolModalProps) {
   const t = useTranslations("ipoeServer");
+  const ta = useTranslations("accelPpp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
 
@@ -52,10 +53,10 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
   };
 
   const handleSubmit = async () => {
-    const draft: IPoEIPPoolDraft = { name, ranges: withDraftValue(ranges, rangeDraft), next_pool: nextPool };
-    const issue = ipPoolProblem(existingPool, draft, poolNames);
+    const draft: AccelPppPoolDraft = { name, ranges: withDraftValue(ranges, rangeDraft), next_pool: nextPool };
+    const issue = ipPoolProblem(existingPool, draft, pools);
     if (issue) {
-      setError(t(`poolChecks.${issue.problem}`, issue.params));
+      setError(ta(issue.problem, issue.params));
       return;
     }
 
@@ -110,7 +111,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
             <NamedListSelect
               id="ipoe-next-pool"
               value={nextPool}
-              names={poolNames.filter((pool) => pool !== (existingPool?.name ?? name.trim()))}
+              names={pools.map((pool) => pool.name).filter((pool) => pool !== (existingPool?.name ?? name.trim()))}
               onValueChange={setNextPool}
               disabled={loading}
             />

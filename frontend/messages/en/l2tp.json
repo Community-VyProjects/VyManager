@@ -2,9 +2,6 @@
   "examplePlaceholder": "e.g. {example}",
   "leaveBlankToKeep": "Leave blank to keep current",
   "poolName": "Pool Name",
-  "poolNameRequired": "Pool name is required",
-  "poolExists": "Pool {name} already exists",
-  "poolNameInvalid": "Pool name {name} must start with a letter, digit, - or _ and contain only letters, digits and _ - . +",
   "timeout": "Timeout",
   "priority": "Priority",
   "adding": "Adding...",
@@ -173,10 +170,7 @@
     "modeLocal": "Local",
     "modeRadius": "RADIUS",
     "modeNoauth": "No authentication",
-    "protocols": "Authentication Protocols",
-    "localModeNeedsUser": "Local mode needs at least one local user",
-    "localModeNeedsPool": "Local and no-authentication modes need at least one client IPv4 or IPv6 pool",
-    "radiusModeNeedsServer": "RADIUS mode needs at least one RADIUS server"
+    "protocols": "Authentication Protocols"
   },
   "radiusSettings": {
     "updateFailed": "Failed to update RADIUS settings",
@@ -247,12 +241,7 @@
     "description": "Configure an IPv4 client address pool.",
     "ranges": "Ranges",
     "rangePlaceholder": "192.168.100.0/24 or 192.168.1.1-192.168.1.254",
-    "nextPool": "Next Pool",
-    "rangeInvalid": "Range {value} must be an IPv4 prefix or a start-end range inside one /24",
-    "nextPoolLoop": "The next-pool chain comes back to this pool: {pools}",
-    "nextPoolWithoutRange": "A pool with a next pool needs at least one range",
-    "poolIsDefault": "Pool {name} is the default pool; pick another default pool first",
-    "poolIsNextPool": "Pool {name} is the next pool of {pool}; change that pool first"
+    "nextPool": "Next Pool"
   },
   "ipv6Pool": {
     "saveFailed": "Failed to save IPv6 pool",

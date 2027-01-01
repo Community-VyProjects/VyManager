@@ -228,10 +228,6 @@
     "disableAccounting": "Disable Accounting"
   },
   "poolChecks": {
-    "poolNameRequired": "Pool name is required",
-    "poolExists": "A pool with this name already exists",
-    "nextPoolSelf": "A pool cannot be its own next pool",
-    "nextPoolWithoutRange": "A pool with a next pool needs at least one range",
     "prefixRequired": "Every prefix row needs a prefix",
     "prefixPipe": "Prefix {prefix} cannot contain |",
     "maskRange": "Prefix {prefix}: mask must be a whole number from {min} to {max}",

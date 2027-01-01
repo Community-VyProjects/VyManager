@@ -1,6 +1,7 @@
 // English is the source of truth: one JSON file per namespace, registered here
 // (keep alphabetical). Other locales use the same file names under
 // messages/<locale>/; a missing file or key falls back to English.
+import accelPpp from "./accelPpp.json";
 import accessList from "./accessList.json";
 import admin from "./admin.json";
 import appsCatalog from "./appsCatalog.json";
@@ -137,6 +138,7 @@ import wireless from "./wireless.json";
 import wwan from "./wwan.json";
 
 const messages = {
+  accelPpp,
   accessList,
   admin,
   appsCatalog,
