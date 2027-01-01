@@ -63,6 +63,8 @@ interface PseudoEthernetModalProps {
   onSuccess: () => void;
   /** A VLAN of the interface was saved or deleted: the page reloads the config and this dialog stays open. */
   onVlanChange: () => void;
+  /** The page is reloading the config: the listed VLANs may be from before the last save. */
+  refreshing: boolean;
   capabilities: PseudoEthernetCapabilities | null;
   /** The other configured pseudo-ethernet interfaces. */
   others: PseudoEthernetPeer[];
@@ -80,6 +82,7 @@ export function PseudoEthernetModal({
   onOpenChange,
   onSuccess,
   onVlanChange,
+  refreshing,
   capabilities,
   others,
   existing,
@@ -312,7 +315,7 @@ export function PseudoEthernetModal({
 
               {isEdit && (
                 <TabsContent value="vlans" className="mt-4 space-y-3">
-                  <InterfaceVlanList vlans={vlans} disabled={loading} />
+                  <InterfaceVlanList vlans={vlans} disabled={loading || refreshing} />
                 </TabsContent>
               )}
             </Tabs>

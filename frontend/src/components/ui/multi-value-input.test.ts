@@ -736,7 +736,7 @@ describe("multi-value input", () => {
     for (const section of ["AddressField", "IpFields", "DhcpFields", "MirrorFields"]) {
       assert.match(peth, new RegExp(`<${section}\\b[^>]*\\bdisabled=\\{loading\\}`), section);
     }
-    assert.ok(peth.includes("<InterfaceVlanList vlans={vlans} disabled={loading} />"));
+    assert.ok(peth.includes("<InterfaceVlanList vlans={vlans} disabled={loading || refreshing} />"));
     const vlans = read("src/components/interfaces/InterfaceVlans.tsx");
     assert.equal(vlans.match(/<Button\b/g)?.length, 3);
     assert.equal(vlans.match(/disabled=\{disabled\}/g)?.length, 2);
@@ -746,7 +746,7 @@ describe("multi-value input", () => {
     for (const section of ["AddressField", "DhcpFields"]) {
       assert.match(veth, new RegExp(`<${section}\\b[^>]*\\bdisabled=\\{loading\\}`), section);
     }
-    assert.ok(veth.includes("<InterfaceVlanList vlans={vlans} disabled={loading} addDisabled={storedNetns} />"));
+    assert.ok(veth.includes("<InterfaceVlanList vlans={vlans} disabled={loading || refreshing} addDisabled={storedNetns} />"));
     // And the WWAN dialog, which has every shared section and no VLANs.
     const wwan = read("src/components/interfaces/WwanModal.tsx");
     for (const section of ["AddressField", "IpFields", "DhcpFields", "MirrorFields"]) {
@@ -757,6 +757,13 @@ describe("multi-value input", () => {
     for (const section of ["AddressField", "IpFields", "DhcpFields", "MirrorFields", "WirelessSecurityFields", "WirelessCapabilityFields"]) {
       // Their handlers are inline arrows, so the attributes are spanned up to the closing `/>`.
       assert.match(wireless, new RegExp(`<${section}\\s(?:(?!\\/>)[\\s\\S])*\\bdisabled=\\{loading\\}`), section);
+    }
+    assert.ok(wireless.includes("<InterfaceVlanList vlans={vlans} disabled={loading || refreshing} />"));
+    // A row opened mid-reload would seed the dialog from the config before the save.
+    const page = read("src/app/network/interfaces/page.tsx");
+    assert.equal(page.match(/onVlanChange=\{reload\}\n\s*refreshing=\{refreshing\}/g)?.length, 3);
+    for (const [tag] of page.matchAll(/<Button\b[^\n]*aria-label=\{tc\("(?:edit|delete)"\)\}[^\n]*>/g)) {
+      assert.ok(tag.includes("disabled={refreshing}"), tag);
     }
   });
 

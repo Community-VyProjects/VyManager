@@ -81,6 +81,8 @@ interface WirelessModalProps {
   onSuccess: () => void;
   /** A VLAN of the interface was saved or deleted: the page reloads the config and this dialog stays open. */
   onVlanChange: () => void;
+  /** The page is reloading the config: the listed VLANs may be from before the last save. */
+  refreshing: boolean;
   capabilities: WirelessCapabilities | null;
   /** The other configured wireless interfaces. */
   others: WirelessPeer[];
@@ -98,6 +100,7 @@ export function WirelessModal({
   onOpenChange,
   onSuccess,
   onVlanChange,
+  refreshing,
   capabilities,
   others,
   existing,
@@ -507,7 +510,7 @@ export function WirelessModal({
 
               {isEdit && (
                 <TabsContent value="vlans" className="mt-4 space-y-3">
-                  <InterfaceVlanList vlans={vlans} disabled={loading} />
+                  <InterfaceVlanList vlans={vlans} disabled={loading || refreshing} />
                 </TabsContent>
               )}
             </Tabs>

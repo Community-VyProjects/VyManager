@@ -2648,7 +2648,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("vxlan") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVxlan(vx)} aria-label={tc("delete")} disabled={refreshing}>
@@ -2810,7 +2810,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("dummy") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openDummyModal(dum)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openDummyModal(dum)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteDummy(dum)} aria-label={tc("delete")} disabled={refreshing}>
@@ -2884,7 +2884,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("geneve") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openGeneveModal(gnv)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openGeneveModal(gnv)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteGeneve(gnv)} aria-label={tc("delete")} disabled={refreshing}>
@@ -2955,7 +2955,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("l2tpv3") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openL2tpv3Modal(iface)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openL2tpv3Modal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteL2tpv3(iface)} aria-label={tc("delete")} disabled={refreshing}>
@@ -3022,7 +3022,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("input") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingInput(ifb)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingInput(ifb)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteInput(ifb)} aria-label={tc("delete")} disabled={refreshing}>
@@ -3090,7 +3090,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("loopback") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openLoopbackModal(lo)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openLoopbackModal(lo)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteLoopback(lo)} aria-label={tc("delete")} disabled={refreshing}>
@@ -3182,7 +3182,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                   {canWriteType("macsec") && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)} aria-label={tc("edit")}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
                                       <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteMacsec(iface)} aria-label={tc("delete")} disabled={refreshing}>
@@ -3269,7 +3269,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("pppoe") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPppoeModal(iface)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPppoeModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePppoe(iface)} aria-label={tc("delete")} disabled={refreshing}>
@@ -3372,7 +3372,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("pseudo-ethernet") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPseudoEthernetModal(iface)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPseudoEthernetModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePseudoEthernet(iface)} aria-label={tc("delete")} disabled={refreshing}>
@@ -3449,7 +3449,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("sstpc") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingSstpc(iface)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingSstpc(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteSstpc(iface)} aria-label={tc("delete")} disabled={refreshing}>
@@ -3729,7 +3729,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                       {canWriteType("vpp") && (
                                         <>
-                                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVppModal({ data: iface, subType })} aria-label={tc("edit")}>
+                                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVppModal({ data: iface, subType })} aria-label={tc("edit")} disabled={refreshing}>
                                             <Pencil className="h-3.5 w-3.5" />
                                           </Button>
                                           <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVpp({ name: iface.name, subType })} aria-label={tc("delete")} disabled={refreshing}>
@@ -4513,6 +4513,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
         onOpenChange={setPseudoEthernetModalOpen}
         onSuccess={reload}
         onVlanChange={reload}
+        refreshing={refreshing}
         capabilities={pseudoEthernetCapabilities}
         others={pseudoEthernetInterfaces.filter((i) => i.name !== editingPseudoEthernet?.name)}
         // As the last load has it, so the dialog's VLAN list follows a VLAN save.
@@ -4545,6 +4546,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
         onOpenChange={setVirtualEthernetModalOpen}
         onSuccess={reload}
         onVlanChange={reload}
+        refreshing={refreshing}
         capabilities={virtualEthernetCapabilities}
         netnsNames={virtualEthernetNetnsNames}
         others={virtualEthernetInterfaces.filter((i) => i.name !== editingVirtualEthernet?.name)}
@@ -4586,6 +4588,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
         onOpenChange={setWirelessModalOpen}
         onSuccess={reload}
         onVlanChange={reload}
+        refreshing={refreshing}
         capabilities={wirelessCapabilities}
         others={wirelessInterfaces.filter((i) => i.name !== editingWireless?.name)}
         // As the last load has it, so the dialog's VLAN list follows a VLAN save.

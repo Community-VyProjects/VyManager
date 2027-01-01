@@ -1,9 +1,9 @@
 /**
  * Batch ops and save checks for the ethernet screen: the interface itself and
- * its vif, vif-s and vif-c sub-interfaces (ethernet, bond, pseudo-ethernet or
- * virtual-ethernet parent; a bridge parent has vif only). The bond, bridge,
- * pseudo-ethernet, virtual-ethernet, WWAN and wireless interface levels reuse
- * the shared sub-level form, normalizer, emit and checks from here; the bond
+ * its vif, vif-s and vif-c sub-interfaces (ethernet, bond, pseudo-ethernet,
+ * virtual-ethernet or wireless parent; a bridge parent has vif only). The bond,
+ * bridge, pseudo-ethernet, virtual-ethernet, WWAN and wireless interface levels
+ * reuse the shared sub-level form, normalizer, emit and checks from here; the bond
  * interface also the EAPoL ones.
  *
  * Each dialog edits one form. A create diffs it against the empty form, an

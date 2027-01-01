@@ -135,7 +135,7 @@ type InterfaceVlans = ReturnType<typeof useInterfaceVlans>;
 
 interface InterfaceVlanListProps {
   vlans: InterfaceVlans;
-  /** The interface dialog is saving. */
+  /** The interface dialog is saving, or the page is reloading the VLANs. */
   disabled: boolean;
   /** The device takes no new VLAN on this interface. */
   addDisabled?: boolean;
