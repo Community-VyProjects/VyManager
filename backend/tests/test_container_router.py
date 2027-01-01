@@ -131,6 +131,7 @@ def client(monkeypatch, commit, show, shell):
     @app.middleware("http")
     async def record_loop(request, call_next):
         loop_threads.add(threading.current_thread())
+        request.state.instance = {"id": "i1", "name": "lab", "vyos_version": commit["version"]}
         return await call_next(request)
 
     app.include_router(router)
@@ -342,6 +343,7 @@ def test_batch_empty_is_500(client):
     ("get", "/vyos/container/config", None),
     ("post", "/vyos/container/batch", {"operations": []}),
     ("get", "/vyos/container/images", None),
+    ("get", "/vyos/container/image/running?container_name=web", None),
     ("post", "/vyos/container/log", {"container_name": "web"}),
 ])
 def test_session_400_passes_through(client, monkeypatch, method, path, body):
@@ -358,6 +360,7 @@ def test_session_400_passes_through(client, monkeypatch, method, path, body):
     ("get", "/vyos/container/capabilities", None),
     ("get", "/vyos/container/config", None),
     ("get", "/vyos/container/images", None),
+    ("get", "/vyos/container/image/running?container_name=web", None),
     ("post", "/vyos/container/log", {"container_name": "web"}),
 ])
 def test_unexpected_error_is_500(client, monkeypatch, method, path, body):
@@ -503,3 +506,58 @@ def test_file_path_outside_the_base_is_400(client, shell, path):
     resp = client.http.get("/vyos/container/file", params={"path": path})
     assert resp.status_code == 400, resp.text
     assert shell["commands"] == []
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("post", "/vyos/container/image/pull", {"image": "nginx:1.27"}),
+    ("post", "/vyos/container/image/delete-ref", {"image": "nginx:1.27"}),
+    ("post", "/vyos/container/image/update", {"container_name": "web"}),
+    ("post", "/vyos/container/image/delete", {"container_name": "web"}),
+    ("post", "/vyos/container/restart", {"container_name": "web"}),
+    ("get", "/vyos/container/base-dir", None),
+    ("post", "/vyos/container/base-dir", None),
+    ("post", "/vyos/container/mkdir", {"paths": ["/config/containers/web"]}),
+    ("post", "/vyos/container/touch", {"paths": ["/config/containers/web/a"]}),
+    ("get", "/vyos/container/file?path=/config/containers/web/a", None),
+    ("post", "/vyos/container/file", {"path": "/config/containers/web/a", "content": "x"}),
+    ("post", "/vyos/container/rmdir", {"path": "/config/containers/web"}),
+])
+def test_an_unexpected_error_of_a_command_is_a_500_with_a_detail(client, monkeypatch, method, path, body):
+    """Without a detail the screens take a 500 for an answer that was lost on the way."""
+    async def boom(*_args, **_kwargs):
+        raise RuntimeError("T-boom")
+
+    monkeypatch.setattr(f"{ROUTER}._run_container_gql_command", boom)
+    monkeypatch.setattr(f"{ROUTER}._get_ssh_connection", boom)
+    resp = getattr(client.http, method)(path, **({"json": body} if body is not None else {}))
+    assert resp.status_code == 500, resp.text
+    assert resp.json()["detail"] == "Internal server error"
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "1.5", None])
+def test_file_handlers_answer_whatever_version_the_instance_has(client, commit, shell, version):
+    """The stored version is nullable; the handlers read it from the instance, not from the API service."""
+    commit["version"] = version
+    shell["stdout"] = "exists\n"
+    path = "/config/containers/web"
+    assert client.http.get("/vyos/container/base-dir").json() == {"exists": True}
+    for resp in (
+        client.http.post("/vyos/container/base-dir"),
+        client.http.post("/vyos/container/mkdir", json={"paths": [path]}),
+        client.http.post("/vyos/container/touch", json={"paths": [f"{path}/a"]}),
+        client.http.get("/vyos/container/file", params={"path": f"{path}/a"}),
+        client.http.post("/vyos/container/file", json={"path": f"{path}/a", "content": "x"}),
+        client.http.post("/vyos/container/rmdir", json={"path": path}),
+    ):
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["success"] is True
+    assert shell["commands"] == [
+        "test -d /config/containers && echo exists || echo missing",
+        "sudo mkdir -p /config/containers",
+        f"sudo mkdir -p {path}",
+        f"sudo touch {path}/a",
+        f"sudo cat {path}/a",
+        f"sudo cp {path}/a {path}/a.bak 2>/dev/null || true",
+        f"sudo tee {path}/a > /dev/null",
+        f"sudo rm -rf {path}",
+    ]

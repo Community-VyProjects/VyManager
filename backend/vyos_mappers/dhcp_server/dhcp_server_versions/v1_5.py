@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Tuple
 from gql_show import KEY_VARIABLE, EnumValue, Variable, op_field
 from vyos_builders.value_checks import choice, interface_name, route_map_name
 
-from ..dhcp_server import DDNS_DOMAIN_KINDS, DDNS_SCALAR_FIELDS, DHCPServerMapper
+from ..dhcp_server import DDNS_DOMAIN_KINDS, DDNS_SCALAR_FIELDS, DHCPServerMapper, relay_agent_value
 from ..dhcp_server_catalog import LEAF_RANGES
 
 # Lab validators of the 1.5-only leaves.
@@ -180,14 +180,6 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
 
     # ==================== Client Class ====================
 
-    def _class_value(self, value: str, label: str) -> str:
-        cleaned = str(value or "").strip()
-        if not cleaned:
-            raise ValueError(f"{label} requires a value")
-        if "|" in cleaned:
-            raise ValueError(f"{label} value cannot contain '|'")
-        return cleaned
-
     def get_client_class(self, name: str) -> List[str]:
         # The lab client-class tag regex is the route-map name regex.
         return ["service", "dhcp-server", "client-class", route_map_name("client-class name", name or "")]
@@ -202,18 +194,16 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
         return self.get_client_class(name) + ["disable"]
 
     def get_client_class_circuit_id(self, name: str, value: str) -> List[str]:
-        cleaned = self._class_value(value, "circuit-id")
         return self.get_client_class(name) + [
-            "relay-agent-information", "circuit-id", cleaned,
+            "relay-agent-information", "circuit-id", relay_agent_value("circuit-id", value),
         ]
 
     def get_client_class_circuit_id_path(self, name: str) -> List[str]:
         return self.get_client_class(name) + ["relay-agent-information", "circuit-id"]
 
     def get_client_class_remote_id(self, name: str, value: str) -> List[str]:
-        cleaned = self._class_value(value, "remote-id")
         return self.get_client_class(name) + [
-            "relay-agent-information", "remote-id", cleaned,
+            "relay-agent-information", "remote-id", relay_agent_value("remote-id", value),
         ]
 
     def get_client_class_remote_id_path(self, name: str) -> List[str]:

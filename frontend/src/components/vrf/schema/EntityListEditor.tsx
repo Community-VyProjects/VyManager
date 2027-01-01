@@ -19,6 +19,7 @@ import { schemaDeleteOps } from "@/lib/api/vrf-schema-save-ops";
 import { EntityGroupSpec } from "./types";
 import { SchemaEditor } from "./SchemaEditor";
 import { groupScope } from "./messageKeys";
+import { useSchemaProblemText } from "./useSchemaProblemText";
 import { useSchemaText } from "./useSchemaText";
 import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
@@ -72,6 +73,7 @@ export function EntityListEditor<K extends string>({
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
   const st = useSchemaText();
+  const problemText = useSchemaProblemText(groupScope(group), group.schema);
   const groupLabel = st.group(group, "label", group.label);
   const entities = entityMap(rawParent, group.rawKey);
   const ids = Object.keys(entities).sort();
@@ -112,6 +114,8 @@ export function EntityListEditor<K extends string>({
 
   // Throws the device or translated error, which the confirm dialog shows.
   const deleteEntity = async (id: string) => {
+    const refused = group.deleteCheck?.(id, rawParent);
+    if (refused) throw new Error(problemText(refused));
     markBusy(true);
     try {
       await vrfService.batchConfigure(schemaDeleteOps(group, prefix, id, ids));
@@ -221,6 +225,7 @@ export function EntityListEditor<K extends string>({
           contextArgs={[...contextArgs, editId]}
           createOp={Object.hasOwn(entities, editId) ? undefined : group.createOp}
           clientClasses={clientClasses}
+          siblings={ids.filter((id) => id !== editId).map((id) => entities[id])}
           canWrite={canWrite}
           onSaved={onRefresh}
         />

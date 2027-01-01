@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -18,8 +19,16 @@ import { Label } from "@/components/ui/label";
 import {
   dhcpServerService,
   type DHCPClientClass,
+  type DHCPSharedNetwork,
 } from "@/lib/api/dhcp-server";
-import { clientClassOperations, duplicateClassName, type ClientClassDraft } from "./dhcp-client-class";
+import type { ClientClassIssue } from "@/lib/api/dhcp-client-class";
+import {
+  clientClassOperations,
+  draftProblem,
+  duplicateClassName,
+  removeProblem,
+  type ClientClassDraft,
+} from "./dhcp-client-class";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { isTagName } from "@/lib/validators/tag-name";
@@ -29,6 +38,10 @@ interface DHCPClientClassModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   classes: DHCPClientClass[];
+  /** The shared networks, whose subnets and ranges name the classes. */
+  networks: DHCPSharedNetwork[];
+  /** The page re-reads the device: `classes` and `networks` can still be the ones before the last save. */
+  refreshing: boolean;
 }
 
 type Draft = ClientClassDraft;
@@ -46,6 +59,8 @@ export function DHCPClientClassModal({
   onOpenChange,
   onSuccess,
   classes,
+  networks,
+  refreshing,
 }: DHCPClientClassModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
@@ -54,6 +69,22 @@ export function DHCPClientClassModal({
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busy = loading || refreshing;
+
+  // Another class in the form: the last refusal was not about it.
+  const editDraft = (next: Draft) => {
+    setDraft(next);
+    setError(null);
+  };
+
+  const issueText = ({ problem, params, field }: ClientClassIssue) =>
+    t(problem, {
+      field: field === "remote_id" ? t("clientClass.remoteId") : t("clientClass.circuitId"),
+      name: "",
+      users: "",
+      value: "",
+      ...params,
+    });
 
   const saveDraft = async () => {
     const name = draft.name.trim();
@@ -63,6 +94,11 @@ export function DHCPClientClassModal({
     }
     if (duplicateClassName(name, rows, draft.originalName)) {
       setError(t("clientClass.nameTaken"));
+      return;
+    }
+    const problem = draftProblem(draft, rows, networks);
+    if (problem) {
+      setError(issueText(problem));
       return;
     }
     setLoading(true);
@@ -83,15 +119,21 @@ export function DHCPClientClassModal({
     }
   };
 
-  const removeClass = async (name: string) => {
+  const removeClass = async (item: DHCPClientClass) => {
+    const problem = removeProblem(item, rows, networks);
+    if (problem) {
+      setError(issueText(problem));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       await dhcpServerService.batchConfigure({
         network_name: "_global",
-        operations: [{ op: "delete_client_class", value: name }],
+        operations: [{ op: "delete_client_class", value: item.name }],
       });
       onSuccess();
+      if (draft.originalName === item.name) setDraft(emptyDraft());
     } catch (err) {
       setError(caughtMessage(err, t("clientClass.deleteFailed")));
     } finally {
@@ -113,7 +155,7 @@ export function DHCPClientClassModal({
             {t("clientClass.description")}
           </DialogDescription>
         </DialogHeader>
-        <fieldset disabled={loading} className="space-y-3 min-w-0">
+        <fieldset disabled={busy} className="space-y-3 min-w-0">
           {rows.length === 0 && (
             <p className="text-sm text-muted-foreground">{t("clientClass.none")}</p>
           )}
@@ -122,9 +164,9 @@ export function DHCPClientClassModal({
               <button
                 type="button"
                 className="text-left"
-                disabled={loading}
+                disabled={busy}
                 onClick={() =>
-                  setDraft({
+                  editDraft({
                     name: item.name,
                     disable: item.disable,
                     circuitId: item.circuit_id ?? "",
@@ -133,7 +175,10 @@ export function DHCPClientClassModal({
                   })
                 }
               >
-                <p className="font-medium">{item.name}</p>
+                <p className="font-medium">
+                  {item.name}
+                  {item.disable && <Badge variant="outline" className="ml-2">{tc("disabled")}</Badge>}
+                </p>
                 <p className="text-xs text-muted-foreground">
                   {[item.circuit_id && t("clientClass.circuit", { id: item.circuit_id }), item.remote_id && t("clientClass.remote", { id: item.remote_id })]
                     .filter(Boolean)
@@ -144,8 +189,8 @@ export function DHCPClientClassModal({
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={() => removeClass(item.name)}
-                disabled={loading}
+                onClick={() => removeClass(item)}
+                disabled={busy}
                 aria-label={tc("removeValue", { value: item.name })}
               >
                 <Trash2 className="h-4 w-4" />
@@ -189,11 +234,11 @@ export function DHCPClientClassModal({
           <FormErrorLine message={error} />
         </fieldset>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setDraft(emptyDraft())} disabled={loading}>
+          <Button variant="outline" onClick={() => editDraft(emptyDraft())} disabled={busy}>
             <Plus className="h-4 w-4 mr-2" />
             {t("clientClass.new")}
           </Button>
-          <Button onClick={saveDraft} disabled={loading || !draft.name.trim()}>
+          <Button onClick={saveDraft} disabled={busy || !draft.name.trim()}>
             {loading ? tc("saving") : t("clientClass.save")}
           </Button>
         </DialogFooter>

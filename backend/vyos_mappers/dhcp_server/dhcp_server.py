@@ -3,9 +3,11 @@
 Commands both lab template trees have live on this class. A command only one
 version has lives on that version's subclass in ``dhcp_server_versions``.
 """
+import re
 from abc import abstractmethod
 from typing import Any, Dict, List, Sequence, Tuple
 from gql_show import KEY_VARIABLE, EnumValue, op_field
+from vyos_builders.value_checks import unquoted
 from ..base import VersionedNodeMapper
 from .config_parse import parse_config as parse_dhcp_server_config
 from .dhcp_server_catalog import LEAF_RANGES, catalog_payload, delete_path, option_ranges, set_path
@@ -16,6 +18,8 @@ RANGES: Dict[str, Dict[str, int]] = {
     "lease": {"min": 0, "max": 4294967295},
     "client_prefix_length": LEAF_RANGES["client-prefix-length"],
 }
+
+_HEX_VALUE = re.compile(r"0x[0-9A-Fa-f]+")
 
 # Container-level behavior leaves of the Kea dynamic-dns-update node.
 DDNS_SCALAR_FIELDS: Tuple[str, ...] = (
@@ -46,6 +50,16 @@ _DDNS_DOMAIN_METHODS: Tuple[str, ...] = (
     "get_ddns_domain_dns_server_port",
     "get_ddns_domain_dns_server_port_path",
 )
+
+
+def relay_agent_value(label: str, value: str) -> str:
+    """A client-class ``relay-agent-information`` value: hex after a leading ``0x``, any other text as it is."""
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        raise ValueError(f"{label} requires a value")
+    if cleaned.startswith("0x") and not _HEX_VALUE.fullmatch(cleaned):
+        raise ValueError(f"{label} must be hexadecimal after 0x")
+    return unquoted(label, cleaned)
 
 
 class DHCPServerMapper(VersionedNodeMapper):

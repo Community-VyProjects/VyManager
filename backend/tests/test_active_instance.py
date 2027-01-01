@@ -397,6 +397,12 @@ def test_a_status_read_is_of_the_instance_its_permission_was_checked_on(monkeypa
     (separators, "list_separators", ()),
     (separators, "batch_separators", (separators.SeparatorBatchRequest(),)),
     (container, "check_base_dir", ()),
+    (container, "create_base_dir", ()),
+    (container, "create_container_dirs", (container.ContainerMkdirRequest(paths=["/config/containers/web"]),)),
+    (container, "touch_container_files", (container.ContainerTouchRequest(paths=["/config/containers/web/a"]),)),
+    (container, "read_container_file", ("/config/containers/web/a",)),
+    (container, "write_container_file", (container.ContainerFileWriteRequest(path="/config/containers/web/a", content=""),)),
+    (container, "remove_container_dir", (container.ContainerRmdirRequest(path="/config/containers/web"),)),
 ])
 def test_a_route_of_an_administrator_without_an_instance_says_what_to_do(monkeypatch, module, handler, args, token, hint):
     """The permission check lets an administrator through, so the handler answers."""

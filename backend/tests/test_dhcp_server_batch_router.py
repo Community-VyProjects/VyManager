@@ -198,7 +198,7 @@ def test_batch_short_multi_arg_value_is_400(client, op, value, count):
         "client-class name must start with a letter, digit, hyphen or underscore and contain only "
         "letters, digits, hyphen, underscore, dot and plus",
     ),
-    ("set_client_class_circuit_id", "c1|ge-0|x", 2, "circuit-id value cannot contain '|'"),
+    ("set_client_class_circuit_id", "c1|0xA|x", 2, "circuit-id must be hexadecimal after 0x"),
 ])
 def test_batch_extra_part_names_the_value_count(client, op, value, count, refusal):
     resp = _post(client, [{"op": op, "value": value}])
