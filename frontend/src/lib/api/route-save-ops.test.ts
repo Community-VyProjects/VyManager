@@ -962,6 +962,15 @@ describe("routeRuleProblem", () => {
     assert.equal(key(burst, CAPS14), null);
   });
 
+  it("takes the served table names only", () => {
+    const other = { ...CAPS15, values: { ...CAPS15.values, tables: ["other"] } };
+    const f = base();
+    f.set_table = "other";
+    assert.equal(key(f, other), null);
+    f.set_table = "main";
+    assert.equal(key(f, other), "setTableRange");
+  });
+
   it("checks every capability range with {min}/{max}", () => {
     const cases: [(f: RouteRuleForm) => void, string, number, number, "route" | "route6"][] = [
       [(f) => { f.protocol = "icmp"; f.icmp_type = "3"; f.icmp_code = "256"; }, "icmpCodeRange", 0, 255, "route"],

@@ -104,6 +104,13 @@ describe("natRuleProblem", () => {
     assert.equal(natRuleProblem("source", null, fullSource(), FQDN, CAPS), null);
   });
 
+  it("takes the served source translation keywords only", () => {
+    const other = { ...CAPS, values: { ...CAPS.values, source_translation_keywords: ["other"] } };
+    const stored = { ...SOURCE, translation: null };
+    assert.equal(natRuleProblem("source", stored, { ...ruleFields("source", stored), translationAddress: "other" }, FQDN, other), null);
+    assert.equal(natRuleProblem("source", stored, { ...ruleFields("source", stored), translationAddress: "masquerade" }, FQDN, other)?.problem, "translationAddressInvalid");
+  });
+
   it("names the value a check refuses", () => {
     const base = ruleFields("source", SOURCE);
     const check = (patch: Partial<NATRuleFields>) => natRuleProblem("source", SOURCE, { ...base, ...patch }, FQDN, CAPS);

@@ -127,6 +127,12 @@ describe("interface checks", () => {
     }
   });
 
+  it("keeps a stored mode the screen does not know, and defaults to static", () => {
+    const stored = { prefix: "2001:db8::/64", disabled: false, mode: "other", interface: null };
+    assert.equal(prefixDraft(stored).mode, "other");
+    assert.equal(prefixDraft({ ...stored, mode: null }).mode, "static");
+  });
+
   it("checks prefix rows: address or prefix, unique after trim, forwarding interface in interface mode", () => {
     const row = prefixDraft(null);
     assert.deepEqual(prefixProblem({ ...row, prefix: " " }, []), { problem: "prefixRequired", params: {} });

@@ -802,6 +802,9 @@ describe("advancedOps", () => {
     assert.equal(advancedProblem(draft([{ delay: "5", sessions: "1" }, { delay: "5 ", sessions: "2" }]), CAPS)?.problem,
       "duplicatePadoDelay");
     assert.equal(advancedProblem(draft([{ delay: "0", sessions: "1" }]), CAPS)?.problem, "padoDelayInvalid");
+    const other = { ...CAPS, values: { pado_delay_keywords: ["other"] } };
+    assert.equal(advancedProblem(draft([{ delay: "other", sessions: "1" }]), other), null);
+    assert.equal(advancedProblem(draft([{ delay: "disable", sessions: "1" }]), other)?.problem, "padoDelayInvalid");
     assert.equal(advancedProblem(draft([{ delay: "", sessions: "1" }]), CAPS)?.problem, "padoDelayRequired");
     assert.equal(advancedProblem(draft([{ delay: "disable", sessions: "300" }, { delay: "5", sessions: "200" }]), CAPS), null);
   });

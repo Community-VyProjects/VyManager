@@ -781,6 +781,11 @@ describe("save checks", () => {
     }
     f.parameters.ipv6_flowlabel = CUSTOM_UNTYPED;
     assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "flowlabelInvalid", params: { min: "0x0", max: "0xfffff" }, lists: { keywords: ["inherit"] } });
+    const other = { ...CAPS15, values: { ...CAPS15.values, flowlabel_keywords: ["other"] } };
+    f.parameters.ipv6_flowlabel = "other";
+    assert.equal(vxlanProblem(null, f, other, CTX), null);
+    f.parameters.ipv6_flowlabel = "inherit";
+    assert.equal(vxlanProblem(null, f, other, CTX)?.problem, "flowlabelInvalid");
   });
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {

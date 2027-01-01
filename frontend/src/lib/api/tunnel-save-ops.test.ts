@@ -777,6 +777,14 @@ describe("tunnelProblem", () => {
         bad,
       );
     }
+    const other = { ...CAPS15, values: { ...CAPS15.values, encaplimit_keywords: ["other"], flowlabel_keywords: ["other"] } };
+    for (const [field, keyword, expected] of [
+      ["parameters_ipv6_encaplimit", "none", "encaplimitInvalid"],
+      ["parameters_ipv6_flowlabel", "inherit", "flowlabelInvalid"],
+    ] as const) {
+      assert.equal(key(null, v6((f) => (f[field] = "other")), {}, other), null, field);
+      assert.equal(key(null, v6((f) => (f[field] = keyword)), {}, other), expected);
+    }
   });
 
   it("checks the 6rd prefixes like the lab", () => {
