@@ -1,4 +1,5 @@
 {
+  "empty": "No VLAN sub-interfaces are configured.",
   "fields": {
     "parentInterface": "Parent Interface",
     "selectParentInterface": "Select parent interface",

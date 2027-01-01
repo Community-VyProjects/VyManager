@@ -22,9 +22,6 @@
     "description": "Modify the configuration of this pseudo-ethernet interface",
     "failed": "Failed to update interface"
   },
-  "vlans": {
-    "empty": "No VLAN sub-interfaces are configured."
-  },
   "delete": {
     "title": "Delete Interface: {name}",
     "confirm": "Are you sure you want to delete this pseudo-ethernet interface? This action cannot be undone.",

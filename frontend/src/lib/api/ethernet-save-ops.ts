@@ -1,9 +1,9 @@
 /**
  * Batch ops and save checks for the ethernet screen: the interface itself and
- * its vif, vif-s and vif-c sub-interfaces (ethernet, bond, pseudo-ethernet or
- * virtual-ethernet parent; a bridge parent has vif only). The bond, bridge,
- * pseudo-ethernet, virtual-ethernet, WWAN and wireless interface levels reuse
- * the shared sub-level form, normalizer, emit and checks from here; the bond
+ * its vif, vif-s and vif-c sub-interfaces (ethernet, bond, pseudo-ethernet,
+ * virtual-ethernet or wireless parent; a bridge parent has vif only). The bond,
+ * bridge, pseudo-ethernet, virtual-ethernet, WWAN and wireless interface levels
+ * reuse the shared sub-level form, normalizer, emit and checks from here; the bond
  * interface also the EAPoL ones.
  *
  * Each dialog edits one form. A create diffs it against the empty form, an
@@ -60,7 +60,7 @@ import { isFamilyAddressOrPrefix } from "../validators/ip-address";
 // Leaf lists
 // ============================================================================
 
-/** MTU an interface (ethernet or bond parent) has when its `mtu` leaf is unset. A VLAN has no default. */
+/** MTU an interface (the parent of a VLAN) has when its `mtu` leaf is unset. A VLAN has no default. */
 const PARENT_DEFAULT_MTU = 1500;
 
 const DHCP_FLAGS = ["mtu", "no_default_route"] as const;
@@ -149,13 +149,12 @@ type SubFeature =
 
 /**
  * What the shared address/IP/DHCP/mirror fields and their checks need: the
- * whole of it for an interface type without VLAN levels (WWAN, wireless).
+ * whole of it for an interface type without VLAN levels (WWAN).
  */
 export interface SubLeafCapabilities {
   supports: Record<SubFeature, boolean>;
   values: SubLeafValueLists;
-  /** A type without an `mtu` leaf (wireless) serves no `mtu` range; the MTU is then not checked. */
-  ranges: Record<Exclude<SubLeafRangeKey, "mtu">, NumberRange> & { mtu?: NumberRange };
+  ranges: Record<SubLeafRangeKey, NumberRange>;
   /** The verify rules of the parent's VLAN levels; unset: the ethernet ones. */
   rules?: SubRules;
   /**
@@ -167,9 +166,9 @@ export interface SubLeafCapabilities {
 
 /**
  * The same with what the VLAN dialogs read on top (the vif-s protocols, the
- * VLAN id range), for an ethernet, pseudo-ethernet or virtual-ethernet
- * interface and for a VLAN of an ethernet, bond, pseudo-ethernet or
- * virtual-ethernet parent.
+ * VLAN id range), for an ethernet, pseudo-ethernet, virtual-ethernet or
+ * wireless interface and for a VLAN of an ethernet, bond, pseudo-ethernet,
+ * virtual-ethernet or wireless parent.
  */
 export interface SubInterfaceCapabilities extends SubLeafCapabilities {
   values: SubInterfaceValueLists;
@@ -178,7 +177,7 @@ export interface SubInterfaceCapabilities extends SubLeafCapabilities {
 
 /**
  * Verify rules one level may lack. All hold on an ethernet or bridge interface
- * and on the VLAN levels of an ethernet, bond or pseudo-ethernet parent. The
+ * and on the VLAN levels of an ethernet, bond, pseudo-ethernet or wireless parent. The
  * DHCPv6 ones do not hold on the pseudo-ethernet, WWAN or wireless interface
  * itself; none holds on a virtual-ethernet interface or its VLAN levels, nor
  * on a bridge vif.
@@ -972,7 +971,7 @@ function rangeProblem(field: RangeField, area: ProblemArea, value: string, range
 
 const QOS_RE = /^[:0-7 ]+$/;
 
-/** Effective MTU of an interface (ethernet or bond parent) whose `mtu` may be unset. */
+/** Effective MTU of an interface (the parent of a VLAN) whose `mtu` may be unset, or missing from its tree (wireless). */
 function parentMtu(mtu: string | null | undefined): number {
   return mtu && /^\d+$/.test(mtu.trim()) ? Number(mtu.trim()) : PARENT_DEFAULT_MTU;
 }
