@@ -55,14 +55,16 @@ export function isModeProblem(problem: string): problem is AccelPppModeProblem {
   return (MODE_PROBLEMS as readonly string[]).includes(problem);
 }
 
+/** An unset mode is local. */
+const effectiveMode = (mode: string | null | undefined) => text(mode) || "local";
+
 /**
  * Local mode needs someone to let in, radius mode a server, and local and noauth mode a source of
- * client addresses: a pool, or on IPoE also an interface with a client subnet or a DHCP relay. An
- * unset mode is local.
+ * client addresses: a pool, or on IPoE also an interface with a client subnet or a DHCP relay.
  */
 function modeProblems(config: AccelPppConfig): AccelPppModeProblem[] {
-  const { mode: stored, local_users: users, interfaces: macInterfaces = [], radius } = config.authentication;
-  const mode = text(stored) || "local";
+  const { local_users: users, interfaces: macInterfaces = [], radius } = config.authentication;
+  const mode = effectiveMode(config.authentication.mode);
   const problems: AccelPppModeProblem[] = [];
   if (mode === "local") {
     if (users) {
@@ -83,8 +85,9 @@ function modeProblems(config: AccelPppConfig): AccelPppModeProblem[] {
   return problems;
 }
 
-/** Why the config cannot take the authentication mode `mode`; empty is unset. */
+/** Why the config cannot change to the authentication mode `mode`; a save that keeps the mode is not checked. */
 export function authModeProblem(config: AccelPppConfig, mode: string): SaveIssue<AccelPppModeProblem> | null {
+  if (effectiveMode(mode) === effectiveMode(config.authentication.mode)) return null;
   const [problem] = modeProblems({ ...config, authentication: { ...config.authentication, mode } });
   return problem ? saveIssue(problem) : null;
 }

@@ -571,7 +571,7 @@ describe("lua-username checks from the global side", () => {
     assert.equal(authModeProblem({ ...used, ...ready }, "radius"), null);
     assert.equal(authModeProblem(config(ready), "local"), null);
     // Without lua-username the needs of the mode itself are checked.
-    assert.equal(authModeProblem(config(), "local")?.problem, "localModeNeedsMac");
+    assert.equal(authModeProblem(config({ authentication: { ...authentication, mode: "radius", interfaces: [] } }), "local")?.problem, "localModeNeedsMac");
   });
 });
 

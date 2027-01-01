@@ -19,7 +19,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoEClientIPPool } from "@/lib/api/ipoe-server";
 import { type AccelPppPoolDraft, ipPoolProblem } from "@/lib/api/accel-ppp-rules";
-import { withDraftValue } from "@/lib/multi-value-drafts";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { OptionalText } from "@/components/ui/optional-text";
 
@@ -47,6 +47,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -101,9 +102,9 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools
             label={t("pools.ranges")}
             values={ranges}
             placeholder={t("ipPoolModal.rangePlaceholder")}
-            onChange={setRanges}
+            onChange={editList(setRanges)}
             draft={rangeDraft}
-            onDraftChange={setRangeDraft}
+            onDraftChange={editList(setRangeDraft)}
           />
 
           <div className="space-y-2">

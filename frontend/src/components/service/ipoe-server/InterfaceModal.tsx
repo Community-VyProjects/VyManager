@@ -23,7 +23,7 @@ import { Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEConfigResponse, IPoEInterface } from "@/lib/api/ipoe-server";
 import { interfaceProblem, type IPoEInterfaceDraft } from "@/lib/api/ipoe-server-save-ops";
 import { isModeProblem } from "@/lib/api/accel-ppp-rules";
-import { withDraftValue } from "@/lib/multi-value-drafts";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface InterfaceModalProps {
@@ -67,6 +67,7 @@ export function InterfaceModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const vlanMonSupported = capabilities.features.vlan_mon;
   const values = capabilities.values;
@@ -189,9 +190,9 @@ export function InterfaceModal({
             label={tc("shown.vlans")}
             values={vlans}
             placeholder={t("interfaceModal.vlanPlaceholder")}
-            onChange={setVlans}
+            onChange={editList(setVlans)}
             draft={vlanDraft}
-            onDraftChange={setVlanDraft}
+            onDraftChange={editList(setVlanDraft)}
           />
 
           {vlanMonSupported && (

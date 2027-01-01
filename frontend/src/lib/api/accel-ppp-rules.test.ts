@@ -52,10 +52,13 @@ function withMacs(macs: Record<string, string[]>, parts: Parts = {}): AccelPppCo
 const problemOf = (config: AccelPppConfig, subject: AccelPppDeleteSubject) => deleteProblem(config, subject)?.problem ?? null;
 
 describe("what an authentication mode needs", () => {
+  /** A stored mode that differs from `mode`, so the save changes it. */
+  const from = (mode: string) => (mode === "radius" ? "local" : "radius");
+
   it("is a user for local mode (also unset) and a server for radius mode", () => {
     for (const mode of ["", "  ", "local"]) {
-      assert.deepEqual(authModeProblem(withUsers([]), mode), { problem: "localModeNeedsUser", params: {} });
-      assert.equal(authModeProblem(withUsers(["u"]), mode), null);
+      assert.deepEqual(authModeProblem(withUsers([], { mode: "radius" }), mode), { problem: "localModeNeedsUser", params: {} });
+      assert.equal(authModeProblem(withUsers(["u"], { mode: "noauth" }), mode), null);
     }
     assert.equal(authModeProblem(withUsers(["u"]), "radius")?.problem, "radiusModeNeedsServer");
     assert.equal(authModeProblem(withUsers([], { servers: ["192.0.2.1"], pools: [] }), "radius"), null);
@@ -63,27 +66,35 @@ describe("what an authentication mode needs", () => {
   });
 
   it("is a MAC on every authentication interface for local mode on IPoE", () => {
-    assert.equal(authModeProblem(withMacs({}), "local")?.problem, "localModeNeedsMac");
-    assert.equal(authModeProblem(withMacs({ eth1: ["m1"], eth2: [] }), "")?.problem, "localModeNeedsMac");
-    assert.equal(authModeProblem(withMacs({ eth1: ["m1"] }), ""), null);
-    assert.equal(authModeProblem(withMacs({}), "noauth"), null);
+    const mode = "radius";
+    assert.equal(authModeProblem(withMacs({}, { mode }), "local")?.problem, "localModeNeedsMac");
+    assert.equal(authModeProblem(withMacs({ eth1: ["m1"], eth2: [] }, { mode }), "")?.problem, "localModeNeedsMac");
+    assert.equal(authModeProblem(withMacs({ eth1: ["m1"] }, { mode }), ""), null);
+    assert.equal(authModeProblem(withMacs({}, { mode }), "noauth"), null);
   });
 
   it("is an IPv4 or IPv6 pool for local and noauth mode", () => {
     for (const mode of ["", "local", "noauth"]) {
-      assert.equal(authModeProblem(withUsers(["u"], { pools: [] }), mode)?.problem, "localModeNeedsPool");
-      assert.equal(authModeProblem(withUsers(["u"], { pools: [], v6: ["V"] }), mode), null);
-      assert.equal(authModeProblem(withUsers(["u"], { pools: [], interfaces: [{ interface: "eth1" }] }), mode)?.problem, "localModeNeedsPool");
+      const needs = (parts: Parts) => authModeProblem(withUsers(["u"], { mode: from(mode), pools: [], ...parts }), mode)?.problem ?? null;
+      assert.equal(needs({}), "localModeNeedsPool");
+      assert.equal(needs({ v6: ["V"] }), null);
+      assert.equal(needs({ interfaces: [{ interface: "eth1" }] }), "localModeNeedsPool");
     }
   });
 
   it("is on IPoE a pool, or a client subnet or DHCP relay on any interface", () => {
     const check = (interfaces: AccelPppInterface[], v6: string[] = []) =>
-      authModeProblem(withMacs({ eth1: ["m1"] }, { pools: [], v6, interfaces }), "noauth")?.problem ?? null;
+      authModeProblem(withMacs({ eth1: ["m1"] }, { mode: "radius", pools: [], v6, interfaces }), "noauth")?.problem ?? null;
     assert.equal(check([{ interface: "eth1", client_subnet: " ", external_dhcp: { dhcp_relay: "" } }]), "localModeNeedsAddresses");
     assert.equal(check([{ interface: "eth1" }, { interface: "eth2", client_subnet: "10.0.0.0/24" }]), null);
     assert.equal(check([{ interface: "eth1", external_dhcp: { dhcp_relay: "192.0.2.1" } }]), null);
     assert.equal(check([{ interface: "eth1" }], ["V"]), null);
+  });
+
+  it("is not checked by a save that keeps the mode", () => {
+    for (const [stored, chosen] of [["local", "local"], [null, ""], [null, "local"], ["local", ""], ["noauth", "noauth"], ["radius", "radius"]] as const) {
+      assert.equal(authModeProblem(withUsers([], { mode: stored, pools: [] }), chosen), null, `${stored} -> ${chosen}`);
+    }
   });
 
   it("reports only what an edit takes away", () => {
@@ -222,24 +233,46 @@ describe("the accel-ppp screens", () => {
     .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
     .map((file) => ({ file, source: readFileSync(join(SRC, file), "utf8") }));
 
-  it("check a pool and its next pool only here", () => {
-    const users = sources.filter(({ source }) => /\.saveIPPool\(/.test(source));
-    assert.ok(users.length >= 3, "no pool dialogs found");
-    for (const { file, source } of users) {
-      assert.match(source, /ipPoolProblem\(existingPool, \w+, pools\)/, file);
-      assert.match(source, /import \{[^}]*\bipPoolProblem\b[^}]*\} from "@\/lib\/api\/accel-ppp-rules";/, file);
+  /** The dialogs that call the service method `save`: each stops on the issue of `check`. */
+  const assertChecked = (save: RegExp, check: RegExp, atLeast: number) => {
+    const dialogs = sources.filter(({ file, source }) => file.endsWith("Modal.tsx") && save.test(source));
+    assert.ok(dialogs.length >= atLeast, `${save}: ${dialogs.length} dialogs`);
+    for (const { file, source } of dialogs) {
+      const [, body] = source.match(/const issue = (.*?);\n/s) ?? [];
+      assert.match(body ?? "", check, file);
+      assert.match(source, /const issue = [^;]*;\n {4}if \(issue\) \{\n(?: {6}.*\n)* {6}return;\n {4}\}\n/, file);
     }
+  };
+
+  it("check a pool and its next pool only here", () => {
+    assertChecked(/\.saveIPPool\(/, /^ipPoolProblem\(existingPool, \w+, pools\)$/, 3);
     const copies = sources.filter(({ source }) => /"(?:nextPool\w*|poolNameRequired|localModeNeeds\w*)"/.test(source));
     assert.deepEqual(copies.map(({ file }) => file), ["lib/api/accel-ppp-rules.ts"]);
   });
 
+  it("check the chosen authentication mode", () => {
+    const accel = /(?:ipoe|pppoe)ServerService\.updateAuth(?:Mode|Settings)\(|l2tpService\.updateAuthSettings\(/;
+    assertChecked(accel, /^authModeProblem\(config, (?:draft\.)?mode\)$/, 3);
+    assertChecked(/ipoeServerService\.saveInterface\(/, /^interfaceProblem\(existingInterface, draft, capabilities\.ranges, config\)$/, 1);
+  });
+
   it("check every page delete but the whole service's", () => {
-    const pages = sources.filter(({ source }) => /\.deleteIPPool\(/.test(source) && /pageConfirm/.test(source));
+    const pages = sources.filter(({ file, source }) => file.endsWith("page.tsx") && /\.deleteIPPool\(/.test(source));
     assert.ok(pages.length >= 3, "no accel-ppp pages found");
+    const WHOLE = /^delete(?:IPoEServer|PPPoEServer|L2TP|IPSecSettings)$/;
     for (const { file, source } of pages) {
-      const deletes = [...source.matchAll(/run: (.*Service\.delete(\w+)\(.*)/g)].filter(([, , name]) => !/Server$|^L2TP$|^IPSecSettings$/.test(name) || name === "RadiusServer");
+      assert.match(source, /const checkedDelete = useCheckedAccelPppDelete\(\);/, file);
+      const deletes = [...source.matchAll(/(.*)\b\w+Service\.(delete\w+)\(/g)].filter(([, , name]) => !WHOLE.test(name));
       assert.ok(deletes.length >= 4, file);
-      for (const [, run] of deletes) assert.match(run, /^checkedDelete\(config, subject, \(\) => /, `${file}: ${run}`);
+      for (const [, before, name] of deletes) assert.match(before, /run: checkedDelete\(config, subject, \(\) => $/, `${file}: ${name}`);
     }
+  });
+
+  it("show the IPoE MAC entries in every mode: local mode needs one before it can be chosen", () => {
+    const page = sources.find(({ file }) => file === "app/service/ipoe-server/page.tsx")?.source ?? "";
+    const tab = page.slice(page.indexOf('<TabsContent value="local-auth"'), page.indexOf('<TabsContent value="radius"'));
+    // The mode decides the note alone; the table and its Add button stand beside it.
+    assert.deepEqual(tab.match(/authMode\b.*/g), ['authMode !== "local" && (', "authMode}</Badge>"]);
+    assert.match(tab, /\{authMode !== "local" && \(\n\s*<Card [^]*?<\/Card>\n\s*\)\}\n\s*<div [^]*openModal\("mac", setShowMacModal\)/);
   });
 });

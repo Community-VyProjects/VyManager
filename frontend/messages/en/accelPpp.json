@@ -2,7 +2,7 @@
   "poolNameRequired": "Pool name is required",
   "poolExists": "Pool {name} already exists",
   "poolNameInvalid": "Pool name {name} must start with a letter, digit, - or _ and contain only letters, digits and _ - . +",
-  "rangeInvalid": "Range {value} must be an IPv4 prefix or a start-end range inside one /24",
+  "rangeInvalid": "Range {value} must be an IPv4 address with a length (a.b.c.d/0-32) or a start-end range inside one /24, start first",
   "nextPoolLoop": "The next-pool chain comes back to this pool: {pools}",
   "nextPoolWithoutRange": "A pool with a next pool needs at least one range",
   "poolIsDefault": "Pool {name} is the default pool; pick another default pool first",
