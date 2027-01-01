@@ -18,7 +18,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network } from "lucide-react";
 import { pppoeServerService, PPPoEIPv4Pool } from "@/lib/api/pppoe-server";
-import { ipPoolProblem, type PPPoEIPPoolDraft } from "@/lib/api/pppoe-server-save-ops";
+import { type AccelPppPoolDraft, ipPoolProblem } from "@/lib/api/accel-ppp-rules";
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { OptionalText } from "@/components/ui/optional-text";
@@ -28,16 +28,17 @@ interface IPPoolModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingPool: PPPoEIPv4Pool | null;
-  /** Configured IPv4 pool names: Add rejects them, next-pool picks from them. */
-  poolNames: string[];
+  /** Every configured IPv4 pool: next-pool picks one, Add rejects their names, the loop check walks them. */
+  pools: PPPoEIPv4Pool[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
-export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPPoolModalProps) {
+export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools }: IPPoolModalProps) {
   const t = useTranslations("pppoeServerSettings");
+  const ta = useTranslations("accelPpp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
-  const [draft, setDraft] = useState<PPPoEIPPoolDraft>(() => ({
+  const [draft, setDraft] = useState<AccelPppPoolDraft>(() => ({
     name: existingPool?.name || "",
     ranges: existingPool?.ranges || [],
     next_pool: existingPool?.next_pool || "",
@@ -48,20 +49,17 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
 
-  const update = (patch: Partial<PPPoEIPPoolDraft>) => setDraft((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<AccelPppPoolDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    const saved: PPPoEIPPoolDraft = { ...draft, ranges: withDraftValue(draft.ranges, rangeDraft) };
-    const issue = ipPoolProblem(existingPool, saved, poolNames);
+    const saved: AccelPppPoolDraft = { ...draft, ranges: withDraftValue(draft.ranges, rangeDraft) };
+    const issue = ipPoolProblem(existingPool, saved, pools);
     if (issue) {
-      const { problem, params } = issue;
-      setError(problem === "poolNameRequired" || problem === "poolExists" || problem === "poolNameInvalid"
-        ? t(problem, params)
-        : t(`ipPool.${problem}`, params));
+      setError(ta(issue.problem, issue.params));
       return;
     }
     setLoading(true);
@@ -116,7 +114,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
             <NamedListSelect
               id="pppoe-pool-next"
               value={draft.next_pool}
-              names={poolNames.filter((name) => name !== (existingPool?.name ?? draft.name.trim()))}
+              names={pools.map((pool) => pool.name).filter((name) => name !== (existingPool?.name ?? draft.name.trim()))}
               onValueChange={(next_pool) => update({ next_pool })}
               disabled={loading}
             />

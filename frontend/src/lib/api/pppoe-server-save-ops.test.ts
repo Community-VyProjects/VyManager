@@ -4,13 +4,11 @@ import {
   advancedOps,
   advancedProblem,
   authOps,
-  authProblem,
   generalOps,
   generalProblem,
   interfaceOps,
   interfaceProblem,
   ipPoolOps,
-  ipPoolProblem,
   ipv6PoolOps,
   ipv6PoolProblem,
   isVlanValue,
@@ -22,7 +20,6 @@ import {
   radiusServerProblem,
   radiusSettingsOps,
   radiusSettingsProblem,
-  isPoolRange,
   type PPPoEAdvancedDraft,
   type PPPoEGeneralDraft,
   type PPPoELocalUserDraft,
@@ -350,20 +347,6 @@ describe("authOps", () => {
       { op: "delete_auth_any_login" },
     ]);
   });
-
-  it("rejects a mode the lab verify refuses with nothing configured for it", () => {
-    assert.equal(authProblem(auth, { mode: "local", protocols: [], any_login: false })?.problem, "localModeNeedsUser");
-    assert.equal(authProblem(auth, { mode: "radius", protocols: [], any_login: false })?.problem, "radiusModeNeedsServer");
-    assert.equal(authProblem(auth, { mode: "noauth", protocols: [], any_login: false }), null);
-  });
-
-  it("treats an unset mode as local, any-login included", () => {
-    const auth = config().authentication;
-    assert.equal(authProblem(auth, { mode: "", protocols: [], any_login: false })?.problem, "localModeNeedsUser");
-    assert.equal(authProblem(auth, { mode: "  ", protocols: [], any_login: true })?.problem, "localModeNeedsUser");
-    const withUser = { ...auth, local_users: [{ username: "u" } as PPPoELocalUser] };
-    assert.equal(authProblem(withUser, { mode: "", protocols: [], any_login: false }), null);
-  });
 });
 
 describe("localUserOps", () => {
@@ -550,8 +533,6 @@ describe("pools", () => {
       { op: "set_pool_range", value: "10.0.3.0/24" },
       { op: "set_pool_next_pool", value: "p1" },
     ]);
-    assert.equal(ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "" }, ["p1"])?.problem, "poolExists");
-    assert.equal(ipPoolProblem(null, { name: "p3", ranges: [], next_pool: "p1" }, ["p1"])?.problem, "nextPoolWithoutRange");
   });
 
   it("edits an IPv6 pool in place keyed by prefix", () => {
@@ -1065,24 +1046,6 @@ describe("lab formats of the free-text leaves", () => {
     assert.deepEqual(check({ nas_ip_address: "nas" }), { problem: "nasIpAddressInvalid", params: { value: "nas" } });
     assert.deepEqual(check({ dae_server: "2001:db8::1" }), { problem: "daeServerInvalid", params: { value: "2001:db8::1" } });
     assert.equal(check({ source_address: "", nas_ip_address: "" }), null);
-  });
-
-  it("checks pool names and IPv4 pool ranges", () => {
-    for (const range of ["10.0.0.0/24", "10.0.0.5/24", "10.0.0.5/32", "0.0.0.0/0", "10.0.0.5-10.0.0.5", "10.0.0.1-10.0.0.254"]) {
-      assert.equal(isPoolRange(range), true, range);
-    }
-    for (const range of ["10.0.0.0/33", "10.0.0.5", "10.0.0.9-10.0.0.5", "10.0.0.5-10.0.1.3", "010.0.0.1/24", "10.0.0.0/024", "10.0.0.1 -10.0.0.2"]) {
-      assert.equal(isPoolRange(range), false, range);
-    }
-    const pool = (overrides: Partial<{ name: string; ranges: string[]; next_pool: string }>) =>
-      ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "", ...overrides }, []);
-    for (const name of ["p1", "_p", "-p", "p.1+x", "pool_1"]) assert.equal(pool({ name }), null, name);
-    for (const name of [".p", "+p", "p 1", "p/1"]) assert.deepEqual(pool({ name }), { problem: "poolNameInvalid", params: { name } }, name);
-    assert.deepEqual(pool({ ranges: ["10.0.0.0/24", "10.0.0.5"] }), { problem: "rangeInvalid", params: { value: "10.0.0.5" } });
-    // Only added ranges are checked; an edited pool keeps its stored name.
-    const stored = { name: "old name", ranges: ["10.0.0.5"], next_pool: "" };
-    assert.equal(ipPoolProblem(stored, { ...stored, ranges: ["10.0.0.5", "10.0.1.0/24"] }, []), null);
-    assert.equal(ipPoolProblem(stored, { ...stored, ranges: ["10.0.0.5", "10.0.1.9-10.0.1.1"] }, [])?.problem, "rangeInvalid");
   });
 
   it("checks IPv6 pool names and the prefix and delegate rows, naming the row", () => {

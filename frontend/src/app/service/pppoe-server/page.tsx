@@ -1651,7 +1651,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showAuthModal}
         onOpenChange={setShowAuthModal}
         onSuccess={onSuccess}
-        currentAuth={config.authentication}
+        config={config}
         capabilities={capabilities}
       />
       <PPPOptionsModal
@@ -1702,7 +1702,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         onOpenChange={setShowIPPoolModal}
         onSuccess={onSuccess}
         existingPool={editingIPPool}
-        poolNames={config.client_ip_pools.map((pool) => pool.name)}
+        pools={config.client_ip_pools}
       />
       <IPv6PoolModal
         key={`pool6-${modalKeys.ipv6Pool}`}

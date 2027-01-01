@@ -16,15 +16,16 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Key, Loader2 } from "lucide-react";
-import { pppoeServerService, PPPoEAuthentication, PPPoECapabilities } from "@/lib/api/pppoe-server";
-import { authProblem, type PPPoEAuthDraft } from "@/lib/api/pppoe-server-save-ops";
+import { pppoeServerService, PPPoECapabilities, PPPoEConfigResponse } from "@/lib/api/pppoe-server";
+import type { PPPoEAuthDraft } from "@/lib/api/pppoe-server-save-ops";
+import { authModeProblem } from "@/lib/api/accel-ppp-rules";
 import { caughtMessage } from "@/lib/api-error";
 
 interface AuthSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  currentAuth: PPPoEAuthentication;
+  config: PPPoEConfigResponse;
   capabilities: PPPoECapabilities | null;
 }
 
@@ -40,9 +41,11 @@ export function authModeLabels(
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the config on screen. */
-export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, capabilities }: AuthSettingsModalProps) {
+export function AuthSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: AuthSettingsModalProps) {
   const t = useTranslations("pppoeServerSettings");
+  const ta = useTranslations("accelPpp");
   const tc = useTranslations("common");
+  const currentAuth = config.authentication;
   // An empty mode is the unset leaf (the lab default); choosing it deletes the mode.
   const [draft, setDraft] = useState<PPPoEAuthDraft>(() => ({
     mode: currentAuth.mode || "",
@@ -69,9 +72,9 @@ export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, 
   };
 
   const handleSubmit = async () => {
-    const issue = authProblem(currentAuth, draft);
+    const issue = authModeProblem(config, draft.mode);
     if (issue) {
-      setError(t(`auth.${issue.problem}`));
+      setError(ta(issue.problem, issue.params));
       return;
     }
     setLoading(true);

@@ -2,9 +2,6 @@
   "adding": "Adding...",
   "createPool": "Create Pool",
   "poolName": "Pool Name",
-  "poolNameRequired": "Pool name is required",
-  "poolExists": "Pool {name} already exists",
-  "poolNameInvalid": "Pool name {name} must start with a letter, digit, - or _ and use only letters, digits, -, _, . and +",
   "leaveBlankToKeep": "Leave blank to keep current",
   "examplePlaceholder": "e.g. {example}",
   "deny": "Deny",
@@ -90,9 +87,7 @@
     "modeRadius": "RADIUS",
     "modeNoauth": "No Authentication",
     "protocols": "Protocols",
-    "anyLogin": "Any login",
-    "localModeNeedsUser": "Local mode needs at least one local user",
-    "radiusModeNeedsServer": "RADIUS mode needs at least one RADIUS server"
+    "anyLogin": "Any login"
   },
   "pppOptions": {
     "title": "PPP Options",
@@ -199,9 +194,7 @@
     "saveFailed": "Failed to save pool",
     "ranges": "Ranges",
     "rangePlaceholder": "192.168.100.0/24 or 192.168.1.1-192.168.1.254",
-    "nextPool": "Next Pool",
-    "rangeInvalid": "Range {value} must be an IPv4 address with a length (a.b.c.d/0-32) or a start-end range inside one /24, start first",
-    "nextPoolWithoutRange": "A pool with a next pool needs at least one range"
+    "nextPool": "Next Pool"
   },
   "ipv6Pool": {
     "createTitle": "Create IPv6 Pool",

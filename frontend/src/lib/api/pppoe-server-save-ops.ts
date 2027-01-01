@@ -20,12 +20,12 @@ import type {
 } from "./pppoe-server";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
 import { type KeywordIssue, rangeIssue, type SaveIssue, saveIssue, withKeywords } from "../save-issue";
-import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
+import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { isIPv4WithLength } from "../validators/ipv4-prefix";
-import { isPlainName, isTagName } from "../validators/tag-name";
+import { isPlainName } from "../validators/tag-name";
+import { type AccelPppPoolDraft, type AccelPppPoolNameProblem, poolNameProblem } from "./accel-ppp-rules";
 import {
   addedValues,
   changedValue,
@@ -68,18 +68,6 @@ export const CALLING_SID = "calling-sid";
 /** service-name: `[a-zA-Z0-9-]{1,100}`. */
 export const SERVICE_NAME_MAX = 100;
 const SERVICE_NAME = /^[a-zA-Z0-9-]{1,100}$/;
-
-/**
- * A client-ip-pool range: `a.b.c.d/len` (length 0-32, host bits allowed, no bare address) or a
- * `start-end` range of two IPv4 addresses, start not above end, both in one /24 (probed on both labs).
- */
-export function isPoolRange(value: string): boolean {
-  const slash = value.split("/");
-  if (slash.length === 2) return isIPv4WithLength(value);
-  if (!isIPv4Range(value)) return false;
-  const [start, end] = value.split("-");
-  return start.split(".").slice(0, 3).join(".") === end.split(".").slice(0, 3).join(".");
-}
 
 // ============================================================================
 // Normalizers and emit helpers
@@ -219,20 +207,6 @@ export interface PPPoEAuthDraft {
   mode: string;
   protocols: string[];
   any_login: boolean;
-}
-
-export type PPPoEAuthProblem = "localModeNeedsUser" | "radiusModeNeedsServer";
-
-/**
- * Lab verify: local mode needs a local user, radius mode a server. An unset
- * mode is the lab default, local, and fails verify the same way; any-login
- * does not exempt it.
- */
-export function authProblem(current: PPPoEAuthentication, draft: PPPoEAuthDraft): SaveIssue<PPPoEAuthProblem> | null {
-  const mode = text(draft.mode) || "local";
-  if (mode === "local" && current.local_users.length === 0) return saveIssue("localModeNeedsUser");
-  if (mode === "radius" && current.radius.servers.length === 0) return saveIssue("radiusModeNeedsServer");
-  return null;
 }
 
 export function authOps(current: PPPoEAuthentication, draft: PPPoEAuthDraft, anyLoginSupported: boolean): BatchOperation[] {
@@ -517,37 +491,8 @@ export function radiusSettingsOps(current: PPPoERadiusSettings, draft: PPPoERadi
 // Client IPv4 pools
 // ============================================================================
 
-export interface PPPoEIPPoolDraft {
-  name: string;
-  ranges: string[];
-  next_pool: string;
-}
-
-export type PPPoEIPPoolProblem =
-  | "poolNameRequired"
-  | "poolExists"
-  | "poolNameInvalid"
-  | "rangeInvalid"
-  | "nextPoolWithoutRange";
-
-export function ipPoolProblem(
-  current: PPPoEIPv4Pool | null,
-  draft: PPPoEIPPoolDraft,
-  configured: string[],
-): SaveIssue<PPPoEIPPoolProblem> | null {
-  const name = text(draft.name);
-  if (!name) return saveIssue("poolNameRequired");
-  if (!current && configured.includes(name)) return saveIssue("poolExists", { name });
-  if (!current && !isTagName(name)) return saveIssue("poolNameInvalid", { name });
-  const range = addedValues(current?.ranges, draft.ranges).find((value) => !isPoolRange(value));
-  if (range) return saveIssue("rangeInvalid", { value: range });
-  // Lab verify: a pool with next-pool must contain a range.
-  if (text(draft.next_pool) && textList(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
-  return null;
-}
-
 /** Ops for one pool; `current` null creates it. The item is the pool name. */
-export function ipPoolOps(current: PPPoEIPv4Pool | null, draft: PPPoEIPPoolDraft): BatchOperation[] {
+export function ipPoolOps(current: PPPoEIPv4Pool | null, draft: AccelPppPoolDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "create_pool" });
   multi(ops, "set_pool_range", "delete_pool_range", current?.ranges, draft.ranges);
@@ -576,9 +521,7 @@ export interface PPPoEIPv6PoolDraft {
 }
 
 export type PPPoEIPv6PoolProblem =
-  | "poolNameRequired"
-  | "poolExists"
-  | "poolNameInvalid"
+  | AccelPppPoolNameProblem
   | "prefixRequired"
   | "prefixInvalid"
   | "duplicatePrefix"
@@ -601,10 +544,8 @@ export function ipv6PoolProblem(
   ranges: PPPoERanges,
   configured: string[],
 ): SaveIssue<PPPoEIPv6PoolProblem> | null {
-  const name = text(draft.name);
-  if (!name) return saveIssue("poolNameRequired");
-  if (!current && configured.includes(name)) return saveIssue("poolExists", { name });
-  if (!current && !isTagName(name)) return saveIssue("poolNameInvalid", { name });
+  const named = poolNameProblem(draft.name, !current, configured);
+  if (named) return named;
   const prefixes = draft.prefixes.filter((row) => filled(row.prefix, row.mask));
   if (prefixes.some((row) => !text(row.prefix))) return saveIssue("prefixRequired");
   // `isIPv6Prefix` also refuses the `|` that separates the op's value parameters; a kept stored
