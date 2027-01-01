@@ -128,7 +128,6 @@ interface Pending {
   turnsOn?: boolean;
 }
 
-
 const ruleKey = (rule: AnyRule) => `${rule.ip_version}-${rule.rule_id}`;
 
 /** `tcp established:30, close:10` for a custom timeout rule (CLI names and values). */

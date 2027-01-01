@@ -21,7 +21,6 @@ import { keywordOptions } from "@/lib/keyword-options";
 import { BgpDistancePrefixRows, LeafValue, ListLeaf, TextLeaf } from "./BgpLeaves";
 import { useBgpSection } from "./useBgpSection";
 
-
 export interface AfCardProps {
   afi: string;
   /** Every loaded address family: an edit that empties one deletes it. */

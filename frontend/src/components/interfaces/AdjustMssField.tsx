@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 
 import { KeywordValueField } from "@/components/interfaces/KeywordValueField";
+import { keywordOptions } from "@/lib/keyword-options";
 import { CLAMP_MSS_TO_PMTU } from "@/lib/validators/adjust-mss";
 import type { NumberRange } from "@/lib/validators/number-range";
 
@@ -34,7 +35,7 @@ export function AdjustMssField({
     <KeywordValueField
       id={id}
       label={t("adjustMss.label")}
-      keywords={keywords.map((k) => ({ value: k, label: k === CLAMP_MSS_TO_PMTU ? t("adjustMss.clamp") : k }))}
+      keywords={keywordOptions(keywords, { [CLAMP_MSS_TO_PMTU]: t("adjustMss.clamp") })}
       labels={{ none: tc("none"), custom: t("adjustMss.custom") }}
       placeholder={range && tc("rangePlaceholder", range)}
       value={value}
