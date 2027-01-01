@@ -2,7 +2,7 @@
 // plus client-classes. DHCP server is VyOS 1.5+ (capability dhcp_server).
 
 import type { VrfDhcpRangeKey } from "@/lib/api/vrf";
-import { staticMappingCheck } from "@/lib/api/vrf-dhcp-checks";
+import { clientClassCheck, clientClassDeleteCheck, staticMappingCheck } from "@/lib/api/vrf-dhcp-checks";
 import { EntityGroupSpec, FieldKind, FieldSpec } from "./types";
 
 /** Number options and the served bounds of each. */
@@ -135,10 +135,12 @@ export const DHCP_CLIENT_CLASS_GROUP: EntityGroupSpec<VrfDhcpRangeKey> = {
   label: "Client Class",
   rawKey: "client-class",
   createOp: "vrf_dhcp_client_class",
+  deleteCheck: clientClassDeleteCheck,
   idPlaceholder: "class-name",
   schema: [
     {
       title: "Client Class",
+      check: clientClassCheck,
       fields: [
         { op: "vrf_dhcp_client_class_disable", label: "Disable", type: "toggle", path: ["disable"] },
         { op: "vrf_dhcp_client_class_relay_agent_information_circuit_id", label: "Relay circuit-id", type: "text", path: ["relay-agent-information", "circuit-id"] },

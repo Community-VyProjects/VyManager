@@ -346,7 +346,10 @@
     "deleteFailed": "Failed to delete client class",
     "nameInvalid": "Class name may only contain letters, numbers, and . _ - +",
     "nameTaken": "A client class with that name already exists",
-    "saveFailed": "Failed to save client class"
+    "saveFailed": "Failed to save client class",
+    "matchRequired": "An enabled class needs a relay circuit-id or remote-id",
+    "lastEnabled": "At least one client class must be enabled",
+    "inUse": "{name} is still used by {users}. Remove it there first."
   },
   "networkOptions": {
     "title": "{name} options",

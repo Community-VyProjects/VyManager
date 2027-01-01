@@ -346,7 +346,10 @@
     "deleteFailed": "删除客户端类失败",
     "nameInvalid": "类名只能包含字母、数字以及 . _ - +",
     "nameTaken": "已存在同名的客户端类",
-    "saveFailed": "保存客户端类失败"
+    "saveFailed": "保存客户端类失败",
+    "matchRequired": "启用的类需要中继 circuit-id 或 remote-id",
+    "lastEnabled": "必须至少启用一个客户端类",
+    "inUse": "{name} 仍被 {users} 使用。请先在该处移除。"
   },
   "networkOptions": {
     "title": "{name} 选项",

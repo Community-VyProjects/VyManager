@@ -29,8 +29,8 @@ from batch_dispatch import call_with_parts, resolve_batch_method
 def split_packed_value(value: str, count: int) -> List[str]:
     """Split a pipe-packed batch value into `count` args.
 
-    Extra segments stay on the last argument so a value that itself contains
-    '|' is rejected by the mapper instead of being silently truncated.
+    Extra segments stay on the last argument, so a value that itself contains
+    '|' reaches the mapper whole instead of being silently truncated.
     """
     parts = str(value).split("|")
     if count <= 1:

@@ -89,7 +89,7 @@ describe("DHCP server dialogs", () => {
     it(`${file} seeds its form from props instead of copying them in an open effect`, () => {
       const source = read(file);
       assert.doesNotMatch(source, /if \(!open\) return;\n\s*set|eslint-disable/);
-      assert.match(source, /<fieldset disabled=\{loading\} className="[^"]*">/);
+      assert.match(source, /<fieldset disabled=\{(loading|busy)\} className="[^"]*">/);
     });
   }
 

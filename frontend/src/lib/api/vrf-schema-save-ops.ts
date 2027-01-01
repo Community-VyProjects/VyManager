@@ -1,4 +1,5 @@
 import type { VrfBatchOperation } from "./vrf";
+import type { ClientClassProblemKey } from "./dhcp-client-class";
 import { valueKey, type DHCPv6ProblemKey } from "./dhcpv6-server-save-ops";
 import { withDraftValue } from "../multi-value-drafts";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
@@ -29,7 +30,7 @@ export type SchemaField<K extends string> = SchemaFieldKind<K> & {
   clearOp?: string;
 };
 
-/** What a schema's save check found: a key of `dhcpv6Server.problems`, or the certificate pair of `dhcpServer.failover`. */
+/** What a schema's save check found: a key of `dhcpv6Server.problems`, the certificate pair of `dhcpServer.failover`, or a client-class key of `dhcpServer`. */
 export type SchemaProblemKey =
   | Extract<
       DHCPv6ProblemKey,
@@ -42,15 +43,19 @@ export type SchemaProblemKey =
       | "mappingIdentity"
       | "tftpMax"
     >
-  | "certificatePair";
+  | "certificatePair"
+  | ClientClassProblemKey;
 
 export type SchemaCheckIssue = SaveIssue<SchemaProblemKey> & {
   /** The config path of the field the text names. */
   path?: string[];
 };
 
-/** Which leaves the commit wants together. `read` gives the values an edit leaves at a config path, none when unset. */
-export type SchemaCheck = (read: (...path: string[]) => string[]) => SchemaCheckIssue | null;
+/**
+ * Which leaves the commit wants together. `read` gives the values an edit leaves at a config path, none when unset
+ * (a toggle that is on has one); `siblings` are the stored entities beside the edited one.
+ */
+export type SchemaCheck = (read: (...path: string[]) => string[], siblings: SchemaRaw[]) => SchemaCheckIssue | null;
 
 /** The parts of a schema section (components/vrf/schema SectionSpec) the save reads. */
 export interface SchemaSection<K extends string> {
@@ -157,8 +162,9 @@ function schemaList(value: SchemaValue | undefined): string[] {
   return Array.isArray(value) ? texts(value) : [];
 }
 
-/** The values the save leaves a value or list field with, as the emit reads them. */
+/** The values the save leaves a field with, as the emit reads them. */
 function fieldValues(f: SchemaField<string>, value: SchemaValue | undefined): string[] {
+  if (f.type === "toggle") return value ? ["true"] : [];
   return f.type === "list" ? schemaList(value) : texts([schemaText(f, value)]);
 }
 
@@ -166,6 +172,7 @@ function fieldValues(f: SchemaField<string>, value: SchemaValue | undefined): st
 export function schemaLeavesProblem(
   sections: SchemaSection<string>[],
   values: Record<string, SchemaValue>,
+  siblings: SchemaRaw[] = [],
 ): SchemaCheckIssue | null {
   for (const { fields, check } of sections) {
     const empty = fields.find((f) => f.required && fieldValues(f, values[schemaFieldKey(f)]).length === 0);
@@ -174,7 +181,7 @@ export function schemaLeavesProblem(
       const field = fields.find((f) => f.path.join(" ") === path.join(" "));
       if (!field) throw new Error(`no field for ${path.join(" ")}`);
       return fieldValues(field, values[schemaFieldKey(field)]);
-    });
+    }, siblings);
     if (issue) return issue;
   }
   return null;

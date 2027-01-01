@@ -5,7 +5,13 @@
 // SchemaEditor renders these and emits the right batch operations.
 
 import type { VrfDhcpValues } from "@/lib/api/vrf";
-import type { SchemaField, SchemaFieldKind, SchemaSection } from "@/lib/api/vrf-schema-save-ops";
+import type {
+  SchemaCheckIssue,
+  SchemaField,
+  SchemaFieldKind,
+  SchemaRaw,
+  SchemaSection,
+} from "@/lib/api/vrf-schema-save-ops";
 
 /** A field with its control. `K` is the service's range keys: a `number` field names the one that bounds it. */
 export type FieldSpec<K extends string> = SchemaField<K> & {
@@ -42,6 +48,8 @@ export interface EntityGroupSpec<K extends string> {
   createOp: string;
   /** The whole op that deletes the last entity, where the device refuses the empty node its own delete would leave. */
   lastDeleteOp?: string;
+  /** Why the commit would refuse a delete of this entity; `parent` is the stored node that holds the list. */
+  deleteCheck?: (id: string, parent: SchemaRaw) => SchemaCheckIssue | null;
   /** Per-entity flat fields. */
   schema: SectionSpec<K>[];
   /** Placeholder for the new-entity id input. */
