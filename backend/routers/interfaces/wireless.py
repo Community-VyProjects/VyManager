@@ -22,6 +22,8 @@ from routers.interfaces.sub_interface_models import (
     IPConfig,
     IPv6Config,
     MirrorConfig,
+    VIFConfig,
+    VIFSConfig,
 )
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.wireless import WirelessInterfaceBatchBuilder
@@ -143,7 +145,7 @@ class WirelessCapabilities(BaseModel):
 
 
 class WirelessInterfaceConfig(BaseModel):
-    """The ethernet interface-level leaves without mtu, plus the radio, security and capabilities leaves."""
+    """The ethernet interface-level leaves without mtu, the radio, security and capabilities leaves, and the VLANs."""
 
     name: str
     type: str
@@ -178,6 +180,8 @@ class WirelessInterfaceConfig(BaseModel):
     enable_bf_protection: bool = False
     security: WirelessSecurity = Field(default_factory=WirelessSecurity)
     capabilities: WirelessCapabilities = Field(default_factory=WirelessCapabilities)
+    vif: List[VIFConfig] = Field(default_factory=list)
+    vif_s: List[VIFSConfig] = Field(default_factory=list)
 
 
 class WirelessInterfacesConfigResponse(BaseModel):
@@ -201,7 +205,7 @@ async def get_capabilities(request: Request) -> Dict[str, Any]:
 
 @router.get("/config", response_model=WirelessInterfacesConfigResponse)
 async def get_config(http_request: Request, refresh: bool = False) -> WirelessInterfacesConfigResponse:
-    """Every wireless interface."""
+    """Every wireless interface with its vif, vif-s and vif-c sub-interfaces."""
     await require_read_permission(http_request, FeatureGroup.WIRELESS)
     try:
         service = get_session_vyos_service(http_request)
@@ -228,7 +232,9 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     order; the last part keeps its own colons (an IPv6 address, a MAC address,
     a RADIUS key): ``set_security_wpa_radius_server_key`` with
     ``"192.0.2.1:secret"``, ``set_interface_address`` with
-    ``"2001:db8::1/64"``. Ops for leaves the device does not have (a VyOS
+    ``"2001:db8::1/64"``. Sub-interface ops take the VLAN ids first:
+    ``set_vif_mtu`` with ``"100:1500"``, ``set_vif_c_address`` with
+    ``"200:30:10.0.0.1/24"``. Ops for leaves the device does not have (a VyOS
     1.5-only leaf on a 1.4 device, ``country-code`` on 1.5) are a 400.
     """
     await require_write_permission(http_request, FeatureGroup.WIRELESS)

@@ -22,9 +22,6 @@
     "description": "修改此伪以太网接口的配置",
     "failed": "更新接口失败"
   },
-  "vlans": {
-    "empty": "未配置 VLAN 子接口。"
-  },
   "delete": {
     "title": "删除接口：{name}",
     "confirm": "确定要删除此伪以太网接口吗？此操作无法撤销。",

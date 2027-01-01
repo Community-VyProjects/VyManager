@@ -93,6 +93,7 @@ VLAN_LEVEL_HOLDERS = {
             "bonding.py", "bonding_config_parse.py", "bridge.py", "bridge_config_parse.py", "ethernet.py",
             "ethernet_config_parse.py", "pseudo_ethernet.py", "pseudo_ethernet_config_parse.py",
             "virtual_ethernet.py", "virtual_ethernet_config_parse.py", "vpp_versions/v1_5.py",
+            "wireless.py", "wireless_config_parse.py",
         )
     },
 }

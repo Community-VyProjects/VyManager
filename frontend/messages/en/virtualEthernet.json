@@ -21,9 +21,6 @@
     "title": "Edit Virtual Ethernet Interface: {name}",
     "description": "Modify the configuration of this virtual-ethernet interface"
   },
-  "vlans": {
-    "empty": "No VLAN sub-interfaces are configured."
-  },
   "delete": {
     "title": "Delete Interface: {name}",
     "titlePair": "Delete Interfaces: {name} and {peer}",
