@@ -17,6 +17,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+import revocation_bus
 from org_scope import multi_org_warning, org_conn_admin, org_enforcement_enabled
 from fastapi_permissions import reject_limited_token, require_browser_login, require_super_admin
 from record_name import RecordName
@@ -376,4 +377,5 @@ async def remove_member(
         organization_id,
         user_id,
     )
+    await revocation_bus.emit(conn, "user", user_id)
     return {"success": True}

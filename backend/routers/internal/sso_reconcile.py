@@ -25,6 +25,7 @@ import asyncpg
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
+import revocation_bus
 from rbac_permissions import grant_feature_rows, highest_grant_role
 from sso_jwt_verify import (
     TokenInvalid,
@@ -210,10 +211,14 @@ async def _reconcile_grants(conn: asyncpg.Connection, user_id: str,
         'SELECT id, "instanceId" FROM user_instance_roles'
         ' WHERE "userId" = $1 AND "assignedBy" = $2',
         user_id, SSO_ASSIGNED_BY)
+    revoked = False
     for a in existing:
         if not a["instanceId"] or a["instanceId"] not in valid:
             await conn.execute(
                 "DELETE FROM user_instance_roles WHERE id = $1", a["id"])
+            revoked = True
+    if revoked:
+        await revocation_bus.emit(conn, "user", user_id)
 
     # Upsert each desired assignment and rebuild its feature permissions.
     for instance_id, grant in desired.items():
