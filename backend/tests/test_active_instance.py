@@ -29,6 +29,7 @@ from routers.firewall import separators
 from routers.monitoring import monitoring
 from routers.pppoe_server import pppoe_server
 from routers.session import session as session_router
+from tests.backend_routes import backend_routes
 from tests.backend_sources import BACKEND, backend_trees
 
 SESSION_ROWS = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+active_sessions\b")
@@ -711,16 +712,30 @@ def test_the_dashboard_recheck_asks_the_shared_rule(monkeypatch, token, holds):
 
 
 def test_what_an_open_page_asks_by_itself_is_not_the_users_activity():
-    """The banner stream and every read its events set off; a login is not kept alive by other users' work."""
+    """The live streams and every read the banner events set off; a login is not kept alive by other users' work."""
     assert session_middleware.POLLING_ENDPOINTS == {
         "/session/current", "/vyos/events/banners", "/vyos/power/status", "/vyos/config/diff",
         "/vyos/config/commit-confirm/status", "/vyos/config/pending", "/vyos/config/pending/diff",
-        "/vyos/config/pending/history",
+        "/vyos/config/pending/history", "/vyos/show/stream",
     }
 
 
-@pytest.mark.parametrize("path, counts", [("/vyos/config/pending", False), ("/vyos/ntp/config", True)])
-def test_a_banner_read_does_not_keep_the_connection_to_the_instance(monkeypatch, path, counts):
+def test_no_stream_route_is_the_users_activity():
+    """The browser opens a stream again by itself when the connection is cut."""
+    streams = {path for _, path in backend_routes() if path.endswith("/stream")} | {"/vyos/events/banners"}
+    assert {"/vyos/show/stream", "/vyos/sites/{site_id}/overview/stream"} < streams
+    assert [path for path in streams if not session_middleware.is_polling(path.replace("{site_id}", "site-1"))] == []
+
+
+@pytest.mark.parametrize("path, counts", [
+    ("/vyos/config/pending", False),
+    ("/vyos/show/stream", False),
+    ("/vyos/sites/site-1/overview/stream", False),
+    ("/vyos/sites/site-1/overview", True),
+    ("/vyos/sites/site-1/extra/overview/stream", True),
+    ("/vyos/ntp/config", True),
+])
+def test_a_background_request_does_not_keep_the_connection_to_the_instance(monkeypatch, path, counts):
     conn = _Conn()
     updates = []
 

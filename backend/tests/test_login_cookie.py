@@ -49,6 +49,7 @@ def client(monkeypatch):
 
     @app.get("/vyos/secret")
     @app.get("/vyos/config/pending")
+    @app.get("/vyos/sites/site-1/overview/stream")
     @app.post("/session/restore")
     async def reached():
         return {"reached": True}
@@ -84,7 +85,9 @@ def test_a_path_that_decides_itself_is_reached_without_a_login(client, value):
     assert client.looked_up == []
 
 
-@pytest.mark.parametrize("path, counts", [("/vyos/secret", True), ("/vyos/config/pending", False)])
+@pytest.mark.parametrize("path, counts", [
+    ("/vyos/secret", True), ("/vyos/config/pending", False), ("/vyos/sites/site-1/overview/stream", False),
+])
 def test_what_a_page_asks_by_itself_does_not_keep_the_login_alive(client, path, counts):
     client.login["tok-1"] = {
         "id": "s1", "userId": "u1", "expiresAt": datetime.max, "token": "tok-1", "email": "a@example.com", "name": "A",

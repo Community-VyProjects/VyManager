@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse
 from datetime import datetime
 import asyncpg
 from api_token_crypto import hash_api_token, looks_like_api_token
-from middleware.session import POLLING_ENDPOINTS, login_token
+from middleware.session import is_polling, login_token
 
 logger = logging.getLogger(__name__)
 
@@ -225,9 +225,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
 
                 # Update last activity timestamp for inactivity timeout
                 # But only if this is NOT a polling endpoint (real user activity only)
-                is_polling = request.url.path in POLLING_ENDPOINTS
-
-                if not is_polling:
+                if not is_polling(request.url.path):
                     await conn.execute(
                         """
                         UPDATE sessions
