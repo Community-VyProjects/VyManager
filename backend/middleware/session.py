@@ -7,6 +7,7 @@ instance available to all route handlers.
 """
 
 import logging
+import re
 
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -355,7 +356,8 @@ async def granted_connection(conn, user_id: str, user_site_role):
 
 # Requests that are not the user's activity: neither the login (AuthenticationMiddleware) nor
 # the connection to an instance is kept alive by them. An open page sends them by itself: the
-# banner stream, and what its events make the page read again.
+# live streams, which the browser opens again on its own, and what the banner events make the
+# page read again.
 POLLING_ENDPOINTS = frozenset({
     "/session/current",
     "/vyos/events/banners",
@@ -365,7 +367,14 @@ POLLING_ENDPOINTS = frozenset({
     "/vyos/config/pending/diff",
     "/vyos/config/pending/history",
     "/vyos/power/status",
+    "/vyos/show/stream",
 })
+_SITE_OVERVIEW_STREAM = re.compile(r"/vyos/sites/[^/]+/overview/stream")
+
+
+def is_polling(path: str) -> bool:
+    """Whether an open page sends this request by itself (``POLLING_ENDPOINTS`` or a site's overview stream)."""
+    return path in POLLING_ENDPOINTS or _SITE_OVERVIEW_STREAM.fullmatch(path) is not None
 
 
 class SessionMiddleware(BaseHTTPMiddleware):
@@ -396,7 +405,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
                 return None
 
             # Session tokens match - update activity (skip background polling).
-            if path not in POLLING_ENDPOINTS:
+            if not is_polling(path):
                 await conn.execute(
                     'UPDATE active_sessions SET "lastActivityAt" = NOW() WHERE "userId" = $1',
                     user_id,
